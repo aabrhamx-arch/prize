@@ -17,7 +17,7 @@ const PORT = Number(process.env.PORT || 8787);
 const BOT_TOKEN = process.env.BOT_TOKEN || '';
 const BOT_USERNAME = (process.env.BOT_USERNAME || '').replace(/^@/, '');
 const OWNER_ID = String(process.env.OWNER_TELEGRAM_ID || '123456789');
-const DEV_MODE = process.env.DEV_MODE !== 'false' && process.env.NODE_ENV !== 'production';
+const DEV_MODE = process.env.NODE_ENV === 'development' && process.env.DEV_MODE !== 'false';
 const DB_PATH = path.resolve(root, process.env.DATABASE_PATH || 'data/ab-prize.sqlite');
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
@@ -396,10 +396,15 @@ app.post('/api/admin/withdrawals/:id/review', auth, admin, (req, res) => {
   try { review(); res.json({ ok: true }); } catch (error) { res.status(400).json({ error: error.message }); }
 });
 
-if (process.env.NODE_ENV === 'production') {
-  const dist = path.join(root, 'dist');
+const dist = path.join(root, 'dist');
+if (fs.existsSync(path.join(dist, 'index.html'))) {
   app.use(express.static(dist));
-  app.get('*', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+  app.get('*', (req, res) => {
+    if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'API route not found.' });
+    res.sendFile(path.join(dist, 'index.html'));
+  });
+} else {
+  app.get('/', (_req, res) => res.status(503).send('Frontend build is missing. Set the Render build command to npm install && npm run build.'));
 }
 
 app.listen(PORT, () => console.log(`AB Prize API listening on http://localhost:${PORT}`));
