@@ -151,7 +151,22 @@ function App() {
     </aside>
     {mobileNav && <button className="nav-scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
     <main className="main-panel">
-      <header className="topbar"><div className="title-stack"><button className="mobile-menu quiet-icon" onClick={() => setMobileNav(true)}><Menu size={20} /></button><span className="breadcrumb">AB PRIZE <span>/</span> {page === 'admin' ? 'OWNER' : 'PLAYER'}</span><h1>{sectionTitle}</h1></div><div className="topbar-actions">{config?.devMode && <div className="demo-toggle"><span>PREVIEW</span><button className={devUser === (config.demoOwnerId || '123456789') ? 'selected' : ''} onClick={() => { const id = config.demoOwnerId || '123456789'; setDevUser(id); localStorage.setItem('ab-demo-user-id', id); setPage('home'); }}>Owner</button><button className={devUser !== (config.demoOwnerId || '123456789') ? 'selected' : ''} onClick={() => { const id = config.demoOwnerId === '234567890' ? '345678901' : '234567890'; setDevUser(id); localStorage.setItem('ab-demo-user-id', id); setPage('home'); }}>Player</button></div>}<div className="header-balance"><span className="header-balance-icon"><Wallet size={15} /></span><div className="header-balance-value"><small>WALLET BALANCE</small><strong>{balanceVisible ? formatBirr(profile?.balance) : '••••••'}</strong></div><button className="quiet-icon balance-visibility" title={balanceVisible ? 'Hide balance' : 'Show balance'} aria-label={balanceVisible ? 'Hide balance' : 'Show balance'} onClick={() => setBalanceVisible((visible) => !visible)}>{balanceVisible ? <Eye size={15} /> : <EyeOff size={15} />}</button></div><button className="icon-button notification" title="Notifications" onClick={() => setToast('You’re all caught up.')}><Bell size={17} /><i /></button><button className="user-menu" onClick={() => setPage('settings')}><span className="avatar">{initials(profile?.first_name)}</span><span className="user-menu-name"><strong>{profile?.first_name || 'Loading…'}</strong><small>{data.isAdmin ? 'Owner account' : 'Prize player'}</small></span><ChevronRight size={15} /></button></div></header>
+      <header className="topbar">
+        <div className="header-leading">
+          <button className="mobile-menu quiet-icon" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={20} /></button>
+          <div className="header-brand-mark" aria-hidden="true"><span>AB</span><i /></div>
+          <div className="title-stack">
+            <span className="breadcrumb">AB PRIZE <span>/</span> {page === 'admin' ? 'OWNER STUDIO' : 'PLAYER SPACE'}</span>
+            <h1>{sectionTitle}</h1>
+          </div>
+        </div>
+        <div className="topbar-actions">
+          {config?.devMode && <div className="demo-toggle"><span>PREVIEW</span><button className={devUser === (config.demoOwnerId || '123456789') ? 'selected' : ''} onClick={() => { const id = config.demoOwnerId || '123456789'; setDevUser(id); localStorage.setItem('ab-demo-user-id', id); setPage('home'); }}>Owner</button><button className={devUser !== (config.demoOwnerId || '123456789') ? 'selected' : ''} onClick={() => { const id = config.demoOwnerId === '234567890' ? '345678901' : '234567890'; setDevUser(id); localStorage.setItem('ab-demo-user-id', id); setPage('home'); }}>Player</button></div>}
+          <div className="header-balance"><span className="header-balance-icon"><Wallet size={15} /></span><div className="header-balance-value"><small>WALLET BALANCE</small><strong>{balanceVisible ? formatBirr(profile?.balance) : '••••••'}</strong></div><button className="quiet-icon balance-visibility" title={balanceVisible ? 'Hide balance' : 'Show balance'} aria-label={balanceVisible ? 'Hide balance' : 'Show balance'} onClick={() => setBalanceVisible((visible) => !visible)}>{balanceVisible ? <Eye size={15} /> : <EyeOff size={15} />}</button></div>
+          <button className="icon-button notification" title="Notifications" onClick={() => setToast('You’re all caught up.')}><Bell size={17} /><i /></button>
+          <button className="user-menu" onClick={() => setPage('settings')}><span className="avatar">{initials(profile?.first_name)}</span><span className="user-menu-name"><strong>{profile?.first_name || 'Loading…'}</strong><small>{data.isAdmin ? 'Owner account' : 'Prize player'}</small></span><ChevronRight size={15} /></button>
+        </div>
+      </header>
       <div className="content-wrap">
         {loading && !profile ? <div className="loading-panel"><div className="loader-orbit"><Sparkles size={22} /></div><span>Loading your prize space…</span></div> : <>
         {page === 'home' && <>
