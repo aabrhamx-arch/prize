@@ -18,6 +18,8 @@ const BOT_TOKEN = process.env.BOT_TOKEN || '';
 const BOT_USERNAME = (process.env.BOT_USERNAME || '').replace(/^@/, '');
 const OWNER_ID = String(process.env.OWNER_TELEGRAM_ID || '123456789');
 const DEV_MODE = process.env.NODE_ENV === 'development' && process.env.DEV_MODE !== 'false';
+const REFERRAL_MIN_ENTRY_BIRR = 100;
+const REFERRAL_REWARD_PERCENT = 5;
 const DB_PATH = path.resolve(root, process.env.DATABASE_PATH || 'data/ab-prize.sqlite');
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
@@ -99,6 +101,15 @@ db.exec(`
     game_id INTEGER NOT NULL REFERENCES games(id),
     amount INTEGER NOT NULL,
     description TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS referral_rewards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inviter_user_id INTEGER NOT NULL REFERENCES users(id),
+    invited_user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+    game_id INTEGER NOT NULL REFERENCES games(id),
+    qualifying_entry_birr INTEGER NOT NULL,
+    reward_birr INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   INSERT OR IGNORE INTO treasury (id, balance) VALUES (1, 0);
@@ -230,6 +241,8 @@ app.get('/api/config', (_req, res) => res.json({
   receiverPhone: process.env.TELEBIRR_RECEIVER_PHONE || '',
   receiverName: process.env.TELEBIRR_RECEIVER_NAME || 'AB Prize',
   minWithdrawal: Number(process.env.MIN_WITHDRAWAL_BIRR || 20),
+  referralMinEntryBirr: REFERRAL_MIN_ENTRY_BIRR,
+  referralRewardPercent: REFERRAL_REWARD_PERCENT,
 }));
 
 function notifyOwner(message) {
@@ -259,6 +272,24 @@ app.post('/api/games/:id/join', auth, (req, res) => {
     db.prepare('UPDATE wallets SET balance = balance - ? WHERE user_id = ?').run(game.entry_birr, req.user.id);
     db.prepare('INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, ?, ?)').run(req.user.id, -game.entry_birr, 'entry', `${game.title} entry`);
     db.prepare('INSERT INTO game_entries (game_id, user_id) VALUES (?, ?)').run(gameId, req.user.id);
+    if (game.entry_birr >= REFERRAL_MIN_ENTRY_BIRR) {
+      const invitee = db.prepare('SELECT referred_by, first_name FROM users WHERE id = ?').get(req.user.id);
+      const inviter = invitee.referred_by
+        ? db.prepare('SELECT id FROM users WHERE referral_code = ?').get(invitee.referred_by)
+        : null;
+      const alreadyRewarded = db.prepare('SELECT 1 FROM referral_rewards WHERE invited_user_id = ?').get(req.user.id);
+      if (inviter && inviter.id !== req.user.id && !alreadyRewarded) {
+        const reward = Math.floor(game.entry_birr * REFERRAL_REWARD_PERCENT / 100);
+        db.prepare('INSERT INTO referral_rewards (inviter_user_id, invited_user_id, game_id, qualifying_entry_birr, reward_birr) VALUES (?, ?, ?, ?, ?)')
+          .run(inviter.id, req.user.id, gameId, game.entry_birr, reward);
+        db.prepare('UPDATE wallets SET balance = balance + ? WHERE user_id = ?').run(reward, inviter.id);
+        db.prepare('INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, ?, ?)')
+          .run(inviter.id, reward, 'referral_reward', `Referral reward: ${invitee.first_name} joined ${game.title}`);
+        db.prepare('UPDATE treasury SET balance = balance - ? WHERE id = 1').run(reward);
+        db.prepare('INSERT INTO treasury_ledger (game_id, amount, description) VALUES (?, ?, ?)')
+          .run(gameId, -reward, `Referral reward to ${invitee.first_name}`);
+      }
+    }
     const newCount = count + 1;
     if (newCount === game.max_players) {
       const entries = db.prepare('SELECT user_id FROM game_entries WHERE game_id = ? ORDER BY id').all(gameId);
@@ -326,7 +357,9 @@ app.get('/api/referral', auth, (req, res) => {
   const code = req.user.referral_code;
   const url = BOT_USERNAME ? `https://t.me/${BOT_USERNAME}?startapp=ref_${code}` : '';
   const referrals = db.prepare('SELECT COUNT(*) AS n FROM users WHERE referred_by = ?').get(code).n;
-  res.json({ code, url, referrals });
+  const qualified = db.prepare('SELECT COUNT(*) AS n FROM referral_rewards WHERE inviter_user_id = ?').get(req.user.id).n;
+  const rewardedBirr = db.prepare('SELECT COALESCE(SUM(reward_birr), 0) AS n FROM referral_rewards WHERE inviter_user_id = ?').get(req.user.id).n;
+  res.json({ code, url, referrals, qualified, rewardedBirr, minEntryBirr: REFERRAL_MIN_ENTRY_BIRR, rewardPercent: REFERRAL_REWARD_PERCENT });
 });
 
 app.get('/api/admin', auth, admin, (_req, res) => {
