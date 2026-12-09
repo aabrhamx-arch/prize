@@ -1,0 +1,840 @@
+"""AB Prize API and Telegram bot, implemented in Python."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from contextlib import contextmanager
+from functools import wraps
+from pathlib import Path
+
+from flask import Flask, abort, g, jsonify, request, send_file, send_from_directory
+
+
+def load_dotenv(path: Path) -> None:
+    """Load simple KEY=VALUE entries without overriding the process environment."""
+    if not path.exists():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if value[:1] in ("'", '"') and value[-1:] == value[:1]:
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+PORT = int(os.environ.get("PORT", "8787"))
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+BOT_USERNAME = os.environ.get("BOT_USERNAME", "").removeprefix("@")
+OWNER_ID = str(os.environ.get("OWNER_TELEGRAM_ID", "123456789"))
+DEV_MODE = os.environ.get("NODE_ENV", "development") != "production" and os.environ.get("DEV_MODE", "true").lower() != "false"
+REFERRAL_MIN_ENTRY_BIRR = 100
+REFERRAL_REWARD_PERCENT = 5
+DATA_DIR = Path(os.environ.get("DATA_DIR", str(ROOT / "data")))
+if not DATA_DIR.is_absolute():
+    DATA_DIR = ROOT / DATA_DIR
+DB_PATH = Path(os.environ.get("DATABASE_PATH", str(DATA_DIR / "ab-prize.sqlite")))
+if not DB_PATH.is_absolute():
+    DB_PATH = ROOT / DB_PATH
+UPLOAD_DIR = DATA_DIR / "proofs"
+DIST_DIR = ROOT / "dist"
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
+
+SCHEMA = """
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  telegram_id TEXT NOT NULL UNIQUE,
+  first_name TEXT NOT NULL DEFAULT 'Player',
+  username TEXT,
+  phone TEXT,
+  payout_method TEXT NOT NULL DEFAULT '',
+  payout_account TEXT NOT NULL DEFAULT '',
+  referral_code TEXT NOT NULL UNIQUE,
+  referred_by TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS wallets (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  balance INTEGER NOT NULL DEFAULT 0 CHECK(balance >= 0)
+);
+CREATE TABLE IF NOT EXISTS games (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  entry_birr INTEGER NOT NULL CHECK(entry_birr > 0),
+  max_players INTEGER NOT NULL CHECK(max_players > 1),
+  fee_percent INTEGER NOT NULL DEFAULT 20 CHECK(fee_percent BETWEEN 0 AND 50),
+  status TEXT NOT NULL DEFAULT 'open',
+  winner_user_id INTEGER REFERENCES users(id),
+  prize_birr INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  completed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS game_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id INTEGER NOT NULL REFERENCES games(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(game_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  description TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS topups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL CHECK(amount > 0),
+  proof_filename TEXT NOT NULL,
+  reference TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reviewed_at TEXT,
+  reviewed_by TEXT
+);
+CREATE TABLE IF NOT EXISTS withdrawals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL CHECK(amount > 0),
+  method TEXT NOT NULL,
+  account TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reviewed_at TEXT,
+  reviewed_by TEXT
+);
+CREATE TABLE IF NOT EXISTS treasury (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  balance INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS treasury_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id INTEGER NOT NULL REFERENCES games(id),
+  amount INTEGER NOT NULL,
+  description TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS referral_rewards (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  inviter_user_id INTEGER NOT NULL REFERENCES users(id),
+  invited_user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+  game_id INTEGER NOT NULL REFERENCES games(id),
+  qualifying_entry_birr INTEGER NOT NULL,
+  reward_birr INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+INSERT OR IGNORE INTO treasury (id, balance) VALUES (1, 0);
+"""
+
+
+def connect_db() -> sqlite3.Connection:
+    connection = sqlite3.connect(DB_PATH, timeout=30)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+connection = connect_db()
+connection.execute("PRAGMA journal_mode = WAL")
+connection.executescript(SCHEMA)
+if DEV_MODE and connection.execute("SELECT COUNT(*) AS n FROM games").fetchone()["n"] == 0:
+    connection.executemany(
+        "INSERT INTO games (title, description, entry_birr, max_players, fee_percent) VALUES (?, ?, ?, ?, 20)",
+        [
+            ("The 10 spot", "A quick circle. Ten entries, one winner.", 200, 10),
+            ("Big circle", "A little entry. A bigger pool.", 10, 100),
+            ("After-hours pick", "One winner from a close-knit draw.", 100, 10),
+        ],
+    )
+connection.commit()
+connection.close()
+
+
+def get_db() -> sqlite3.Connection:
+    if "db" not in g:
+        g.db = connect_db()
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(_error=None) -> None:
+    connection = g.pop("db", None)
+    if connection is not None:
+        connection.close()
+
+
+@contextmanager
+def transaction():
+    connection = get_db()
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+@app.after_request
+def cors(response):
+    response.headers["Access-Control-Allow-Origin"] = os.environ.get("APP_ORIGIN", "*")
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type, x-telegram-init-data, x-demo-user-id"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    return response
+
+
+@app.before_request
+def handle_options():
+    if request.method == "OPTIONS":
+        return "", 204
+    return None
+
+
+def int_in_range(value, minimum: int, maximum: int):
+    try:
+        number = int(value)
+        if str(value).strip() not in (str(number), f"{number}.0"):
+            return None
+        return number if minimum <= number <= maximum else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def request_body() -> dict:
+    return request.get_json(silent=True) or {}
+
+
+def random_code() -> str:
+    return secrets.token_hex(5)
+
+
+def ensure_user(connection: sqlite3.Connection, telegram_user: dict, referred_by: str = "") -> sqlite3.Row:
+    telegram_id = str(telegram_user.get("id", ""))
+    user = connection.execute("SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)).fetchone()
+    if user is None:
+        code = random_code()
+        while connection.execute("SELECT 1 FROM users WHERE referral_code = ?", (code,)).fetchone():
+            code = random_code()
+        referrer = connection.execute("SELECT referral_code FROM users WHERE referral_code = ?", (referred_by,)).fetchone() if referred_by else None
+        referral_code = referrer["referral_code"] if referrer else None
+        cursor = connection.execute(
+            "INSERT INTO users (telegram_id, first_name, username, referral_code, referred_by) VALUES (?, ?, ?, ?, ?)",
+            (telegram_id, str(telegram_user.get("first_name") or "Player")[:80], telegram_user.get("username") or None, code, referral_code),
+        )
+        user_id = cursor.lastrowid
+        connection.execute("INSERT INTO wallets (user_id, balance) VALUES (?, 0)", (user_id,))
+        if DEV_MODE:
+            connection.execute(
+                "UPDATE users SET phone = ?, payout_method = 'Telebirr', payout_account = ? WHERE id = ?",
+                ("+251911234567", "+251911234567", user_id),
+            )
+            connection.execute("UPDATE wallets SET balance = 2500 WHERE user_id = ?", (user_id,))
+            connection.execute(
+                "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, 2500, 'topup', 'Local demo wallet credit')",
+                (user_id,),
+            )
+        user = connection.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    elif (telegram_user.get("first_name") and user["first_name"] != telegram_user["first_name"]) or user["username"] != (telegram_user.get("username") or None):
+        connection.execute(
+            "UPDATE users SET first_name = ?, username = ? WHERE id = ?",
+            (str(telegram_user.get("first_name") or user["first_name"])[:80], telegram_user.get("username") or None, user["id"]),
+        )
+        user = connection.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+    return user
+
+
+def verify_init_data(init_data: str):
+    if not BOT_TOKEN or not init_data:
+        return None
+    params = urllib.parse.parse_qsl(init_data, keep_blank_values=True)
+    values = dict(params)
+    received_hash = values.pop("hash", None)
+    if not received_hash:
+        return None
+    check_string = "\n".join(f"{key}={value}" for key, value in sorted(values.items()))
+    secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+    calculated = hmac.new(secret_key, check_string.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(received_hash, calculated):
+        return None
+    try:
+        auth_date = int(values.get("auth_date", "0"))
+        if not auth_date or time.time() - auth_date > 86400:
+            return None
+        return json.loads(values.get("user", "null"))
+    except (ValueError, json.JSONDecodeError):
+        return None
+
+
+def authenticate():
+    telegram_user = verify_init_data(request.headers.get("x-telegram-init-data", ""))
+    body = request_body()
+    referred_by = request.args.get("ref") or body.get("ref") or request.form.get("ref", "")
+    if telegram_user and telegram_user.get("id"):
+        user = ensure_user(get_db(), telegram_user, referred_by)
+        get_db().commit()
+        return user, str(telegram_user["id"]) == OWNER_ID
+    demo_id = request.headers.get("x-demo-user-id")
+    if DEV_MODE and demo_id:
+        demo = {
+            "id": str(demo_id),
+            "first_name": "AB Prize Owner" if str(demo_id) == OWNER_ID else f"Player {str(demo_id)[-3:]}",
+            "username": f"demo_{str(demo_id)[-3:]}",
+        }
+        user = ensure_user(get_db(), demo, referred_by)
+        get_db().commit()
+        return user, str(demo_id) == OWNER_ID
+    return None, False
+
+
+def auth_required(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        user, is_admin = authenticate()
+        if user is None:
+            message = "Open this app from Telegram to continue." if BOT_TOKEN else "Telegram login is not configured yet."
+            return jsonify(error=message), 401
+        g.current_user = user
+        g.is_admin = is_admin
+        return handler(*args, **kwargs)
+
+    return wrapped
+
+
+def admin_required(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        if not getattr(g, "is_admin", False):
+            return jsonify(error="Owner access only."), 403
+        return handler(*args, **kwargs)
+
+    return wrapped
+
+
+def user_summary(user_id: int) -> dict | None:
+    row = get_db().execute(
+        """SELECT u.id, u.telegram_id, u.first_name, u.username, u.phone, u.payout_method, u.payout_account,
+        u.referral_code, u.created_at, w.balance,
+        (SELECT COUNT(*) FROM game_entries ge WHERE ge.user_id = u.id) AS games_played,
+        (SELECT COUNT(*) FROM games gm WHERE gm.winner_user_id = u.id) AS wins
+        FROM users u JOIN wallets w ON w.user_id = u.id WHERE u.id = ?""",
+        (user_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def game_list(user_id: int) -> list[dict]:
+    rows = get_db().execute(
+        """SELECT gm.*, winner.first_name AS winner_name,
+        (SELECT COUNT(*) FROM game_entries e WHERE e.game_id = gm.id) AS player_count,
+        EXISTS(SELECT 1 FROM game_entries e WHERE e.game_id = gm.id AND e.user_id = ?) AS joined
+        FROM games gm LEFT JOIN users winner ON winner.id = gm.winner_user_id
+        ORDER BY CASE gm.status WHEN 'open' THEN 0 ELSE 1 END, gm.id DESC""",
+        (user_id,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def activity(user_id: int) -> list[dict]:
+    rows = get_db().execute(
+        """SELECT * FROM (
+        SELECT id, amount, kind, description, created_at FROM ledger WHERE user_id = ?
+        UNION ALL
+        SELECT -id AS id, 0 AS amount, 'topup_pending' AS kind,
+        'Telebirr top up waiting for owner review' AS description, created_at
+        FROM topups WHERE user_id = ? AND status = 'pending'
+        ) ORDER BY created_at DESC, id DESC LIMIT 20""",
+        (user_id, user_id),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def telegram_call(method: str, payload: dict, timeout: int = 15) -> dict:
+    if not BOT_TOKEN:
+        return {}
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    request_obj = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request_obj, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def notify_owner(message: str) -> None:
+    if not BOT_TOKEN or not OWNER_ID.isdigit():
+        return
+    try:
+        telegram_call("sendMessage", {"chat_id": OWNER_ID, "text": message})
+    except Exception as error:  # Notification failure must not fail the money request.
+        app.logger.warning("Could not notify the owner: %s", error)
+
+
+@app.get("/api/config")
+def api_config():
+    return jsonify(
+        devMode=DEV_MODE,
+        demoOwnerId=OWNER_ID if DEV_MODE else "",
+        botUsername=BOT_USERNAME,
+        receiverPhone=os.environ.get("TELEBIRR_RECEIVER_PHONE", ""),
+        receiverName=os.environ.get("TELEBIRR_RECEIVER_NAME", "AB Prize"),
+        minWithdrawal=int(os.environ.get("MIN_WITHDRAWAL_BIRR", "20")),
+        referralMinEntryBirr=REFERRAL_MIN_ENTRY_BIRR,
+        referralRewardPercent=REFERRAL_REWARD_PERCENT,
+    )
+
+
+@app.get("/api/bootstrap")
+@auth_required
+def api_bootstrap():
+    user_id = g.current_user["id"]
+    return jsonify(profile=user_summary(user_id), games=game_list(user_id), activity=activity(user_id), isAdmin=g.is_admin)
+
+
+@app.post("/api/games/<int:game_id>/join")
+@auth_required
+def api_join_game(game_id: int):
+    if not 1 <= game_id <= 2_000_000_000:
+        return jsonify(error="Invalid game."), 400
+    user_id = g.current_user["id"]
+    try:
+        with transaction() as connection:
+            game = connection.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
+            if not game or game["status"] != "open":
+                raise ValueError("This draw is already closed.")
+            if connection.execute("SELECT 1 FROM game_entries WHERE game_id = ? AND user_id = ?", (game_id, user_id)).fetchone():
+                raise ValueError("You already have a spot in this draw.")
+            count = connection.execute("SELECT COUNT(*) AS n FROM game_entries WHERE game_id = ?", (game_id,)).fetchone()["n"]
+            if count >= game["max_players"]:
+                raise ValueError("This draw is full.")
+            wallet = connection.execute("SELECT balance FROM wallets WHERE user_id = ?", (user_id,)).fetchone()
+            if wallet["balance"] < game["entry_birr"]:
+                raise ValueError("Your wallet balance is too low. Top up to join.")
+            connection.execute("UPDATE wallets SET balance = balance - ? WHERE user_id = ?", (game["entry_birr"], user_id))
+            connection.execute(
+                "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'entry', ?)",
+                (user_id, -game["entry_birr"], f"{game['title']} entry"),
+            )
+            connection.execute("INSERT INTO game_entries (game_id, user_id) VALUES (?, ?)", (game_id, user_id))
+
+            if game["entry_birr"] >= REFERRAL_MIN_ENTRY_BIRR:
+                invitee = connection.execute("SELECT referred_by, first_name FROM users WHERE id = ?", (user_id,)).fetchone()
+                inviter = connection.execute("SELECT id FROM users WHERE referral_code = ?", (invitee["referred_by"],)).fetchone() if invitee["referred_by"] else None
+                rewarded = connection.execute("SELECT 1 FROM referral_rewards WHERE invited_user_id = ?", (user_id,)).fetchone()
+                if inviter and inviter["id"] != user_id and not rewarded:
+                    reward = game["entry_birr"] * REFERRAL_REWARD_PERCENT // 100
+                    connection.execute(
+                        "INSERT INTO referral_rewards (inviter_user_id, invited_user_id, game_id, qualifying_entry_birr, reward_birr) VALUES (?, ?, ?, ?, ?)",
+                        (inviter["id"], user_id, game_id, game["entry_birr"], reward),
+                    )
+                    connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (reward, inviter["id"]))
+                    connection.execute(
+                        "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'referral_reward', ?)",
+                        (inviter["id"], reward, f"Referral reward: {invitee['first_name']} joined {game['title']}"),
+                    )
+                    connection.execute("UPDATE treasury SET balance = balance - ? WHERE id = 1", (reward,))
+                    connection.execute(
+                        "INSERT INTO treasury_ledger (game_id, amount, description) VALUES (?, ?, ?)",
+                        (game_id, -reward, f"Referral reward to {invitee['first_name']}"),
+                    )
+
+            new_count = count + 1
+            completed = new_count == game["max_players"]
+            if completed:
+                entries = connection.execute("SELECT user_id FROM game_entries WHERE game_id = ? ORDER BY id", (game_id,)).fetchall()
+                winner_id = secrets.choice([row["user_id"] for row in entries])
+                prize = game["entry_birr"] * game["max_players"] * (100 - game["fee_percent"]) // 100
+                retained_fee = game["entry_birr"] * game["max_players"] - prize
+                connection.execute(
+                    "UPDATE games SET status = 'completed', winner_user_id = ?, prize_birr = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (winner_id, prize, game_id),
+                )
+                connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (prize, winner_id))
+                connection.execute(
+                    "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'prize', ?)",
+                    (winner_id, prize, f"Won {game['title']}"),
+                )
+                connection.execute("UPDATE treasury SET balance = balance + ? WHERE id = 1", (retained_fee,))
+                connection.execute(
+                    "INSERT INTO treasury_ledger (game_id, amount, description) VALUES (?, ?, ?)",
+                    (game_id, retained_fee, f"{game['title']} pool fee"),
+                )
+        return jsonify(ok=True, completed=completed, profile=user_summary(user_id), games=game_list(user_id), activity=activity(user_id))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+
+
+@app.post("/api/topups")
+@auth_required
+def api_topups():
+    user = g.current_user
+    if not user["phone"]:
+        return jsonify(error="Connect your Telegram contact with the bot before requesting a top up."), 400
+    amount = int_in_range(request.form.get("amount"), 10, 1_000_000)
+    if not amount:
+        return jsonify(error="Enter an amount from 10 to 1,000,000 birr."), 400
+    proof = request.files.get("proof")
+    if not proof:
+        return jsonify(error="Add a clear Telebirr payment screenshot (JPG, PNG or WEBP, up to 5 MB)."), 400
+    allowed_types = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+    extension = allowed_types.get(proof.mimetype)
+    if not extension:
+        return jsonify(error="Add a clear Telebirr payment screenshot (JPG, PNG or WEBP, up to 5 MB)."), 400
+    proof.stream.seek(0, os.SEEK_END)
+    proof_size = proof.stream.tell()
+    proof.stream.seek(0)
+    if proof_size > 5 * 1024 * 1024:
+        return jsonify(error="Add a clear Telebirr payment screenshot (JPG, PNG or WEBP, up to 5 MB)."), 400
+    filename = f"{uuid.uuid4()}{extension}"
+    proof.save(UPLOAD_DIR / filename)
+    cursor = get_db().execute(
+        "INSERT INTO topups (user_id, amount, proof_filename, reference) VALUES (?, ?, ?, ?)",
+        (user["id"], amount, filename, str(request.form.get("reference", ""))[:100]),
+    )
+    get_db().commit()
+    notify_owner(
+        f"AB Prize: top up request #{cursor.lastrowid}\nPlayer: {user['first_name']} ({user['telegram_id']})\n"
+        f"Amount: Br {amount}\nOpen Owner Studio to review the payment proof."
+    )
+    return jsonify(ok=True, id=cursor.lastrowid)
+
+
+@app.post("/api/withdrawals")
+@auth_required
+def api_withdrawals():
+    user = user_summary(g.current_user["id"])
+    minimum = int(os.environ.get("MIN_WITHDRAWAL_BIRR", "20"))
+    amount = int_in_range(request_body().get("amount"), minimum, 1_000_000)
+    if not amount:
+        return jsonify(error=f"Minimum withdrawal is {minimum} birr."), 400
+    if not user["phone"]:
+        return jsonify(error="Connect your Telegram contact with the bot before withdrawing."), 400
+    if not user["payout_method"] or not user["payout_account"]:
+        return jsonify(error="Add a payout method in Settings first."), 400
+    try:
+        with transaction() as connection:
+            wallet = connection.execute("SELECT balance FROM wallets WHERE user_id = ?", (user["id"],)).fetchone()
+            if wallet["balance"] < amount:
+                raise ValueError("Your available wallet balance is too low.")
+            connection.execute("UPDATE wallets SET balance = balance - ? WHERE user_id = ?", (amount, user["id"]))
+            connection.execute(
+                "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'withdrawal_pending', 'Withdrawal request submitted')",
+                (-amount, user["id"]),
+            )
+            cursor = connection.execute(
+                "INSERT INTO withdrawals (user_id, amount, method, account) VALUES (?, ?, ?, ?)",
+                (user["id"], amount, user["payout_method"], user["payout_account"]),
+            )
+        notify_owner(
+            f"AB Prize: withdrawal request #{cursor.lastrowid}\nPlayer: {user['first_name']} ({user['telegram_id']})\n"
+            f"Amount: Br {amount}\nSend to: {user['payout_method']} {user['payout_account']}\nReview in Owner Studio within 5 hours."
+        )
+        return jsonify(ok=True, profile=user_summary(user["id"]), activity=activity(user["id"]))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+
+
+@app.post("/api/settings/payment-method")
+@auth_required
+def api_payment_method():
+    body = request_body()
+    method = str(body.get("method") or "Telebirr")
+    account = "".join(str(body.get("account") or "").strip().split())
+    if method != "Telebirr":
+        return jsonify(error="Choose Telebirr."), 400
+    import re
+
+    if not re.fullmatch(r"\+?[0-9]{9,15}", account):
+        return jsonify(error="Enter a valid Telebirr mobile number."), 400
+    get_db().execute("UPDATE users SET payout_method = ?, payout_account = ? WHERE id = ?", (method, account, g.current_user["id"]))
+    get_db().commit()
+    return jsonify(ok=True, profile=user_summary(g.current_user["id"]))
+
+
+@app.get("/api/referral")
+@auth_required
+def api_referral():
+    user = g.current_user
+    code = user["referral_code"]
+    url = f"https://t.me/{BOT_USERNAME}?startapp=ref_{code}" if BOT_USERNAME else ""
+    connection = get_db()
+    referrals = connection.execute("SELECT COUNT(*) AS n FROM users WHERE referred_by = ?", (code,)).fetchone()["n"]
+    qualified = connection.execute("SELECT COUNT(*) AS n FROM referral_rewards WHERE inviter_user_id = ?", (user["id"],)).fetchone()["n"]
+    rewarded_birr = connection.execute("SELECT COALESCE(SUM(reward_birr), 0) AS n FROM referral_rewards WHERE inviter_user_id = ?", (user["id"],)).fetchone()["n"]
+    return jsonify(code=code, url=url, referrals=referrals, qualified=qualified, rewardedBirr=rewarded_birr,
+                   minEntryBirr=REFERRAL_MIN_ENTRY_BIRR, rewardPercent=REFERRAL_REWARD_PERCENT)
+
+
+@app.get("/api/admin")
+@auth_required
+@admin_required
+def api_admin():
+    connection = get_db()
+    users = connection.execute(
+        """SELECT u.id, u.telegram_id, u.first_name, u.username, u.phone, u.payout_method, u.payout_account, u.created_at,
+        w.balance, (SELECT COUNT(*) FROM game_entries e WHERE e.user_id = u.id) AS games_played,
+        (SELECT COUNT(*) FROM games gm WHERE gm.winner_user_id = u.id) AS wins
+        FROM users u JOIN wallets w ON w.user_id = u.id ORDER BY u.id DESC LIMIT 250"""
+    ).fetchall()
+    topups = connection.execute(
+        """SELECT t.*, u.first_name, u.telegram_id, u.phone FROM topups t JOIN users u ON u.id = t.user_id
+        ORDER BY CASE t.status WHEN 'pending' THEN 0 ELSE 1 END, t.id DESC LIMIT 100"""
+    ).fetchall()
+    withdrawals = connection.execute(
+        """SELECT x.*, u.first_name, u.telegram_id, u.phone FROM withdrawals x JOIN users u ON u.id = x.user_id
+        ORDER BY CASE x.status WHEN 'pending' THEN 0 ELSE 1 END, x.id DESC LIMIT 100"""
+    ).fetchall()
+    stats = {
+        "users": connection.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"],
+        "activeGames": connection.execute("SELECT COUNT(*) AS n FROM games WHERE status = 'open'").fetchone()["n"],
+        "pendingTopups": connection.execute("SELECT COUNT(*) AS n FROM topups WHERE status = 'pending'").fetchone()["n"],
+        "pendingWithdrawals": connection.execute("SELECT COUNT(*) AS n FROM withdrawals WHERE status = 'pending'").fetchone()["n"],
+        "feeRevenue": connection.execute("SELECT COALESCE(SUM(amount), 0) AS n FROM treasury_ledger").fetchone()["n"],
+    }
+    return jsonify(users=[dict(row) for row in users], topups=[dict(row) for row in topups],
+                   withdrawals=[dict(row) for row in withdrawals], stats=stats, games=game_list(-1))
+
+
+@app.post("/api/admin/games")
+@auth_required
+@admin_required
+def api_admin_create_game():
+    body = request_body()
+    title = str(body.get("title") or "").strip()[:60]
+    description = str(body.get("description") or "").strip()[:180]
+    entry = int_in_range(body.get("entryBirr"), 1, 100_000)
+    players = int_in_range(body.get("maxPlayers"), 2, 10_000)
+    fee = int_in_range(body.get("feePercent", 20), 0, 50)
+    if not title or not entry or not players or fee is None:
+        return jsonify(error="Add a title, entry amount, player count, and a fee between 0% and 50%."), 400
+    cursor = get_db().execute(
+        "INSERT INTO games (title, description, entry_birr, max_players, fee_percent) VALUES (?, ?, ?, ?, ?)",
+        (title, description, entry, players, fee),
+    )
+    get_db().commit()
+    return jsonify(ok=True, id=cursor.lastrowid)
+
+
+@app.get("/api/admin/topups/<int:topup_id>/proof")
+@auth_required
+@admin_required
+def api_admin_topup_proof(topup_id: int):
+    row = get_db().execute("SELECT proof_filename FROM topups WHERE id = ?", (topup_id,)).fetchone()
+    if not row:
+        abort(404)
+    file_path = UPLOAD_DIR / row["proof_filename"]
+    if not file_path.is_file():
+        abort(404)
+    return send_file(file_path)
+
+
+@app.post("/api/admin/topups/<int:topup_id>/review")
+@auth_required
+@admin_required
+def api_admin_review_topup(topup_id: int):
+    decision = request_body().get("decision")
+    if not 1 <= topup_id <= 2_000_000_000 or decision not in ("approve", "reject"):
+        return jsonify(error="Invalid review action."), 400
+    try:
+        with transaction() as connection:
+            topup = connection.execute("SELECT * FROM topups WHERE id = ?", (topup_id,)).fetchone()
+            if not topup or topup["status"] != "pending":
+                raise ValueError("This request has already been reviewed.")
+            status = "approved" if decision == "approve" else "rejected"
+            connection.execute("UPDATE topups SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE id = ?", (status, OWNER_ID, topup_id))
+            if decision == "approve":
+                connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (topup["amount"], topup["user_id"]))
+                connection.execute(
+                    "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'topup', 'Telebirr top up approved')",
+                    (topup["user_id"], topup["amount"]),
+                )
+        return jsonify(ok=True)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+
+
+@app.post("/api/admin/withdrawals/<int:withdrawal_id>/review")
+@auth_required
+@admin_required
+def api_admin_review_withdrawal(withdrawal_id: int):
+    decision = request_body().get("decision")
+    if not 1 <= withdrawal_id <= 2_000_000_000 or decision not in ("approve", "reject"):
+        return jsonify(error="Invalid review action."), 400
+    try:
+        with transaction() as connection:
+            withdrawal = connection.execute("SELECT * FROM withdrawals WHERE id = ?", (withdrawal_id,)).fetchone()
+            if not withdrawal or withdrawal["status"] != "pending":
+                raise ValueError("This request has already been reviewed.")
+            status = "approved" if decision == "approve" else "rejected"
+            connection.execute("UPDATE withdrawals SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE id = ?", (status, OWNER_ID, withdrawal_id))
+            if decision == "reject":
+                connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (withdrawal["amount"], withdrawal["user_id"]))
+                connection.execute(
+                    "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'withdrawal_refund', 'Withdrawal request declined — balance returned')",
+                    (withdrawal["user_id"], withdrawal["amount"]),
+                )
+            else:
+                connection.execute(
+                    "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, 0, 'withdrawal_paid', 'Withdrawal paid by admin')",
+                    (withdrawal["user_id"],),
+                )
+        return jsonify(ok=True)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify(error="Upload is too large. Maximum size is 5 MB."), 413
+
+
+@app.errorhandler(404)
+def not_found(_error):
+    if request.path.startswith("/api/"):
+        return jsonify(error="API route not found."), 404
+    return jsonify(error="Not found."), 404
+
+
+@app.get("/")
+def frontend_index():
+    index_path = DIST_DIR / "index.html"
+    if not index_path.is_file():
+        return "Frontend build is missing. Build the Vite app with npm run build.", 503
+    return send_file(index_path)
+
+
+@app.get("/<path:filename>")
+def frontend_files(filename: str):
+    if filename.startswith("api/"):
+        return jsonify(error="API route not found."), 404
+    asset = DIST_DIR / filename
+    if asset.is_file():
+        return send_from_directory(DIST_DIR, filename)
+    index_path = DIST_DIR / "index.html"
+    if index_path.is_file():
+        return send_file(index_path)
+    return "Frontend build is missing. Build the Vite app with npm run build.", 503
+
+
+def bot_keyboard(web_url: str) -> dict:
+    return {
+        "keyboard": [
+            [{"text": "🎟 Open AB Prize", "web_app": {"url": web_url}}],
+            [{"text": "📲 Share / update my contact", "request_contact": True}],
+        ],
+        "resize_keyboard": True,
+    }
+
+
+def start_bot() -> None:
+    web_url = os.environ.get("WEBAPP_URL", "")
+    if not BOT_TOKEN or not web_url:
+        return
+
+    def poll_updates():
+        offset = None
+        while True:
+            try:
+                payload = {"timeout": 25, "allowed_updates": ["message"]}
+                if offset is not None:
+                    payload["offset"] = offset
+                result = telegram_call("getUpdates", payload, timeout=35)
+                if not result.get("ok"):
+                    raise RuntimeError(result.get("description", "Telegram polling failed"))
+                for update in result.get("result", []):
+                    offset = update["update_id"] + 1
+                    handle_bot_update(update, web_url)
+            except urllib.error.HTTPError as error:
+                if error.code == 409:
+                    app.logger.error("Telegram bot polling stopped: another bot instance is using getUpdates.")
+                    return
+                app.logger.error("Telegram bot polling failed: %s", error)
+                time.sleep(3)
+            except Exception as error:
+                app.logger.error("Telegram bot polling failed: %s", error)
+                time.sleep(3)
+
+    threading.Thread(target=poll_updates, name="telegram-bot-poll", daemon=True).start()
+
+
+def handle_bot_update(update: dict, web_url: str) -> None:
+    message = update.get("message") or {}
+    chat_id = (message.get("chat") or {}).get("id")
+    sender = message.get("from") or {}
+    if not chat_id:
+        return
+    text = message.get("text", "")
+    keyboard = bot_keyboard(web_url)
+    if text.startswith("/start"):
+        payload = text.partition(" ")[2].strip()
+        if payload.startswith("ref_"):
+            parsed = urllib.parse.urlsplit(web_url)
+            query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+            query.append(("ref", payload[4:]))
+            target = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
+            keyboard = bot_keyboard(target)
+        telegram_call(
+            "sendMessage",
+            {"chat_id": chat_id, "text": "Welcome to AB Prize. Open the mini app to see draws, your wallet and your account.", "reply_markup": keyboard},
+        )
+        return
+    if text.startswith("/contact"):
+        telegram_call(
+            "sendMessage",
+            {"chat_id": chat_id, "text": "Tap below to share your Telegram phone number. To keep your account secure, Telegram only sends the contact attached to your account.", "reply_markup": keyboard},
+        )
+        return
+    contact = message.get("contact")
+    if contact:
+        if str(contact.get("user_id", "")) != str(sender.get("id", "")):
+            telegram_call(
+                "sendMessage",
+                {"chat_id": chat_id, "text": "For account security, please share your own Telegram contact using the button below.", "reply_markup": keyboard},
+            )
+            return
+        connection = connect_db()
+        try:
+            user = ensure_user(connection, sender)
+            connection.execute("UPDATE users SET phone = ? WHERE id = ?", (contact.get("phone_number", ""), user["id"]))
+            connection.commit()
+        finally:
+            connection.close()
+        telegram_call(
+            "sendMessage",
+            {"chat_id": chat_id, "text": "Your Telegram contact is connected. You can now use top ups and withdrawals in AB Prize.", "reply_markup": {"remove_keyboard": True}},
+        )
+
+
+start_bot()
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=PORT, debug=False, threaded=True)
