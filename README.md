@@ -48,7 +48,7 @@ The bot's `/start` command opens the mini app and offers a Telegram contact-shar
 Use Render's **Python** runtime. Set the build command to:
 
 ```sh
-pip install -r requirements.txt && npm install && npm run build
+pip install -r requirements.txt && npm ci --include=dev && npm run build
 ```
 
 Set the start command to:
