@@ -19,3 +19,5 @@
 @media(max-width:760px){.header-add-funds{height:34px;width:34px;padding:0;border-radius:9px}.header-add-funds span{display:none}}
 @media(max-width:520px){.header-add-funds{height:31px;width:29px;border-radius:8px}.header-add-funds svg{width:14px;height:14px}}
 .referral-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding-top:13px;border-top:1px solid var(--line)}.referral-stats>div{min-width:0}.referral-stats strong{font-size:clamp(12px,1.8vw,17px);white-space:nowrap}.referral-stats small{font-size:6px}.activity-icon.referral_reward{color:var(--lime);background:#c9f36a12}.activity-state.referral_reward{color:#c8ef81}
+
+.toast.toast-error{border-color:#ff72725c;background:#291719;color:#ffcaca}.toast.toast-error>span{color:#ff7272}.toast.toast-error button{color:#de9b9b}

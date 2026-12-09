@@ -24,6 +24,8 @@ function App() {
   const [adminData, setAdminData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
+  const [toastType, setToastType] = useState('success');
+  const showToast = (message, type = 'success') => { setToastType(type); setToast(message); };
   const [modal, setModal] = useState('');
   const [busy, setBusy] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
@@ -57,7 +59,7 @@ function App() {
         setAdminData(admin);
       } else setAdminData(null);
     } catch (error) {
-      setToast(error.message);
+      showToast(error.message, 'error');
     } finally { setLoading(false); }
   }, [api, config]);
 
@@ -65,7 +67,7 @@ function App() {
     fetch('/api/config').then((r) => r.json()).then((cfg) => {
       setConfig(cfg);
       if (cfg.demoOwnerId && !localStorage.getItem('ab-demo-user-id')) setDevUser(cfg.demoOwnerId);
-    }).catch(() => setToast('Could not connect to the app server.'));
+    }).catch(() => showToast('Could not connect to the app server.', 'error'));
   }, []);
   useEffect(() => { if (config) loadData(true); }, [devUser, config?.devMode]);
   useEffect(() => {
@@ -77,48 +79,48 @@ function App() {
     fetch(`/api/admin/topups/${modal.replace('proof-', '')}/proof`, { headers }).then((response) => {
       if (!response.ok) throw new Error('Could not load this payment screenshot.');
       return response.blob();
-    }).then((blob) => { objectUrl = URL.createObjectURL(blob); setProofUrl(objectUrl); }).catch((error) => setToast(error.message));
+    }).then((blob) => { objectUrl = URL.createObjectURL(blob); setProofUrl(objectUrl); }).catch((error) => showToast(error.message, 'error'));
     return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [modal, initData, devUser, config?.devMode]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 3600); return () => clearTimeout(timer); }, [toast]);
   const profile = data.profile;
   const openGames = data.games.filter((game) => game.status === 'open');
   const games = useMemo(() => filter === 'All draws' ? data.games : filter === 'Open now' ? data.games.filter((game) => game.status === 'open') : data.games.filter((game) => game.status === 'completed'), [data.games, filter]);
-  const getReferral = async () => { try { setReferral(await api('/api/referral')); setPage('invite'); } catch (error) { setToast(error.message); } };
+  const getReferral = async () => { try { setReferral(await api('/api/referral')); setPage('invite'); } catch (error) { showToast(error.message, 'error'); } };
   const joinGame = async (game) => {
     setBusy(true);
-    try { const result = await api(`/api/games/${game.id}/join`, { method: 'POST', body: '{}' }); setData((current) => ({ ...current, ...result })); setToast(result.completed ? 'Draw complete! Check the winner below.' : `You’re in! ${game.title} spot secured.`); }
-    catch (error) { setToast(error.message); if (error.message.includes('balance')) setPage('wallet'); }
+    try { const result = await api(`/api/games/${game.id}/join`, { method: 'POST', body: '{}' }); setData((current) => ({ ...current, ...result })); showToast(result.completed ? 'Draw complete! Check the winner below.' : `You’re in! ${game.title} spot secured.`); }
+    catch (error) { showToast(error.message, 'error'); if (error.message.includes('balance')) setPage('wallet'); }
     finally { setBusy(false); }
   };
   const submitTopup = async (event) => {
     event.preventDefault(); setBusy(true);
     try {
       const form = new FormData(); form.append('amount', amount); form.append('reference', reference); if (proof) form.append('proof', proof);
-      await api('/api/topups', { method: 'POST', body: form }); await loadData(); setToast('Top up sent for review. Your balance updates after approval.'); setModal(''); setAmount(''); setProof(null); setReference('');
-    } catch (error) { setToast(error.message); } finally { setBusy(false); }
+      await api('/api/topups', { method: 'POST', body: form }); await loadData(); showToast('Top up sent for review. Your balance updates after approval.'); setModal(''); setAmount(''); setProof(null); setReference('');
+    } catch (error) { showToast(error.message, 'error'); } finally { setBusy(false); }
   };
   const submitWithdrawal = async (event) => {
     event.preventDefault(); setBusy(true);
-    try { const result = await api('/api/withdrawals', { method: 'POST', body: JSON.stringify({ amount: Number(withdrawAmount) }) }); setData((current) => ({ ...current, ...result })); setToast('Withdrawal requested. It will be reviewed within 5 hours.'); setModal(''); setWithdrawAmount(''); }
-    catch (error) { setToast(error.message); } finally { setBusy(false); }
+    try { const result = await api('/api/withdrawals', { method: 'POST', body: JSON.stringify({ amount: Number(withdrawAmount) }) }); setData((current) => ({ ...current, ...result })); showToast('Withdrawal requested. It will be reviewed within 5 hours.'); setModal(''); setWithdrawAmount(''); }
+    catch (error) { showToast(error.message, 'error'); } finally { setBusy(false); }
   };
   const savePayout = async (event) => {
     event.preventDefault(); setBusy(true);
-    try { const result = await api('/api/settings/payment-method', { method: 'POST', body: JSON.stringify({ method: 'Telebirr', account: payoutAccount }) }); setData((current) => ({ ...current, profile: result.profile })); setToast('Telebirr payout method saved.'); setModal(''); }
-    catch (error) { setToast(error.message); } finally { setBusy(false); }
+    try { const result = await api('/api/settings/payment-method', { method: 'POST', body: JSON.stringify({ method: 'Telebirr', account: payoutAccount }) }); setData((current) => ({ ...current, profile: result.profile })); showToast('Telebirr payout method saved.'); setModal(''); }
+    catch (error) { showToast(error.message, 'error'); } finally { setBusy(false); }
   };
   const adminReview = async (type, id, decision) => {
     setBusy(true);
-    try { const result = await api(`/api/admin/${type}/${id}/review`, { method: 'POST', body: JSON.stringify({ decision }) }); setAdminData(await api('/api/admin')); const bootstrap = await api('/api/bootstrap'); setData(bootstrap); setToast(result.warning || (decision === 'approve' ? 'Request approved.' : 'Request declined.')); }
-    catch (error) { setToast(error.message); } finally { setBusy(false); }
+    try { const result = await api(`/api/admin/${type}/${id}/review`, { method: 'POST', body: JSON.stringify({ decision }) }); setAdminData(await api('/api/admin')); const bootstrap = await api('/api/bootstrap'); setData(bootstrap); showToast(result.warning || (decision === 'approve' ? 'Request approved.' : 'Request declined.'), result.warning ? 'error' : 'success'); }
+    catch (error) { showToast(error.message, 'error'); } finally { setBusy(false); }
   };
   const createGame = async (event) => {
     event.preventDefault(); setBusy(true);
-    try { await api('/api/admin/games', { method: 'POST', body: JSON.stringify(newGame) }); await loadData(); setNewGame({ title: '', description: '', entryBirr: 200, maxPlayers: 10, feePercent: 20 }); setToast('Your new draw is live.'); }
-    catch (error) { setToast(error.message); } finally { setBusy(false); }
+    try { await api('/api/admin/games', { method: 'POST', body: JSON.stringify(newGame) }); await loadData(); setNewGame({ title: '', description: '', entryBirr: 200, maxPlayers: 10, feePercent: 20 }); showToast('Your new draw is live.'); }
+    catch (error) { showToast(error.message, 'error'); } finally { setBusy(false); }
   };
-  const copyReferral = async () => { if (!referral?.url) return setToast('Set BOT_USERNAME to create Telegram invite links.'); await navigator.clipboard.writeText(referral.url); setToast('Invite link copied.'); };
+  const copyReferral = async () => { if (!referral?.url) return showToast('Set BOT_USERNAME to create Telegram invite links.', 'error'); await navigator.clipboard.writeText(referral.url); showToast('Invite link copied.'); };
   const botLink = config?.botUsername ? `https://t.me/${config.botUsername}?start=contact` : '';
   const sectionTitle = { home: 'Your next moment', games: 'Draws', wallet: 'Your wallet', history: 'Activity', invite: 'Bring your people', settings: 'Settings', admin: 'Owner studio' }[page];
 
@@ -146,7 +148,7 @@ function App() {
       </nav>
       <div className="sidebar-divider" /><div className="nav-label">GROW TOGETHER</div>
       <nav className="main-nav"><NavItem icon={<Gift size={18} />} label="Invite friends" active={page === 'invite'} onClick={() => { getReferral(); setMobileNav(false); }} /><NavItem icon={<Settings2 size={18} />} label="Settings" active={page === 'settings'} onClick={() => { setPage('settings'); setMobileNav(false); }} /></nav>
-      {data.isAdmin && <><div className="sidebar-divider" /><div className="nav-label">OWNER</div><nav className="main-nav"><NavItem icon={<ShieldCheck size={18} />} label="Owner studio" active={page === 'admin'} onClick={() => { setPage('admin'); setMobileNav(false); api('/api/admin').then(setAdminData).catch((e) => setToast(e.message)); }} badge={adminData ? (adminData.stats.pendingTopups + adminData.stats.pendingWithdrawals || '') : ''} /></nav></>}
+      {data.isAdmin && <><div className="sidebar-divider" /><div className="nav-label">OWNER</div><nav className="main-nav"><NavItem icon={<ShieldCheck size={18} />} label="Owner studio" active={page === 'admin'} onClick={() => { setPage('admin'); setMobileNav(false); api('/api/admin').then(setAdminData).catch((e) => showToast(e.message, 'error')); }} badge={adminData ? (adminData.stats.pendingTopups + adminData.stats.pendingWithdrawals || '') : ''} /></nav></>}
       <div className="sidebar-bottom"><div className="support-card"><div className="support-spark"><Headphones size={15} /></div><strong>Need a hand?</strong><span>We’re right here for you.</span><button onClick={() => botLink && window.open(botLink, '_blank')}>Contact support <ArrowRight size={13} /></button></div><div className="sidebar-footer"><span>© AB Prize · 2026</span><button title="Help" onClick={() => setModal('help')}><CircleHelp size={16} /></button></div></div>
     </aside>
     {mobileNav && <button className="nav-scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
@@ -164,7 +166,7 @@ function App() {
           {config?.devMode && <div className="demo-toggle"><span>PREVIEW</span><button className={devUser === (config.demoOwnerId || '123456789') ? 'selected' : ''} onClick={() => { const id = config.demoOwnerId || '123456789'; setDevUser(id); localStorage.setItem('ab-demo-user-id', id); setPage('home'); }}>Owner</button><button className={devUser !== (config.demoOwnerId || '123456789') ? 'selected' : ''} onClick={() => { const id = config.demoOwnerId === '234567890' ? '345678901' : '234567890'; setDevUser(id); localStorage.setItem('ab-demo-user-id', id); setPage('home'); }}>Player</button></div>}
           <div className="header-balance"><span className="header-balance-icon"><Wallet size={15} /></span><div className="header-balance-value"><small>WALLET BALANCE</small><strong>{balanceVisible ? formatBirr(profile?.balance) : '••••••'}</strong></div><button className="quiet-icon balance-visibility" title={balanceVisible ? 'Hide balance' : 'Show balance'} aria-label={balanceVisible ? 'Hide balance' : 'Show balance'} onClick={() => setBalanceVisible((visible) => !visible)}>{balanceVisible ? <Eye size={15} /> : <EyeOff size={15} />}</button></div>
           <button className="header-add-funds" title="Add funds" aria-label="Add funds to wallet" onClick={() => { setAmount(''); setModal('topup'); }}><Plus size={15} /><span>Add funds</span></button>
-          <button className="icon-button notification" title="Notifications" onClick={() => setToast('You’re all caught up.')}><Bell size={17} /><i /></button>
+          <button className="icon-button notification" title="Notifications" onClick={() => showToast('You’re all caught up.')}><Bell size={17} /><i /></button>
           <button className="user-menu" onClick={() => setPage('settings')}><span className="avatar">{initials(profile?.first_name)}</span><span className="user-menu-name"><strong>{profile?.first_name || 'Loading…'}</strong><small>{data.isAdmin ? 'Owner account' : 'Prize player'}</small></span><ChevronRight size={15} /></button>
         </div>
       </header>
@@ -204,7 +206,7 @@ function App() {
       {modal.startsWith('game-') && (() => { const game = data.games.find((g) => `game-${g.id}` === modal); return game ? <><div className="modal-icon lime-icon"><Ticket size={19} /></div><span className="eyebrow">DRAW DETAILS</span><h2>{game.title}</h2><p>{game.description || 'One entry. One winner. Your moment starts here.'}</p><div className="detail-pairs"><span>Entry amount</span><strong>{formatBirr(game.entry_birr)}</strong><span>Places</span><strong>{game.max_players}</strong><span>Pool fee</span><strong>{game.fee_percent}%</strong><span>Winner receives</span><strong>{formatBirr(Math.floor(game.entry_birr * game.max_players * (100 - game.fee_percent) / 100))}</strong></div><button className="button button-primary full-button" disabled={game.status !== 'open' || game.joined || busy} onClick={() => { setModal(''); joinGame(game); }}>{game.joined ? 'You already joined' : game.status === 'open' ? 'Join this draw' : 'Draw complete'} <ArrowRight size={15} /></button></> : null; })()}
       {modal.startsWith('proof-') && (() => { const id = modal.replace('proof-', ''); const request = adminData?.topups.find((item) => String(item.id) === id); return <><span className="eyebrow">TOP UP #{id}</span><h2>Payment proof</h2><p>{request?.first_name} · {formatBirr(request?.amount)} · {request?.phone || `Telegram ${request?.telegram_id}`}</p>{proofUrl ? <img className="proof-image" src={proofUrl} alt="Top up proof" /> : <div className="loading-panel proof-loading">Loading payment screenshot…</div>}<div className="proof-actions"><button className="button button-soft" onClick={() => setModal('')}>Close</button><button className="button button-danger" onClick={() => { setModal(''); adminReview('topups', id, 'reject'); }}>Decline</button><button className="button button-primary" onClick={() => { setModal(''); adminReview('topups', id, 'approve'); }}><Check size={15} /> Approve</button></div></>; })()}
     </section></div>}
-    {toast && <div className="toast" role="status"><span><CheckCircle2 size={16} /></span>{toast}<button onClick={() => setToast('')}><X size={15} /></button></div>}
+    {toast && <div className={`toast ${toastType === 'error' ? 'toast-error' : ''}`} role={toastType === 'error' ? 'alert' : 'status'}><span>{toastType === 'error' ? <X size={16} /> : <CheckCircle2 size={16} />}</span>{toast}<button onClick={() => setToast('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
   </div>;
 }
 
