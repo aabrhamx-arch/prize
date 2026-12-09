@@ -761,12 +761,14 @@ def start_bot() -> None:
 
     def poll_updates():
         offset = None
+        conflict_notice_shown = False
         while True:
             try:
                 payload = {"timeout": 25, "allowed_updates": ["message"]}
                 if offset is not None:
                     payload["offset"] = offset
                 result = telegram_call("getUpdates", payload, timeout=35)
+                conflict_notice_shown = False
                 if not result.get("ok"):
                     raise RuntimeError(result.get("description", "Telegram polling failed"))
                 for update in result.get("result", []):
@@ -774,8 +776,11 @@ def start_bot() -> None:
                     handle_bot_update(update, web_url)
             except urllib.error.HTTPError as error:
                 if error.code == 409:
-                    app.logger.error("Telegram bot polling stopped: another bot instance is using getUpdates.")
-                    return
+                    if not conflict_notice_shown:
+                        app.logger.warning("Telegram bot polling is waiting for another bot instance to stop.")
+                        conflict_notice_shown = True
+                    time.sleep(5)
+                    continue
                 app.logger.error("Telegram bot polling failed: %s", error)
                 time.sleep(3)
             except Exception as error:
