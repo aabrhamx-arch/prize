@@ -141,6 +141,8 @@ CREATE TABLE IF NOT EXISTS topups (
   reviewed_at TEXT,
   reviewed_by TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS topups_reference_unique
+  ON topups (lower(trim(reference))) WHERE trim(reference) <> '';
 CREATE TABLE IF NOT EXISTS withdrawals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id),
@@ -243,6 +245,14 @@ def object_storage_client():
             config=S3Config(s3={"addressing_style": "path"}),
         )
     return _object_storage_client
+
+
+def is_duplicate_reference_error(error: Exception) -> bool:
+    """Identify the database-level guard for a repeated Telebirr reference."""
+    if getattr(error, "sqlstate", None) == "23505":
+        diagnostic = getattr(error, "diag", None)
+        return getattr(diagnostic, "constraint_name", None) == "topups_reference_unique"
+    return isinstance(error, sqlite3.IntegrityError) and "topups_reference_unique" in str(error)
 
 
 connection = connect_db()
@@ -593,6 +603,17 @@ def api_topups():
     amount = int_in_range(request.form.get("amount"), 10, 1_000_000)
     if not amount:
         return jsonify(error="Enter an amount from 10 to 1,000,000 birr."), 400
+    reference = str(request.form.get("reference", "")).strip()
+    if not reference:
+        return jsonify(error="Enter the Telebirr transaction reference."), 400
+    if len(reference) > 100:
+        return jsonify(error="Transaction references must be 100 characters or fewer."), 400
+    duplicate = get_db().execute(
+        "SELECT 1 FROM topups WHERE lower(trim(reference)) = lower(trim(?)) LIMIT 1",
+        (reference,),
+    ).fetchone()
+    if duplicate:
+        return jsonify(error="This transaction reference has already been submitted."), 409
     proof = request.files.get("proof")
     if not proof:
         return jsonify(error="Add a clear Telebirr payment screenshot (JPG, PNG or WEBP, up to 5 MB)."), 400
@@ -622,18 +643,20 @@ def api_topups():
             return jsonify(error="Payment proof storage is temporarily unavailable. Please try again."), 503
         proof_data = None
     try:
-        cursor = get_db().execute(
-            "INSERT INTO topups (user_id, amount, proof_filename, proof_data, reference) VALUES (?, ?, ?, ?, ?) RETURNING id",
-            (user["id"], amount, object_key, proof_data, str(request.form.get("reference", ""))[:100]),
-        )
-        topup_id = cursor.fetchone()["id"]
-        get_db().commit()
-    except Exception:
+        with transaction() as connection:
+            cursor = connection.execute(
+                "INSERT INTO topups (user_id, amount, proof_filename, proof_data, reference) VALUES (?, ?, ?, ?, ?) RETURNING id",
+                (user["id"], amount, object_key, proof_data, reference),
+            )
+            topup_id = cursor.fetchone()["id"]
+    except Exception as error:
         if storage:
             try:
                 storage.delete_object(Bucket=STORAGE_BUCKET, Key=object_key)
             except Exception:
                 app.logger.exception("Unable to remove an orphaned payment proof object")
+        if is_duplicate_reference_error(error):
+            return jsonify(error="This transaction reference has already been submitted."), 409
         raise
     notify_owner(
         f"AB Prize: top up request #{topup_id}\nPlayer: {user['first_name']} ({user['telegram_id']})\n"
@@ -796,22 +819,45 @@ def api_admin_review_topup(topup_id: int):
     decision = request_body().get("decision")
     if not 1 <= topup_id <= 2_000_000_000 or decision not in ("approve", "reject"):
         return jsonify(error="Invalid review action."), 400
+    proof_filename = None
     try:
         with transaction() as connection:
             topup = connection.execute("SELECT * FROM topups WHERE id = ? FOR UPDATE", (topup_id,)).fetchone()
             if not topup or topup["status"] != "pending":
                 raise ValueError("This request has already been reviewed.")
             status = "approved" if decision == "approve" else "rejected"
-            connection.execute("UPDATE topups SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE id = ?", (status, OWNER_ID, topup_id))
+            connection.execute(
+                "UPDATE topups SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ?, proof_data = CASE WHEN ? = 'approved' THEN NULL ELSE proof_data END WHERE id = ?",
+                (status, OWNER_ID, status, topup_id),
+            )
             if decision == "approve":
+                proof_filename = topup["proof_filename"]
                 connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (topup["amount"], topup["user_id"]))
                 connection.execute(
                     "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'topup', 'Telebirr top up approved')",
                     (topup["user_id"], topup["amount"]),
                 )
-        return jsonify(ok=True)
     except ValueError as error:
         return jsonify(error=str(error)), 400
+    if decision == "approve" and proof_filename:
+        try:
+            if proof_filename.startswith("payment-proofs/"):
+                storage = object_storage_client()
+                if not storage:
+                    raise RuntimeError("Neon Object Storage is not configured")
+                storage.delete_object(Bucket=STORAGE_BUCKET, Key=proof_filename)
+            else:
+                local_proof = UPLOAD_DIR / Path(proof_filename).name
+                if local_proof.is_file():
+                    local_proof.unlink()
+        except Exception:
+            app.logger.exception("Payment was approved, but its proof image could not be removed")
+            return jsonify(
+                ok=True,
+                proofDeleted=False,
+                warning="Payment approved, but proof image cleanup failed. Please contact support.",
+            )
+    return jsonify(ok=True, proofDeleted=(decision == "approve"))
 
 
 @app.post("/api/admin/withdrawals/<int:withdrawal_id>/review")
