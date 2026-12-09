@@ -21,6 +21,8 @@ from functools import wraps
 from pathlib import Path
 
 from flask import Flask, abort, g, jsonify, request, send_file, send_from_directory
+from botocore.config import Config as S3Config
+import boto3
 
 try:
     import psycopg
@@ -71,6 +73,12 @@ UPLOAD_DIR = DATA_DIR / "proofs"
 DIST_DIR = ROOT / "dist"
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+STORAGE_ENDPOINT = os.environ.get("NEON_STORAGE_ENDPOINT", "").strip()
+STORAGE_REGION = os.environ.get("NEON_STORAGE_REGION", "").strip()
+STORAGE_BUCKET = os.environ.get("NEON_STORAGE_BUCKET", "uploads").strip() or "uploads"
+STORAGE_ACCESS_KEY = os.environ.get("NEON_STORAGE_ACCESS_KEY_ID", "").strip()
+STORAGE_SECRET_KEY = os.environ.get("NEON_STORAGE_SECRET_ACCESS_KEY", "").strip()
+_object_storage_client = None
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
@@ -218,6 +226,23 @@ def connect_db() -> DatabaseConnection:
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return DatabaseConnection(connection, "sqlite")
+
+
+def object_storage_client():
+    """Return the Neon S3-compatible client when its service credentials exist."""
+    global _object_storage_client
+    if not all((STORAGE_ENDPOINT, STORAGE_REGION, STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY)):
+        return None
+    if _object_storage_client is None:
+        _object_storage_client = boto3.client(
+            "s3",
+            endpoint_url=STORAGE_ENDPOINT,
+            region_name=STORAGE_REGION,
+            aws_access_key_id=STORAGE_ACCESS_KEY,
+            aws_secret_access_key=STORAGE_SECRET_KEY,
+            config=S3Config(s3={"addressing_style": "path"}),
+        )
+    return _object_storage_client
 
 
 connection = connect_db()
@@ -582,12 +607,34 @@ def api_topups():
         return jsonify(error="Add a clear Telebirr payment screenshot (JPG, PNG or WEBP, up to 5 MB)."), 400
     filename = f"{uuid.uuid4()}{extension}"
     proof_data = proof.read()
-    cursor = get_db().execute(
-        "INSERT INTO topups (user_id, amount, proof_filename, proof_data, reference) VALUES (?, ?, ?, ?, ?) RETURNING id",
-        (user["id"], amount, filename, proof_data, str(request.form.get("reference", ""))[:100]),
-    )
-    topup_id = cursor.fetchone()["id"]
-    get_db().commit()
+    storage = object_storage_client()
+    object_key = f"payment-proofs/{filename}" if storage else filename
+    if storage:
+        try:
+            storage.put_object(
+                Bucket=STORAGE_BUCKET,
+                Key=object_key,
+                Body=proof_data,
+                ContentType=proof.mimetype,
+            )
+        except Exception:
+            app.logger.exception("Unable to store payment proof in Neon Object Storage")
+            return jsonify(error="Payment proof storage is temporarily unavailable. Please try again."), 503
+        proof_data = None
+    try:
+        cursor = get_db().execute(
+            "INSERT INTO topups (user_id, amount, proof_filename, proof_data, reference) VALUES (?, ?, ?, ?, ?) RETURNING id",
+            (user["id"], amount, object_key, proof_data, str(request.form.get("reference", ""))[:100]),
+        )
+        topup_id = cursor.fetchone()["id"]
+        get_db().commit()
+    except Exception:
+        if storage:
+            try:
+                storage.delete_object(Bucket=STORAGE_BUCKET, Key=object_key)
+            except Exception:
+                app.logger.exception("Unable to remove an orphaned payment proof object")
+        raise
     notify_owner(
         f"AB Prize: top up request #{topup_id}\nPlayer: {user['first_name']} ({user['telegram_id']})\n"
         f"Amount: Br {amount}\nOpen Owner Studio to review the payment proof."
@@ -724,6 +771,18 @@ def api_admin_topup_proof(topup_id: int):
     if row["proof_data"] is not None:
         proof_type = mimetypes.guess_type(row["proof_filename"])[0] or "application/octet-stream"
         return send_file(io.BytesIO(bytes(row["proof_data"])), mimetype=proof_type, download_name=row["proof_filename"])
+    if row["proof_filename"].startswith("payment-proofs/"):
+        storage = object_storage_client()
+        if not storage:
+            return jsonify(error="Payment proof storage is not configured."), 503
+        try:
+            stored = storage.get_object(Bucket=STORAGE_BUCKET, Key=row["proof_filename"])
+            proof_bytes = stored["Body"].read()
+        except Exception:
+            app.logger.exception("Unable to read payment proof from Neon Object Storage")
+            abort(404)
+        proof_type = mimetypes.guess_type(row["proof_filename"])[0] or "application/octet-stream"
+        return send_file(io.BytesIO(proof_bytes), mimetype=proof_type, download_name=Path(row["proof_filename"]).name)
     file_path = UPLOAD_DIR / row["proof_filename"]
     if not file_path.is_file():
         abort(404)

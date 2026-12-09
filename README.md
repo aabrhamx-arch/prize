@@ -1,6 +1,6 @@
 # AB Prize Telegram Mini App
 
-AB Prize is a Telegram mini app for contribution-based prize draws. The web interface is React/Vite, the API and Telegram bot are Python/Flask, and account, wallet, draw and referral records use SQLite locally or PostgreSQL in production. Payment proof images are stored in the database so they remain available after a Render deploy.
+AB Prize is a Telegram mini app for contribution-based prize draws. The web interface is React/Vite, the API and Telegram bot are Python/Flask, and account, wallet, draw and referral records use SQLite locally or PostgreSQL in production. Payment proofs use the database locally and Neon Object Storage when configured.
 
 ## Run locally on Windows
 
@@ -59,7 +59,7 @@ gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 8 server.app:app
 
 The root `Dockerfile` is also available if you prefer Render's Docker runtime. For the current Render service, change its runtime and build/start commands in Settings → Build → Source before deploying the Python backend.
 
-Set Render's runtime to **Python 3**. Add `DATABASE_URL` using the Neon production branch's pooled connection string for database `neondb`. Also set `BOT_TOKEN`, `BOT_USERNAME`, `OWNER_TELEGRAM_ID`, `WEBAPP_URL`, `TELEBIRR_RECEIVER_NAME` and `TELEBIRR_RECEIVER_PHONE`; set `DEV_MODE=false` and `NODE_ENV=production`.
+Set Render's runtime to **Python 3**. Add `DATABASE_URL` using the Neon production branch's pooled connection string for database `neondb`. The new branch already has a private `uploads` bucket. Create a Neon credential scoped to storage read/write, then set `NEON_STORAGE_ENDPOINT`, `NEON_STORAGE_REGION`, `NEON_STORAGE_BUCKET=uploads`, `NEON_STORAGE_ACCESS_KEY_ID` and `NEON_STORAGE_SECRET_ACCESS_KEY` in Render. Payment proof objects use the private `payment-proofs/` prefix; the admin endpoint reads them from the bucket. Also set `BOT_TOKEN`, `BOT_USERNAME`, `OWNER_TELEGRAM_ID`, `WEBAPP_URL`, `TELEBIRR_RECEIVER_NAME` and `TELEBIRR_RECEIVER_PHONE`; set `DEV_MODE=false` and `NODE_ENV=production`.
 
 The app creates its required tables in the configured database on startup. Do not set `DATABASE_URL` to an empty value in Render; the SQLite fallback is intended for local development. The SQLite database can still be kept on a persistent disk for a standalone self-hosted deployment.
 
