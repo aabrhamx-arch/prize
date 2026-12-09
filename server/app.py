@@ -97,6 +97,11 @@ CREATE TABLE IF NOT EXISTS users (
   referred_by TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS partners (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  permission TEXT NOT NULL CHECK(permission IN ('topups', 'withdrawals')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS wallets (
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
   balance INTEGER NOT NULL DEFAULT 0 CHECK(balance >= 0)
@@ -424,6 +429,10 @@ def auth_required(handler):
             return jsonify(error=message), 401
         g.current_user = user
         g.is_admin = is_admin
+        partner = None if is_admin else get_db().execute(
+            "SELECT permission FROM partners WHERE user_id = ?", (user["id"],)
+        ).fetchone()
+        g.partner_permission = partner["permission"] if partner else None
         return handler(*args, **kwargs)
 
     return wrapped
@@ -436,6 +445,26 @@ def admin_required(handler):
             return jsonify(error="Owner access only."), 403
         return handler(*args, **kwargs)
 
+    return wrapped
+
+
+def partner_permission_required(permission: str):
+    def decorator(handler):
+        @wraps(handler)
+        def wrapped(*args, **kwargs):
+            if not getattr(g, "is_admin", False) and getattr(g, "partner_permission", None) != permission:
+                return jsonify(error="This action is not available to your account."), 403
+            return handler(*args, **kwargs)
+        return wrapped
+    return decorator
+
+
+def player_required(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        if getattr(g, "is_admin", False) or getattr(g, "partner_permission", None):
+            return jsonify(error="Staff accounts cannot use player features."), 403
+        return handler(*args, **kwargs)
     return wrapped
 
 
@@ -518,11 +547,20 @@ def api_config():
 @auth_required
 def api_bootstrap():
     user_id = g.current_user["id"]
-    return jsonify(profile=user_summary(user_id), games=game_list(user_id), activity=activity(user_id), isAdmin=g.is_admin)
+    is_player = not g.is_admin and not g.partner_permission
+    return jsonify(
+        profile=user_summary(user_id),
+        games=game_list(user_id) if is_player else [],
+        activity=activity(user_id) if is_player else [],
+        isAdmin=g.is_admin,
+        isPartner=bool(g.partner_permission),
+        partnerPermission=g.partner_permission,
+    )
 
 
 @app.post("/api/games/<int:game_id>/join")
 @auth_required
+@player_required
 def api_join_game(game_id: int):
     if not 1 <= game_id <= 2_000_000_000:
         return jsonify(error="Invalid game."), 400
@@ -596,6 +634,7 @@ def api_join_game(game_id: int):
 
 @app.post("/api/topups")
 @auth_required
+@player_required
 def api_topups():
     user = g.current_user
     if not user["phone"]:
@@ -667,6 +706,7 @@ def api_topups():
 
 @app.post("/api/withdrawals")
 @auth_required
+@player_required
 def api_withdrawals():
     user = user_summary(g.current_user["id"])
     minimum = int(os.environ.get("MIN_WITHDRAWAL_BIRR", "20"))
@@ -703,6 +743,7 @@ def api_withdrawals():
 
 @app.post("/api/settings/payment-method")
 @auth_required
+@player_required
 def api_payment_method():
     body = request_body()
     method = str(body.get("method") or "Telebirr")
@@ -720,6 +761,7 @@ def api_payment_method():
 
 @app.get("/api/referral")
 @auth_required
+@player_required
 def api_referral():
     user = g.current_user
     code = user["referral_code"]
@@ -752,6 +794,10 @@ def api_admin():
         """SELECT x.*, u.first_name, u.telegram_id, u.phone FROM withdrawals x JOIN users u ON u.id = x.user_id
         ORDER BY CASE x.status WHEN 'pending' THEN 0 ELSE 1 END, x.id DESC LIMIT 100"""
     ).fetchall()
+    partners = connection.execute(
+        """SELECT p.user_id, p.permission, p.created_at, u.first_name, u.username, u.telegram_id
+        FROM partners p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC"""
+    ).fetchall()
     stats = {
         "users": connection.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"],
         "activeGames": connection.execute("SELECT COUNT(*) AS n FROM games WHERE status = 'open'").fetchone()["n"],
@@ -760,7 +806,75 @@ def api_admin():
         "feeRevenue": connection.execute("SELECT COALESCE(SUM(amount), 0) AS n FROM treasury_ledger").fetchone()["n"],
     }
     return jsonify(users=[dict(row) for row in users], topups=[dict(row) for row in topups],
-                   withdrawals=[dict(row) for row in withdrawals], stats=stats, games=game_list(-1))
+                   withdrawals=[dict(row) for row in withdrawals], partners=[dict(row) for row in partners],
+                   stats=stats, games=game_list(-1))
+
+
+@app.get("/api/partner")
+@auth_required
+def api_partner():
+    permission = g.partner_permission
+    if not permission:
+        return jsonify(error="Partner access only."), 403
+    if permission == "topups":
+        rows = get_db().execute(
+            """SELECT t.id, t.amount, t.reference, t.created_at, u.first_name, u.phone
+            FROM topups t JOIN users u ON u.id = t.user_id WHERE t.status = 'pending'
+            ORDER BY t.id ASC LIMIT 100"""
+        ).fetchall()
+        return jsonify(permission=permission, topups=[dict(row) for row in rows], withdrawals=[])
+    rows = get_db().execute(
+        """SELECT w.id, w.amount, w.method, w.account, w.created_at, u.first_name, u.phone
+        FROM withdrawals w JOIN users u ON u.id = w.user_id WHERE w.status = 'pending'
+        ORDER BY w.id ASC LIMIT 100"""
+    ).fetchall()
+    return jsonify(permission=permission, topups=[], withdrawals=[dict(row) for row in rows])
+
+
+@app.post("/api/admin/partners")
+@auth_required
+@admin_required
+def api_admin_create_partner():
+    body = request_body()
+    username = str(body.get("username") or "").strip().removeprefix("@").strip()
+    permission = body.get("permission")
+    import re
+
+    if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+        return jsonify(error="Enter a valid Telegram username."), 400
+    if permission not in ("topups", "withdrawals"):
+        return jsonify(error="Choose one partner permission."), 400
+    matches = get_db().execute(
+        "SELECT id, telegram_id, first_name, username FROM users WHERE lower(username) = lower(?)",
+        (username,),
+    ).fetchall()
+    if not matches:
+        return jsonify(error="That username has not opened AB Prize yet. Ask them to open the app first."), 404
+    if len(matches) > 1:
+        return jsonify(error="That username matches more than one account. Contact support."), 409
+    partner = matches[0]
+    if str(partner["telegram_id"]) == OWNER_ID:
+        return jsonify(error="The owner account cannot be assigned as a partner."), 400
+    get_db().execute(
+        """INSERT INTO partners (user_id, permission) VALUES (?, ?)
+        ON CONFLICT (user_id) DO UPDATE SET permission = excluded.permission""",
+        (partner["id"], permission),
+    )
+    get_db().commit()
+    return jsonify(ok=True, partner={"user_id": partner["id"], "username": partner["username"], "first_name": partner["first_name"], "permission": permission})
+
+
+@app.post("/api/admin/partners/<int:user_id>/remove")
+@auth_required
+@admin_required
+def api_admin_remove_partner(user_id: int):
+    if not 1 <= user_id <= 2_000_000_000:
+        return jsonify(error="Invalid partner account."), 400
+    cursor = get_db().execute("DELETE FROM partners WHERE user_id = ?", (user_id,))
+    if cursor.rowcount == 0:
+        return jsonify(error="Partner not found."), 404
+    get_db().commit()
+    return jsonify(ok=True)
 
 
 @app.post("/api/admin/games")
@@ -786,7 +900,7 @@ def api_admin_create_game():
 
 @app.get("/api/admin/topups/<int:topup_id>/proof")
 @auth_required
-@admin_required
+@partner_permission_required("topups")
 def api_admin_topup_proof(topup_id: int):
     row = get_db().execute("SELECT proof_filename, proof_data FROM topups WHERE id = ?", (topup_id,)).fetchone()
     if not row:
@@ -814,7 +928,7 @@ def api_admin_topup_proof(topup_id: int):
 
 @app.post("/api/admin/topups/<int:topup_id>/review")
 @auth_required
-@admin_required
+@partner_permission_required("topups")
 def api_admin_review_topup(topup_id: int):
     decision = request_body().get("decision")
     if not 1 <= topup_id <= 2_000_000_000 or decision not in ("approve", "reject"):
@@ -828,7 +942,7 @@ def api_admin_review_topup(topup_id: int):
             status = "approved" if decision == "approve" else "rejected"
             connection.execute(
                 "UPDATE topups SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ?, proof_data = CASE WHEN ? = 'approved' THEN NULL ELSE proof_data END WHERE id = ?",
-                (status, OWNER_ID, status, topup_id),
+                (status, str(g.current_user["telegram_id"]), status, topup_id),
             )
             if decision == "approve":
                 proof_filename = topup["proof_filename"]
@@ -862,7 +976,7 @@ def api_admin_review_topup(topup_id: int):
 
 @app.post("/api/admin/withdrawals/<int:withdrawal_id>/review")
 @auth_required
-@admin_required
+@partner_permission_required("withdrawals")
 def api_admin_review_withdrawal(withdrawal_id: int):
     decision = request_body().get("decision")
     if not 1 <= withdrawal_id <= 2_000_000_000 or decision not in ("approve", "reject"):
@@ -873,7 +987,7 @@ def api_admin_review_withdrawal(withdrawal_id: int):
             if not withdrawal or withdrawal["status"] != "pending":
                 raise ValueError("This request has already been reviewed.")
             status = "approved" if decision == "approve" else "rejected"
-            connection.execute("UPDATE withdrawals SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE id = ?", (status, OWNER_ID, withdrawal_id))
+            connection.execute("UPDATE withdrawals SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE id = ?", (status, str(g.current_user["telegram_id"]), withdrawal_id))
             if decision == "reject":
                 connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (withdrawal["amount"], withdrawal["user_id"]))
                 connection.execute(
@@ -882,7 +996,7 @@ def api_admin_review_withdrawal(withdrawal_id: int):
                 )
             else:
                 connection.execute(
-                    "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, 0, 'withdrawal_paid', 'Withdrawal paid by admin')",
+                    "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, 0, 'withdrawal_paid', 'Withdrawal marked as sent by staff')",
                     (withdrawal["user_id"],),
                 )
         return jsonify(ok=True)
