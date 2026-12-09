@@ -12,6 +12,7 @@ tg?.ready?.();
 tg?.expand?.();
 const formatter = new Intl.NumberFormat('en-US');
 const formatBirr = (value) => `Br ${formatter.format(Number(value || 0))}`;
+const formatCredits = (value) => `${formatter.format(Number(value || 0))} credits`;
 const initials = (name = 'Player') => name.split(' ').slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 
 function App() {
@@ -23,6 +24,7 @@ function App() {
   const [referral, setReferral] = useState(null);
   const [adminData, setAdminData] = useState(null);
   const [partnerData, setPartnerData] = useState(null);
+  const [arcadeData, setArcadeData] = useState(null);
   const [partnerUsername, setPartnerUsername] = useState('');
   const [partnerPermission, setPartnerPermission] = useState('topups');
   const [loading, setLoading] = useState(true);
@@ -145,9 +147,28 @@ function App() {
     try { await api(`/api/admin/partners/${userId}/remove`, { method: 'POST', body: '{}' }); setAdminData(await api('/api/admin')); showToast('Partner access removed.'); }
     catch (error) { showToast(error.message, 'error'); } finally { setBusy(false); }
   };
+  const openArcade = async () => {
+    setPage('arcade'); setMobileNav(false);
+    try { setArcadeData(await api('/api/arcade')); }
+    catch (error) { showToast(error.message, 'error'); }
+  };
+  const playArcade = async (gameType, stake, options) => {
+    setBusy(true);
+    try {
+      const result = await api('/api/arcade/play', { method: 'POST', body: JSON.stringify({ gameType, stake, options }) });
+      setArcadeData(result.arcade); showToast('Demo round saved. Your Birr wallet was not used.'); return result.round;
+    } catch (error) { showToast(error.message, 'error'); throw error; }
+    finally { setBusy(false); }
+  };
+  const refillArcade = async () => {
+    setBusy(true);
+    try { const result = await api('/api/arcade/refill', { method: 'POST', body: '{}' }); setArcadeData(result.arcade); showToast('Your demo credits are refilled.'); }
+    catch (error) { showToast(error.message, 'error'); }
+    finally { setBusy(false); }
+  };
   const isStaff = Boolean(data.isAdmin || data.isPartner);
   const botLink = config?.botUsername ? `https://t.me/${config.botUsername}?start=contact` : '';
-  const sectionTitle = { home: 'Your next moment', games: 'Draws', wallet: 'Your wallet', history: 'Activity', invite: 'Bring your people', settings: 'Settings', admin: 'Owner studio', partners: 'Partners', partner: 'Partner desk' }[page];
+  const sectionTitle = { home: 'Your next moment', games: 'Draws', arcade: 'Arcade', wallet: 'Your wallet', history: 'Activity', invite: 'Bring your people', settings: 'Settings', admin: 'Owner studio', partners: 'Partners', partner: 'Partner desk' }[page];
 
   const renderGameCard = (game, featured = false) => {
     const progress = Math.min(100, game.player_count / game.max_players * 100);
@@ -169,6 +190,7 @@ function App() {
         <nav className="main-nav">
           <NavItem icon={<LayoutDashboard size={18} />} label="Overview" active={page === 'home'} onClick={() => { setPage('home'); setMobileNav(false); }} />
           <NavItem icon={<Ticket size={18} />} label="Open draws" badge={openGames.length} active={page === 'games'} onClick={() => { setPage('games'); setMobileNav(false); }} />
+          <NavItem icon={<Zap size={18} />} label="Arcade" active={page === 'arcade'} onClick={openArcade} />
           <NavItem icon={<Wallet size={18} />} label="My wallet" active={page === 'wallet'} onClick={() => { setPage('wallet'); setMobileNav(false); }} />
           <NavItem icon={<RefreshCw size={17} />} label="Activity" active={page === 'history'} onClick={() => { setPage('history'); setMobileNav(false); }} />
         </nav>
@@ -208,6 +230,8 @@ function App() {
         </>}
 
         {page === 'games' && <><PageIntro eyebrow="THE LINEUP" title="Pick a draw" description="Every entry goes into one shared pool. One player takes home 80% when all places are filled." action={<button className="button button-primary" onClick={() => loadData(true)}><RefreshCw size={15} /> Refresh</button>} /><div className="filter-row">{['All draws', 'Open now', 'Completed'].map((item) => <button className={`filter-chip ${filter === item ? 'active' : ''}`} onClick={() => setFilter(item)} key={item}>{item}{item === 'Open now' && <span>{openGames.length}</span>}</button>)}</div>{games.length ? <div className="game-grid game-grid-wide">{games.map((game, i) => renderGameCard(game, i === 0))}</div> : <div className="empty-card"><div className="empty-icon"><Ticket size={20} /></div><div><strong>No draws in this view</strong><span>Try a different filter or check back later.</span></div></div>}</>}
+
+        {page === 'arcade' && <ArcadePage arcadeData={arcadeData} busy={busy} onPlay={playArcade} onRefill={refillArcade} />}
 
         {page === 'wallet' && <><PageIntro eyebrow="MONEY MOVES" title="Your wallet" description="Top up by Telebirr, keep an eye on your balance, and cash out when you’re ready." action={<button className="button button-primary" onClick={() => { setAmount(''); setModal('topup'); }}><Plus size={16} /> Top up</button>} /><div className="wallet-layout"><section className="balance-card"><div className="balance-card-orb" /><div className="balance-card-head"><span>AB PRIZE WALLET</span><span className="secure-label"><ShieldCheck size={14} /> SECURE</span></div><div className="balance-label">AVAILABLE BALANCE</div><div className="balance-number">{formatBirr(profile?.balance)}</div><div className="balance-card-bottom"><span>Owner: {profile?.first_name}</span><span>•••• {profile?.telegram_id?.slice(-4)}</span></div><div className="balance-actions"><button className="button button-lime" onClick={() => { setAmount(''); setModal('topup'); }}><ArrowDownLeft size={16} /> Add funds</button><button className="button button-outline" onClick={() => { setWithdrawAmount(''); setModal('withdraw'); }}><ArrowUpRight size={16} /> Withdraw</button></div></section><section className="wallet-info"><div className="info-panel-heading"><div><span className="eyebrow">YOUR PAYMENT SETUP</span><h3>Easy in. Easy out.</h3></div><span className="verified-icon"><BadgeCheck size={17} /></span></div><div className="payment-detail"><span className="payment-logo">T</span><div><small>TOP UP METHOD</small><strong>Telebirr <i>· Manual review</i></strong></div><button onClick={() => setModal('topup')}><ChevronRight size={16} /></button></div><div className="payment-detail"><span className="payment-logo payout">↗</span><div><small>WITHDRAW METHOD</small><strong>{profile?.payout_method || 'Add a payment method'}</strong>{profile?.payout_account && <small>{profile.payout_account}</small>}</div><button onClick={() => { setPayoutAccount(profile?.payout_account || ''); setModal('payout'); }}><ChevronRight size={16} /></button></div><div className="wallet-note"><Clock3 size={15} /><span>Withdraw requests are reviewed by our team within <strong>5 hours.</strong></span></div></section></div><section className="transactions-panel"><div className="panel-heading"><div><span className="eyebrow">RECENT MOVES</span><h3>Wallet activity</h3></div><button className="text-button" onClick={() => setPage('history')}>Full history <ArrowRight size={14} /></button></div><ActivityList items={data.activity.slice(0, 5)} /></section></>}
 
@@ -269,6 +293,97 @@ function PartnerDesk({ partnerData, busy, onReview, onProof }) {
       {items.length ? <div className="partner-queue">{items.map((item) => <article className="partner-task" key={item.id}><span className={`review-type ${isTopups ? 'topup-review' : 'withdrawal-review'}`}>{isTopups ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}</span><div className="partner-task-main"><strong>{item.first_name} <small>· {isTopups ? 'top-up request' : 'withdrawal request'}</small></strong><span>{isTopups ? `Telebirr · ${item.phone || 'No phone on file'} · Ref ${item.reference || 'not provided'}` : `${item.method} · ${item.account}`}</span><span>Submitted {new Date(`${item.created_at}Z`).toLocaleString()}</span>{isTopups && <button className="partner-proof-link" onClick={() => onProof(item.id)}>View payment proof <ArrowRight size={13} /></button>}</div><div className="partner-task-actions"><strong>{formatBirr(item.amount)}</strong><div><button className="approve-button" disabled={busy} title={isTopups ? 'Approve top-up' : 'Mark sent'} onClick={() => onReview(isTopups ? 'topups' : 'withdrawals', item.id, 'approve')}><Check size={15} /></button><button className="decline-button" disabled={busy} title={isTopups ? 'Decline top-up' : 'Reject and refund'} onClick={() => onReview(isTopups ? 'topups' : 'withdrawals', item.id, 'reject')}><X size={15} /></button></div><small>{isTopups ? 'Approve' : 'Mark sent'} / {isTopups ? 'decline' : 'reject'}</small></div></article>)}</div> : <div className="admin-empty"><CheckCircle2 size={19} /><span>All caught up. New requests will appear here.</span></div>}
     </section>
   </>;
+}
+
+const ARCADE_META = [
+  { id: 'crash', name: 'Crash', category: 'Timing', description: 'Pick a cash-out target and see if the multiplier gets there.', icon: 'crash', color: 'lime' },
+  { id: 'bingo75', name: 'Bingo 75', category: 'Number draw', description: 'Mark a classic 75-ball ticket and chase a line.', icon: 'bingo', color: 'blue' },
+  { id: 'bingo90', name: 'Bingo 90', category: 'Number draw', description: 'A quick 90-ball ticket with three rows of numbers.', icon: 'bingo', color: 'violet' },
+  { id: 'dice', name: 'Lucky Dice', category: 'Quick pick', description: 'Choose a face. One roll decides the round.', icon: 'dice', color: 'lime' },
+  { id: 'roulette', name: 'Roulette', category: 'Quick pick', description: 'Call a color or a number on the 37-pocket wheel.', icon: 'roulette', color: 'blue' },
+  { id: 'slots', name: 'Lucky Slots', category: 'Quick pick', description: 'Spin three reels and line up matching symbols.', icon: 'slots', color: 'violet' },
+  { id: 'plinko', name: 'Plinko', category: 'Drop', description: 'Follow a token down the pegs into a prize slot.', icon: 'plinko', color: 'blue' },
+  { id: 'mines', name: 'Mines', category: 'Pick a path', description: 'Choose your tiles, set the risk, and avoid the mines.', icon: 'mines', color: 'lime' },
+];
+
+function ArcadeGlyph({ game, large = false }) {
+  const icon = game.icon === 'crash' ? <Zap size={large ? 27 : 20} />
+    : game.icon === 'bingo' ? <Ticket size={large ? 27 : 20} />
+      : game.icon === 'dice' ? <CircleHelp size={large ? 27 : 20} />
+        : game.icon === 'roulette' ? <CircleHelp size={large ? 27 : 20} />
+          : game.icon === 'slots' ? <Sparkles size={large ? 27 : 20} />
+            : game.icon === 'plinko' ? <ArrowDownLeft size={large ? 27 : 20} />
+              : <ShieldCheck size={large ? 27 : 20} />;
+  return <span className={`arcade-glyph ${game.color || ''} ${large ? 'large' : ''}`}>{icon}</span>;
+}
+
+function ArcadePage({ arcadeData, busy, onPlay, onRefill }) {
+  const [selectedGame, setSelectedGame] = useState(null);
+  const [stake, setStake] = useState('25');
+  const [options, setOptions] = useState({});
+  const [safeCells, setSafeCells] = useState([]);
+  const [round, setRound] = useState(null);
+  if (!arcadeData) return <><PageIntro eyebrow="FREE PLAY" title="Arcade" description="Loading your games and demo credits…" /><div className="loading-panel">Preparing your arcade…</div></>;
+
+  const balance = Number(arcadeData.balance || 0);
+  const refillWait = Number(arcadeData.refillAvailableIn || 0);
+  const refillLabel = arcadeData.refillAvailable ? 'Refill to 1,000' : balance < 1000 ? refillWait < 3600 ? `Refill in ${Math.max(1, Math.ceil(refillWait / 60))}m` : `Refill in ${Math.ceil(refillWait / 3600)}h` : 'Refill when low';
+  const openGame = (game) => {
+    setSelectedGame(game); setStake(String(Math.min(25, Math.max(balance, 5)))); setSafeCells([]); setRound(null);
+    setOptions(game.id === 'crash' ? { target_x100: 200 }
+      : game.id === 'dice' ? { target: 4 }
+        : game.id === 'roulette' ? { guess: 'red' }
+          : game.id === 'plinko' ? { rows: 8 }
+            : game.id === 'mines' ? { mine_count: 3, pick_count: 2 }
+              : {});
+  };
+  const startRound = async (event) => {
+    event.preventDefault(); setRound(null);
+    try {
+      const finalOptions = selectedGame.id === 'mines' ? { ...options, safe_picks: safeCells } : options;
+      setRound(await onPlay(selectedGame.id, Number(stake), finalOptions));
+    } catch (_) { /* The app toast reports request errors. */ }
+  };
+  const catalog = (arcadeData.games || ARCADE_META).map((game) => ARCADE_META.find((item) => item.id === game.id) || game);
+  const pickedCount = Number(options.pick_count || 2);
+
+  return <>
+    <PageIntro eyebrow="FREE-PLAY ARCADE" title="Pick a game" description="Eight quick games, styled for AB Prize. Arcade credits stay separate from your Birr wallet." action={<button className="button button-soft arcade-refill" disabled={busy || !arcadeData.refillAvailable} onClick={onRefill}><RefreshCw size={14} /> {refillLabel}</button>} />
+    <section className="arcade-wallet-strip"><span className="arcade-wallet-orb"><Sparkles size={17} /></span><div><small>YOUR ARCADE BALANCE</small><strong>{formatCredits(balance)}</strong></div><span className="arcade-wallet-note">Demo credits only · not Birr · not withdrawable</span></section>
+    <div className="arcade-game-grid">{catalog.map((game, index) => <button className={`arcade-game-card arcade-card-${game.color || 'lime'}`} key={game.id} onClick={() => openGame(game)}><div className="arcade-card-top"><ArcadeGlyph game={game} /><span className="arcade-card-index">0{index + 1}</span></div><span className="eyebrow">{game.category}</span><strong>{game.name}</strong><p>{game.description}</p><span className="arcade-play-link">Play demo <ArrowRight size={14} /></span></button>)}</div>
+    <section className="admin-card arcade-history-card"><div className="panel-heading"><div><span className="eyebrow">YOUR ARCADE LOG</span><h3>Recent rounds</h3></div><span className="review-count">DEMO CREDITS</span></div>{arcadeData.history?.length ? <div className="arcade-history-list">{arcadeData.history.slice(0, 8).map((item) => { const game = ARCADE_META.find((entry) => entry.id === item.gameType); const net = item.payout - item.stake; return <div className="arcade-history-row" key={item.id}><span className="arcade-history-icon"><ArcadeGlyph game={game || ARCADE_META[0]} /></span><div><strong>{game?.name || item.gameType}</strong><small>{new Date(`${item.createdAt}Z`).toLocaleString()}</small></div><span className="arcade-history-stake">Stake {formatCredits(item.stake)}</span><b className={net >= 0 ? 'positive' : ''}>{net > 0 ? '+' : ''}{formatCredits(net)}</b></div>; })}</div> : <div className="admin-empty"><Sparkles size={18} /><span>Your demo rounds will show up here.</span></div>}</section>
+    {selectedGame && <div className="modal-backdrop arcade-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setSelectedGame(null)}><form className="modal-card arcade-modal" onSubmit={startRound}><button type="button" className="modal-close quiet-icon" onClick={() => setSelectedGame(null)} aria-label="Close game"><X size={19} /></button><div className="arcade-modal-intro"><ArcadeGlyph game={selectedGame} large /><span className="eyebrow">{selectedGame.category} · DEMO ROUND</span><h2>{selectedGame.name}</h2><p>{selectedGame.description}</p></div>
+      <label className="arcade-stake-field">Demo-credit stake<span className="arcade-stake-input"><i>DC</i><input required type="number" min="5" max={Math.min(1000, balance)} step="5" value={stake} onChange={(event) => setStake(event.target.value)} /></span><small>Available: {formatCredits(balance)} · This does not use your Birr balance.</small></label>
+      <ArcadeGameOptions game={selectedGame} options={options} setOptions={setOptions} safeCells={safeCells} setSafeCells={setSafeCells} pickedCount={pickedCount} />
+      {round && <ArcadeOutcome round={round} game={selectedGame} />}
+      <div className="arcade-modal-actions"><button type="button" className="button button-soft" onClick={() => setSelectedGame(null)}>Back to arcade</button><button className="button button-primary" disabled={busy || Number(stake) < 5 || Number(stake) > Math.min(1000, balance) || (selectedGame.id === 'mines' && safeCells.length !== pickedCount)}>{busy ? 'Rolling…' : round ? 'Play again' : 'Play round'} <ArrowRight size={15} /></button></div>
+    </form></div>}
+  </>;
+}
+
+function ArcadeGameOptions({ game, options, setOptions, safeCells, setSafeCells, pickedCount }) {
+  const set = (key, value) => setOptions((current) => ({ ...current, [key]: value }));
+  if (game.id === 'crash') return <label className="arcade-option-field">Cash-out target<select value={options.target_x100 || 200} onChange={(event) => set('target_x100', Number(event.target.value))}>{[125, 150, 200, 300, 500, 750, 1000].map((value) => <option value={value} key={value}>{(value / 100).toFixed(2)}×</option>)}</select></label>;
+  if (game.id === 'dice') return <label className="arcade-option-field">Pick a dice face<select value={options.target || 4} onChange={(event) => set('target', Number(event.target.value))}>{[1, 2, 3, 4, 5, 6].map((value) => <option value={value} key={value}>Face {value}</option>)}</select></label>;
+  if (game.id === 'roulette') return <label className="arcade-option-field">Choose a color or number<select value={options.guess || 'red'} onChange={(event) => set('guess', event.target.value)}><option value="red">Red · 2×</option><option value="black">Black · 2×</option><option value="green">Green · 36×</option><optgroup label="Exact number · 36×">{Array.from({ length: 37 }, (_, value) => <option value={String(value)} key={value}>{value}</option>)}</optgroup></select></label>;
+  if (game.id === 'plinko') return <label className="arcade-option-field">Peg rows<select value={options.rows || 8} onChange={(event) => set('rows', Number(event.target.value))}><option value="8">8 rows · quicker</option><option value="12">12 rows · wider swings</option></select></label>;
+  if (game.id === 'mines') return <><div className="arcade-option-grid"><label className="arcade-option-field">Mines<select value={options.mine_count || 3} onChange={(event) => { set('mine_count', Number(event.target.value)); setSafeCells([]); }}><option value="3">3 · calm</option><option value="5">5 · medium</option><option value="8">8 · spicy</option></select></label><label className="arcade-option-field">Safe tiles to pick<select value={pickedCount} onChange={(event) => { const count = Number(event.target.value); set('pick_count', count); setSafeCells((current) => current.slice(0, count)); }}><option value="1">1 tile</option>{[2, 3, 4, 5, 6, 7, 8].map((value) => <option value={value} key={value}>{value} tiles</option>)}</select></label></div><div className="arcade-mines-picker"><span>Pick {pickedCount} different tiles</span><div>{Array.from({ length: 25 }, (_, index) => <button type="button" key={index} className={safeCells.includes(index) ? 'picked' : ''} onClick={() => setSafeCells((current) => current.includes(index) ? current.filter((cell) => cell !== index) : current.length < pickedCount ? [...current, index] : current)} aria-label={`Choose tile ${index + 1}`}>{safeCells.includes(index) ? '✓' : ''}</button>)}</div></div></>;
+  return null;
+}
+
+function ArcadeOutcome({ round, game }) {
+  const outcome = round.result || {};
+  const net = round.payout - round.stake;
+  return <div className={`arcade-outcome ${outcome.won ? 'outcome-hit' : 'outcome-miss'}`}><div className="arcade-outcome-head"><div><span className="eyebrow">ROUND #{round.id}</span><strong>{outcome.won ? 'Nice hit' : 'Next round'}</strong></div><div><b className={net >= 0 ? 'positive' : ''}>{net > 0 ? '+' : ''}{formatCredits(net)}</b><small>net demo credits</small></div></div>
+    {game.id === 'crash' && <div className="arcade-result-feature"><strong>×{(outcome.crash_x100 / 100).toFixed(2)}</strong><span>crash point · target ×{(outcome.target_x100 / 100).toFixed(2)}</span></div>}
+    {game.id === 'dice' && <div className="arcade-result-feature"><strong className="dice-result">{outcome.roll}</strong><span>{outcome.roll === outcome.target ? 'Your picked face!' : `You picked ${outcome.target}`}</span></div>}
+    {game.id === 'roulette' && <div className="arcade-result-feature"><strong className={`roulette-result ${outcome.color}`}>{outcome.number}</strong><span>{outcome.color} · you picked {outcome.guess}</span></div>}
+    {game.id === 'slots' && <div className="arcade-reels">{(outcome.reels || []).map((symbol, index) => <span key={index}>{({ cherry: '🍒', lemon: '🍋', bell: '🔔', star: '⭐', seven: '7️⃣' })[symbol] || symbol}</span>)}</div>}
+    {(game.id === 'bingo75' || game.id === 'bingo90') && <><div className={`arcade-bingo-board ${game.id}`}>{(outcome.board || []).flatMap((row, rowIndex) => row.map((number, colIndex) => <span key={`${rowIndex}-${colIndex}`} className={`${number === null ? 'free' : ''} ${outcome.called?.includes(number) ? 'called' : ''}`}>{number === null ? 'FREE' : number}</span>))}</div><div className="arcade-called-numbers">{(outcome.called || []).map((number) => <span key={number}>{number}</span>)}</div><small className="arcade-result-caption">{outcome.matches} numbers matched · {outcome.lines} completed lines</small></>}
+    {game.id === 'plinko' && <div className="arcade-plinko-result"><div>{(outcome.path || []).map((step, index) => <i key={index}>{step === 'R' ? '↘' : '↙'}</i>)}</div><strong>Slot {outcome.slot} · ×{(round.multiplierBps / 10000).toFixed(2)}</strong></div>}
+    {game.id === 'mines' && <div className="arcade-mines-result">{Array.from({ length: 25 }, (_, index) => <span key={index} className={`${outcome.mines?.includes(index) ? 'mine' : ''} ${outcome.safe_picks?.includes(index) ? 'picked' : ''}`}>{outcome.mines?.includes(index) ? '✦' : outcome.safe_picks?.includes(index) ? '✓' : ''}</span>)}</div>}
+    <div className="arcade-payout-line"><span>Gross payout</span><strong>{formatCredits(round.payout)}</strong><span>Stake</span><strong>−{formatCredits(round.stake)}</strong></div>
+  </div>;
 }
 
 function NavItem({ icon, label, active, badge, onClick }) { return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{badge !== undefined && badge !== '' && <small>{badge}</small>}</button>; }

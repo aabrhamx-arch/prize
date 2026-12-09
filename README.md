@@ -43,6 +43,10 @@ The bot's `/start` command opens the mini app and offers a Telegram contact-shar
 - Withdrawals reserve the requested wallet balance. Owner approval marks the withdrawal as paid; rejection returns the balance.
 - A referral reward is credited once per invited player when they first enter a draw with an entry of at least Br 100. The inviter receives 5% of that entry.
 
+## Arcade
+
+The player navigation includes eight quick-play demos: Crash, Bingo 75, Bingo 90, Lucky Dice, Roulette, Lucky Slots, Plinko, and Mines. Arcade rounds use a separate demo-credit balance and history; they never read or change the Birr wallet, contribute to prize draws, or create withdrawals. Each player starts with 1,000 demo credits and can refill to 1,000 once every 24 hours when below that amount. Game outcomes and round records are processed and stored by the server.
+
 ## Deploy on Render
 
 Use Render's **Python** runtime. Set the build command to:

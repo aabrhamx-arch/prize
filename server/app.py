@@ -17,12 +17,18 @@ import urllib.parse
 import urllib.request
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 
 from flask import Flask, abort, g, jsonify, request, send_file, send_from_directory
 from botocore.config import Config as S3Config
 import boto3
+
+if __package__:
+    from .arcade import ARCADE_GAMES, play_arcade_game
+else:
+    from arcade import ARCADE_GAMES, play_arcade_game
 
 try:
     import psycopg
@@ -102,6 +108,22 @@ CREATE TABLE IF NOT EXISTS partners (
   permission TEXT NOT NULL CHECK(permission IN ('topups', 'withdrawals')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS arcade_wallets (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  demo_credits INTEGER NOT NULL DEFAULT 1000 CHECK(demo_credits >= 0),
+  last_refill_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS arcade_rounds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  game_type TEXT NOT NULL,
+  stake INTEGER NOT NULL CHECK(stake > 0),
+  payout INTEGER NOT NULL DEFAULT 0,
+  multiplier_bps INTEGER NOT NULL DEFAULT 0,
+  result_json TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS arcade_rounds_user_id_idx ON arcade_rounds (user_id, id DESC);
 CREATE TABLE IF NOT EXISTS wallets (
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
   balance INTEGER NOT NULL DEFAULT 0 CHECK(balance >= 0)
@@ -506,6 +528,53 @@ def activity(user_id: int) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def ensure_arcade_wallet(user_id: int) -> None:
+    get_db().execute(
+        "INSERT INTO arcade_wallets (user_id, demo_credits) VALUES (?, 1000) ON CONFLICT (user_id) DO NOTHING",
+        (user_id,),
+    )
+    get_db().commit()
+
+
+def arcade_refill_wait(last_refill_at) -> int:
+    try:
+        last_refill = datetime.fromisoformat(str(last_refill_at).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return 0
+    if last_refill.tzinfo is None:
+        last_refill = last_refill.replace(tzinfo=timezone.utc)
+    refill_at = last_refill + timedelta(hours=24)
+    return max(0, int((refill_at - datetime.now(timezone.utc)).total_seconds()))
+
+
+def arcade_snapshot(user_id: int) -> dict:
+    connection = get_db()
+    wallet = connection.execute(
+        "SELECT demo_credits, last_refill_at FROM arcade_wallets WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    rounds = connection.execute(
+        "SELECT id, game_type, stake, payout, multiplier_bps, result_json, created_at FROM arcade_rounds WHERE user_id = ? ORDER BY id DESC LIMIT 20",
+        (user_id,),
+    ).fetchall()
+    balance = int(wallet["demo_credits"])
+    refill_wait = arcade_refill_wait(wallet["last_refill_at"])
+    return {
+        "balance": balance,
+        "currency": "DEMO_CREDITS",
+        "refillAvailable": balance < 1000 and refill_wait == 0,
+        "refillAvailableIn": refill_wait,
+        "games": ARCADE_GAMES,
+        "history": [
+            {
+                "id": row["id"], "gameType": row["game_type"], "stake": row["stake"],
+                "payout": row["payout"], "multiplierBps": row["multiplier_bps"],
+                "result": json.loads(row["result_json"]), "createdAt": row["created_at"],
+            }
+            for row in rounds
+        ],
+    }
+
+
 def telegram_call(method: str, payload: dict, timeout: int = 15) -> dict:
     if not BOT_TOKEN:
         return {}
@@ -772,6 +841,90 @@ def api_referral():
     rewarded_birr = connection.execute("SELECT COALESCE(SUM(reward_birr), 0) AS n FROM referral_rewards WHERE inviter_user_id = ?", (user["id"],)).fetchone()["n"]
     return jsonify(code=code, url=url, referrals=referrals, qualified=qualified, rewardedBirr=rewarded_birr,
                    minEntryBirr=REFERRAL_MIN_ENTRY_BIRR, rewardPercent=REFERRAL_REWARD_PERCENT)
+
+
+@app.get("/api/arcade")
+@auth_required
+@player_required
+def api_arcade():
+    user_id = g.current_user["id"]
+    ensure_arcade_wallet(user_id)
+    return jsonify(arcade_snapshot(user_id))
+
+
+@app.post("/api/arcade/play")
+@auth_required
+@player_required
+def api_arcade_play():
+    payload = request_body()
+    body = payload if isinstance(payload, dict) else {}
+    game_type = str(body.get("gameType") or "")
+    stake = int_in_range(body.get("stake"), 5, 1000)
+    options = body.get("options") if isinstance(body.get("options"), dict) else {}
+    if stake is None:
+        return jsonify(error="Choose a demo-credit stake from 5 to 1,000."), 400
+    user_id = g.current_user["id"]
+    ensure_arcade_wallet(user_id)
+    try:
+        with transaction() as connection:
+            wallet = connection.execute(
+                "SELECT demo_credits FROM arcade_wallets WHERE user_id = ? FOR UPDATE", (user_id,)
+            ).fetchone()
+            if not wallet:
+                raise ValueError("Your demo wallet is not ready. Refresh the page and try again.")
+            balance = int(wallet["demo_credits"])
+            if balance < stake:
+                raise ValueError("You do not have enough demo credits for that stake.")
+            result, multiplier_bps = play_arcade_game(game_type, options)
+            payout = (stake * multiplier_bps) // 10000
+            new_balance = balance - stake + payout
+            connection.execute(
+                "UPDATE arcade_wallets SET demo_credits = ? WHERE user_id = ?", (new_balance, user_id)
+            )
+            cursor = connection.execute(
+                """INSERT INTO arcade_rounds
+                (user_id, game_type, stake, payout, multiplier_bps, result_json)
+                VALUES (?, ?, ?, ?, ?, ?) RETURNING id""",
+                (user_id, game_type, stake, payout, multiplier_bps,
+                 json.dumps(result, separators=(",", ":"), ensure_ascii=False)),
+            )
+            round_id = cursor.fetchone()["id"]
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(
+        ok=True,
+        round={"id": round_id, "gameType": game_type, "stake": stake, "payout": payout,
+               "multiplierBps": multiplier_bps, "result": result},
+        arcade=arcade_snapshot(user_id),
+    )
+
+
+@app.post("/api/arcade/refill")
+@auth_required
+@player_required
+def api_arcade_refill():
+    user_id = g.current_user["id"]
+    ensure_arcade_wallet(user_id)
+    try:
+        with transaction() as connection:
+            wallet = connection.execute(
+                "SELECT demo_credits, last_refill_at FROM arcade_wallets WHERE user_id = ? FOR UPDATE",
+                (user_id,),
+            ).fetchone()
+            if int(wallet["demo_credits"]) >= 1000:
+                raise ValueError("Your demo wallet is already full.")
+            wait = arcade_refill_wait(wallet["last_refill_at"])
+            if wait:
+                if wait < 3600:
+                    raise ValueError(f"Your next demo-credit refill is available in {max(1, (wait + 59) // 60)} minutes.")
+                raise ValueError(f"Your next demo-credit refill is available in {(wait + 3599) // 3600} hours.")
+            connection.execute(
+                "UPDATE arcade_wallets SET demo_credits = 1000, last_refill_at = ? WHERE user_id = ?",
+                (datetime.now(timezone.utc).isoformat(), user_id),
+            )
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(ok=True, arcade=arcade_snapshot(user_id))
 
 
 @app.get("/api/admin")
