@@ -822,6 +822,11 @@ def api_ludo_websocket(ws):
                     match = ludo_service.apply_action(connection, room_id, user_id, message.get("action") or {}, LUDO_TURN_SECONDS)
                 except (ludo_service.LudoError, ValueError) as error:
                     client.send({"type": "error", "error": str(error)})
+                    try:
+                        current_match = ludo_service.get_match(connection, room_id, user_id)
+                        client.send({"type": "state", "match": current_match})
+                    except ludo_service.LudoError:
+                        pass
                 finally:
                     connection.close()
             else:

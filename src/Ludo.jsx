@@ -46,7 +46,7 @@ function tokenCoord(player, progress, tokenIndex) {
   return HOME[player.color][Math.min(progress - 52, 5)];
 }
 
-function Board({ match, userId, onMove }) {
+function Board({ match, userId, onMove, turnSecondsLeft }) {
   const [animatedProgress, setAnimatedProgress] = useState({});
   const previousMatch = useRef(null);
   const moveTimers = useRef(new Map());
@@ -139,7 +139,7 @@ function Board({ match, userId, onMove }) {
     return pieces;
   }, [match.players, animatedProgress]);
   const current = match.players?.[match.currentPlayerIndex];
-  const canMove = current?.userId === userId;
+  const canMove = current?.userId === userId && (turnSecondsLeft === undefined || turnSecondsLeft > 0);
   const safeCells = useMemo(() => new Set([...SAFE].map((index) => coordKey(TRACK[index]))), []);
   const trackCells = useMemo(() => new Map(TRACK.map((coord, index) => [coordKey(coord), index])), []);
   const homeCells = useMemo(() => {
@@ -323,7 +323,11 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
           setMatch(payload.match);
           setMatchMode(payload.match.isPublic === false ? 'private' : 'quick');
           if ((previousStatus === 'waiting' && payload.match.status === 'active') || (previousStatus === 'active' && payload.match.status === 'completed')) refresh().catch(() => {});
-        } else if (payload.type === 'error') setMessage(payload.error || 'The game connection returned an error.');
+        } else if (payload.type === 'error') {
+          const errorMessage = payload.error || 'The game connection returned an error.';
+          if (/not your turn|turn expired/i.test(errorMessage)) setMessage('');
+          else setMessage(errorMessage);
+        }
       };
       socket.onerror = () => setSocketState('offline');
       socket.onclose = () => {
@@ -379,7 +383,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   };
 
   const rollDice = () => {
-    if (match?.status !== 'active' || !isMyTurn || match.dice != null || rolling || socketState !== 'live') return;
+    if (match?.status !== 'active' || !isMyTurn || turnSecondsLeft <= 0 || match.dice != null || rolling || socketState !== 'live') return;
     const matchId = match.matchId;
     setRolling(true);
     window.clearTimeout(rollTimerRef.current);
@@ -432,8 +436,11 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const turnDeadline = Number(match?.turnDeadline || 0);
   const estimatedServerNow = serverClock.epochSeconds + (clockNow - serverClock.monotonicMs) / 1000;
   const turnSecondsLeft = active && turnDeadline ? Math.max(0, Math.ceil(turnDeadline - estimatedServerNow)) : Number(snapshot?.turnSeconds || 45);
-  const rollEnabled = active && isMyTurn && match?.dice == null && !rolling && socketState === 'live';
-  const rollButtonLabel = !isMyTurn
+  const turnExpired = active && turnSecondsLeft <= 0;
+  const rollEnabled = active && isMyTurn && !turnExpired && match?.dice == null && !rolling && socketState === 'live';
+  const rollButtonLabel = turnExpired
+    ? 'Auto-playing this turn…'
+    : !isMyTurn
     ? 'Waiting for your turn'
     : match?.dice != null
       ? 'Choose a highlighted token'
@@ -509,17 +516,17 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     </section>}
 
     {active && <div className="ludo-match-layout">
-      <section className="ludo-panel ludo-board-panel"><div className="ludo-table-heading"><div><span className="eyebrow">{match.seatCount}-PLAYER MATCH · {match.entryBirr ? `BR ${match.entryBirr} ENTRY EACH` : 'FREE PLAY'}</span><h3>{isMyTurn ? 'Your move.' : `${current?.name || 'Opponent'} is up.`}</h3>{match.entryBirr > 0 && <small className="ludo-board-payout">Pot Br {(match.entryBirr * match.seatCount).toLocaleString('en-US')} · {match.feePercent}% fee · Winner Br {Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')}</small>}</div><span className="ludo-turn-pill"><i /> TURN {match.turn || 1}</span></div>
-        <Board match={match} userId={userId} onMove={(token) => sendAction({ type: 'move', token })} />
+      <section className="ludo-panel ludo-board-panel"><div className="ludo-table-heading"><div><span className="eyebrow">{match.seatCount}-PLAYER MATCH · {match.entryBirr ? `BR ${match.entryBirr} ENTRY EACH` : 'FREE PLAY'}</span><h3>{turnExpired ? 'Auto-playing your turn…' : isMyTurn ? 'Your move.' : `${current?.name || 'Opponent'} is up.`}</h3>{match.entryBirr > 0 && <small className="ludo-board-payout">Pot Br {(match.entryBirr * match.seatCount).toLocaleString('en-US')} · {match.feePercent}% fee · Winner Br {Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')}</small>}</div><span className="ludo-turn-pill"><i /> TURN {match.turn || 1}</span></div>
+        <Board match={match} userId={userId} turnSecondsLeft={turnSecondsLeft} onMove={(token) => sendAction({ type: 'move', token })} />
         <div className="ludo-event-line"><span className="ludo-event-dot" />{match.lastEvent?.message || 'Roll the die to begin.'}</div>
       </section>
       <aside className="ludo-panel ludo-controls-panel"><div className="ludo-opponents-title"><span className="eyebrow">AT THE TABLE</span><span>{match.players?.length} players</span></div>
         <div className="ludo-player-list">{match.players?.map((player, index) => <div key={player.userId} className={`ludo-player-row ${index === match.currentPlayerIndex ? 'active-turn' : ''} ${player.userId === userId ? 'self' : ''}`}><span className={`player-token ${player.color}`}><i /></span><div><strong>{player.name}{player.userId === userId ? ' · You' : ''}</strong><small>{player.rank ? `${player.rank}${player.rank === 1 ? 'st' : player.rank === 2 ? 'nd' : player.rank === 3 ? 'rd' : 'th'} place` : index === match.currentPlayerIndex ? 'Taking a turn' : player.color}</small></div><span className="mini-tokens">{player.tokens?.filter((progress) => progress === 58).length}/4 <i>HOME</i></span></div>)}</div>
-        <div className="ludo-roll-card"><span className="eyebrow">{isMyTurn ? (match.dice ? 'CHOOSE A TOKEN' : 'YOUR ROLL') : 'WAITING FOR PLAYER'}</span><button type="button" className={`ludo-die-trigger ${rollEnabled ? 'ready' : ''}`} onClick={rollDice} disabled={!rollEnabled} aria-label={rollEnabled ? 'Roll the die' : isMyTurn && match.dice ? 'Choose a highlighted token' : 'Waiting for your turn'}><Dice key={`${match.turn}-${match.lastEvent?.type}-${match.lastEvent?.autoPlayed ? 1 : 0}`} value={displayDie} rolling={rolling} autoPlayed={Boolean(match.lastEvent?.autoPlayed)} /></button>
+        <div className="ludo-roll-card"><span className="eyebrow">{turnExpired ? 'AUTO-PLAYING TURN' : isMyTurn ? (match.dice ? 'CHOOSE A TOKEN' : 'YOUR ROLL') : 'WAITING FOR PLAYER'}</span><button type="button" className={`ludo-die-trigger ${rollEnabled ? 'ready' : ''}`} onClick={rollDice} disabled={!rollEnabled} aria-label={rollEnabled ? 'Roll the die' : turnExpired ? 'The server is auto-playing this turn' : isMyTurn && match.dice ? 'Choose a highlighted token' : 'Waiting for your turn'}><Dice key={`${match.turn}-${match.lastEvent?.type}-${match.lastEvent?.autoPlayed ? 1 : 0}`} value={displayDie} rolling={rolling} autoPlayed={Boolean(match.lastEvent?.autoPlayed)} /></button>
           <button className="button button-lime ludo-roll-button" disabled={!rollEnabled} onClick={rollDice} aria-label={rollEnabled ? 'Roll the die' : rollButtonLabel}>
             {rollButtonLabel}{rollEnabled && <ArrowRight size={15} />}
           </button>
-          {isMyTurn && match.dice && <span className="ludo-select-hint">{validMoves.length ? `Choose a highlighted token on the board.` : 'No legal token moves.'}</span>}
+          {isMyTurn && match.dice && <span className="ludo-select-hint">{turnExpired ? 'The server is completing this turn.' : validMoves.length ? 'Choose a highlighted token on the board.' : 'No legal token moves.'}</span>}
           {!isMyTurn && <span className="ludo-select-hint">Your turn will start automatically.</span>}
         </div>
         <div className="ludo-control-foot"><span className={`ludo-turn-timer ${turnSecondsLeft <= 10 ? 'urgent' : ''}`} aria-live="polite"><Clock3 size={13} /> Turn ends in {String(Math.floor(turnSecondsLeft / 60)).padStart(2, '0')}:{String(turnSecondsLeft % 60).padStart(2, '0')}</span><button onClick={copyInvite}><Copy size={13} /> Invite</button><button className="ludo-exit-button" onClick={() => alreadyFinished ? leaveRoom() : setLeavePrompt(true)}><ArrowLeft size={13} /> {alreadyFinished ? 'Exit table' : 'Leave match'}</button></div>

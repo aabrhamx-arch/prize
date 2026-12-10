@@ -384,6 +384,8 @@ def apply_action(connection, match_id: str, user_id: int, action: dict, turn_sec
         row = connection.execute("SELECT * FROM ludo_matches WHERE id = ? FOR UPDATE", (match_id,)).fetchone()
         if not row or row["status"] != "active":
             raise LudoError("This match is not active.")
+        if row["turn_deadline"] is not None and float(row["turn_deadline"]) <= time.time():
+            raise LudoError("This turn expired; the server is updating the game.")
         state = json.loads(row["state_json"])
         if action_type == "roll":
             state = rules.roll(state, user_id, secrets.randbelow(6) + 1)
