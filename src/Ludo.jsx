@@ -1,31 +1,7 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, BadgeCheck, Clock3, Coins, Copy, Gamepad2, History, Link2, LockKeyhole, Plus, RefreshCw, ShieldCheck, Swords, Trophy, Users, Wifi, WifiOff, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Clock3, Coins, Copy, Gamepad2, History, Link2, LockKeyhole, Plus, RefreshCw, ShieldCheck, Swords, Trophy, Users, Volume2, VolumeX, Wifi, WifiOff, X } from 'lucide-react';
 import './ludo.css';
-
-const TRACK = [
-  [6,1],[6,2],[6,3],[6,4],[6,5],[5,6],[4,6],[3,6],[2,6],[1,6],[0,6],[0,7],[0,8],
-  [1,8],[2,8],[3,8],[4,8],[5,8],[6,9],[6,10],[6,11],[6,12],[6,13],[6,14],[7,14],
-  [8,14],[8,13],[8,12],[8,11],[8,10],[8,9],[9,8],[10,8],[11,8],[12,8],[13,8],[14,8],
-  [14,7],[14,6],[13,6],[12,6],[11,6],[10,6],[9,6],[8,5],[8,4],[8,3],[8,2],[8,1],[8,0],[7,0],[6,0],
-];
-const OFFSETS = { red: 0, green: 13, yellow: 26, blue: 39 };
-const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
-const START_ARROWS = { 0: ['→', 'red'], 13: ['↓', 'green'], 26: ['←', 'yellow'], 39: ['↑', 'blue'] };
-const HOME = {
-  red: [[7,1],[7,2],[7,3],[7,4],[7,5],[7,6]],
-  green: [[1,7],[2,7],[3,7],[4,7],[5,7],[6,7]],
-  yellow: [[7,13],[7,12],[7,11],[7,10],[7,9],[7,8]],
-  blue: [[13,7],[12,7],[11,7],[10,7],[9,7],[8,7]],
-};
-const YARD = {
-  red: [[1,1],[1,4],[4,1],[4,4]],
-  green: [[1,10],[1,13],[4,10],[4,13]],
-  yellow: [[10,10],[10,13],[13,10],[13,13]],
-  blue: [[10,1],[10,4],[13,1],[13,4]],
-};
-const DIE_DOTS = { 1: [4], 2: [0,8], 3: [0,4,8], 4: [0,2,6,8], 5: [0,2,4,6,8], 6: [0,2,3,5,6,8] };
-const coordKey = (coord) => `${coord[0]}-${coord[1]}`;
-const BOARD_PREVIEW = { players: ['red', 'green', 'yellow', 'blue'].map((color, index) => ({ color, name: `Player ${index + 1}`, userId: -index - 1, tokens: [-1, -1, -1, -1] })), currentPlayerIndex: 0, validMoves: [] };
+import { ClassicLudoBoard, CLASSIC_BOARD_PREVIEW, ClassicLudoDie, PIPS } from './ClassicLudo';
 
 function timestampMs(value) {
   if (!value) return 0;
@@ -40,165 +16,6 @@ function timestampMs(value) {
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-function tokenCoord(player, progress, tokenIndex) {
-  if (progress < 0) return YARD[player.color][tokenIndex];
-  if (progress < 52) return TRACK[(OFFSETS[player.color] + progress) % 52];
-  return HOME[player.color][Math.min(progress - 52, 5)];
-}
-
-function Board({ match, userId, onMove, turnSecondsLeft }) {
-  const [animatedProgress, setAnimatedProgress] = useState({});
-  const previousMatch = useRef(null);
-  const moveTimers = useRef(new Map());
-
-  useLayoutEffect(() => {
-    const previous = previousMatch.current;
-    previousMatch.current = match;
-    const clearTokenTimers = () => {
-      for (const clear of moveTimers.current.values()) clear();
-      moveTimers.current.clear();
-    };
-    if (!previous || previous.matchId !== match.matchId) {
-      clearTokenTimers();
-      setAnimatedProgress({});
-      return;
-    }
-
-    const moves = [];
-    for (const player of match.players || []) {
-      const priorPlayer = previous.players?.find((entry) => entry.userId === player.userId);
-      if (!priorPlayer) continue;
-      for (let token = 0; token < player.tokens.length; token += 1) {
-        const from = Number(priorPlayer.tokens?.[token] ?? -1);
-        const to = Number(player.tokens[token]);
-        if (from !== to) moves.push({ key: `${player.userId}-${token}`, from, to });
-      }
-    }
-
-    for (const { key, from, to } of moves) {
-      moveTimers.current.get(key)?.();
-      moveTimers.current.get(`${key}:settle`)?.();
-      moveTimers.current.delete(`${key}:settle`);
-      setAnimatedProgress((current) => ({ ...current, [key]: from }));
-      if (from >= 0 && to > from && to <= 58) {
-        let step = from;
-        const timer = window.setInterval(() => {
-          step += 1;
-          setAnimatedProgress((current) => ({ ...current, [key]: step }));
-          if (step >= to) {
-            window.clearInterval(timer);
-            moveTimers.current.delete(key);
-            const settle = window.setTimeout(() => {
-              setAnimatedProgress((current) => { const next = { ...current }; delete next[key]; return next; });
-              moveTimers.current.delete(`${key}:settle`);
-            }, 105);
-            moveTimers.current.set(`${key}:settle`, () => window.clearTimeout(settle));
-          }
-        }, 110);
-        moveTimers.current.set(key, () => window.clearInterval(timer));
-      } else if (from < 0 && to >= 0) {
-        const frame = window.requestAnimationFrame(() => {
-          setAnimatedProgress((current) => ({ ...current, [key]: to }));
-          const settle = window.setTimeout(() => {
-            setAnimatedProgress((current) => { const next = { ...current }; delete next[key]; return next; });
-            moveTimers.current.delete(key);
-            moveTimers.current.delete(`${key}:settle`);
-          }, 260);
-          moveTimers.current.set(`${key}:settle`, () => window.clearTimeout(settle));
-        });
-        moveTimers.current.set(key, () => window.cancelAnimationFrame(frame));
-      } else {
-        const timer = window.setTimeout(() => {
-          setAnimatedProgress((current) => { const next = { ...current }; delete next[key]; return next; });
-          moveTimers.current.delete(key);
-        }, from < 0 && to >= 0 ? 360 : 230);
-        moveTimers.current.set(key, () => window.clearTimeout(timer));
-      }
-    }
-  }, [match]);
-
-  useEffect(() => () => {
-    for (const clear of moveTimers.current.values()) clear();
-    moveTimers.current.clear();
-  }, []);
-
-  const progressFor = (player, token) => animatedProgress[`${player.userId}-${token}`] ?? player.tokens[token];
-  const piecesByCell = useMemo(() => {
-    const pieces = new Map();
-    for (const player of match.players || []) {
-      for (let token = 0; token < player.tokens.length; token += 1) {
-        const progress = animatedProgress[`${player.userId}-${token}`] ?? player.tokens[token];
-        if (progress === 58) continue;
-        const coord = tokenCoord(player, progress, token);
-        const key = coordKey(coord);
-        const list = pieces.get(key) || [];
-        list.push({ player, token, progress });
-        pieces.set(key, list);
-      }
-    }
-    return pieces;
-  }, [match.players, animatedProgress]);
-  const current = match.players?.[match.currentPlayerIndex];
-  const canMove = current?.userId === userId && (turnSecondsLeft === undefined || turnSecondsLeft > 0);
-  const safeCells = useMemo(() => new Set([...SAFE].map((index) => coordKey(TRACK[index]))), []);
-  const trackCells = useMemo(() => new Map(TRACK.map((coord, index) => [coordKey(coord), index])), []);
-  const homeCells = useMemo(() => {
-    const map = new Map();
-    for (const [color, coords] of Object.entries(HOME)) coords.forEach((coord) => map.set(coordKey(coord), color));
-    return map;
-  }, []);
-
-  return <div className="ludo-board-wrap"><div className="ludo-board" aria-label="Four color Ludo board">
-    {['green', 'yellow', 'red', 'blue'].map((color) => {
-      const player = match.players?.find((item) => item.color === color);
-      const place = { red: [1,7,1,7], green: [1,7,10,16], yellow: [10,16,10,16], blue: [10,16,1,7] }[color];
-      return <div key={color} className={`ludo-base ${color}`} style={{ gridRow: `${place[0]} / ${place[1]}`, gridColumn: `${place[2]} / ${place[3]}` }}>
-        <div className="ludo-base-name">{player && <><span>{player.userId === userId ? 'You' : player.name}</span><small>{color}</small></>}</div>
-        <div className="ludo-base-yard" aria-label={`${color} home yard`}>{Array.from({ length: 4 }, (_, token) => <i key={token} className={`ludo-home-dot ${color}`} />)}</div>
-      </div>;
-    })}
-    {Array.from({ length: 225 }, (_, index) => {
-      const row = Math.floor(index / 15); const col = index % 15; const key = `${row}-${col}`;
-      const trackIndex = trackCells.get(key); const homeColor = homeCells.get(key);
-      const yardColor = row < 6 && col < 6 ? 'red' : row < 6 && col > 8 ? 'green' : row > 8 && col < 6 ? 'blue' : row > 8 && col > 8 ? 'yellow' : '';
-      const isCenter = row >= 6 && row <= 8 && col >= 6 && col <= 8;
-      let className = 'ludo-cell';
-      if (yardColor) className += ` yard-${yardColor}`;
-      if (trackIndex !== undefined) className += ' track-cell';
-      if (homeColor) className += ` home-lane home-${homeColor}`;
-      if (safeCells.has(key)) className += ' safe-cell';
-      if (isCenter) className += ' center-cell';
-      const startArrow = START_ARROWS[trackIndex];
-      return <div key={key} className={className} style={{ gridRow: row + 1, gridColumn: col + 1 }}>
-        {startArrow && <span className={`start-arrow ${startArrow[1]}`}>{startArrow[0]}</span>}
-        {trackIndex !== undefined && SAFE.has(trackIndex) && !startArrow && <span className="safe-star">☆</span>}
-      </div>;
-    })}
-    <div className="ludo-center-slot" style={{ gridRow: '7 / 10', gridColumn: '7 / 10' }}><div className="ludo-center"><i className="ludo-center-mark">AB</i></div></div>
-    <div className="ludo-token-layer" aria-label="Ludo tokens">{(match.players || []).flatMap((player) => player.tokens.map((_, token) => {
-      const progress = progressFor(player, token);
-      const [row, col] = tokenCoord(player, progress, token);
-      const stacked = piecesByCell.get(coordKey([row, col])) || [];
-      const pieceIndex = Math.max(0, stacked.findIndex((piece) => piece.player.userId === player.userId && piece.token === token));
-      const pieceCount = Math.max(1, stacked.length);
-      const selectable = canMove && player.userId === userId && match.validMoves?.includes(token);
-      const title = `${player.name} · ${player.color} token ${token + 1}${selectable ? ' · tap to move' : ''}`;
-      const style = { left: `${((col + 0.5) / 15) * 100}%`, top: `${((row + 0.5) / 15) * 100}%`, '--piece-index': pieceIndex, '--piece-count': pieceCount };
-      const className = `ludo-piece ${player.color} ${player.userId === userId ? 'own-piece' : ''} ${selectable ? 'selectable' : ''}`;
-      return selectable
-        ? <button type="button" className={className} key={`${player.userId}-${token}`} style={style} onClick={() => onMove(token)} title={title} aria-label={title} />
-        : <span className={className} key={`${player.userId}-${token}`} style={style} title={title} aria-label={title} />;
-    }))}</div>
-  </div></div>;
-}
-
-function Dice({ value, rolling, autoPlayed = false }) {
-  return <div className={`ludo-die ${rolling ? 'rolling' : ''} ${autoPlayed ? 'auto-rolling' : ''}`} aria-label={value ? `Die showing ${value}` : 'Die ready'}>
-    {(DIE_DOTS[value] || []).map((dot) => <i key={dot} className={`dot-${dot}`} />)}
-    {!value && <span>?</span>}
-  </div>;
-}
-
 export default function LudoPage({ api, profile, config, initData, devUser, startParam, onBalanceChange, onOpenTopUp }) {
   const [snapshot, setSnapshot] = useState(null);
   const [match, setMatch] = useState(null);
@@ -208,6 +25,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const [entryBirr, setEntryBirr] = useState(100);
   const [busy, setBusy] = useState(false);
   const [rolling, setRolling] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [message, setMessage] = useState('');
   const [bootstrapError, setBootstrapError] = useState('');
   const [transactionsOpen, setTransactionsOpen] = useState(false);
@@ -216,9 +34,13 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const [clockNow, setClockNow] = useState(() => performance.now());
   const [serverClock, setServerClock] = useState(() => ({ epochSeconds: Date.now() / 1000, monotonicMs: performance.now() }));
   const [socketState, setSocketState] = useState('connecting');
+  const [dieHistory, setDieHistory] = useState([]);
   const socketRef = useRef(null);
   const rollTimerRef = useRef(null);
+  const audioRef = useRef(null);
   const authenticatedRef = useRef(false);
+  const lastDieEventRef = useRef('');
+  const lastSfxEventRef = useRef('');
   const userId = Number(profile?.id);
   const syncServerClock = useCallback((serverNow) => {
     const epochSeconds = Number(serverNow);
@@ -228,6 +50,28 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
       setServerClock({ epochSeconds, monotonicMs });
     }
   }, []);
+  const playClassicTone = useCallback((frequency = 360, duration = 0.1, type = 'triangle') => {
+    if (muted || typeof window === 'undefined') return;
+    try {
+      const AudioContextImpl = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextImpl) return;
+      if (!audioRef.current) audioRef.current = new AudioContextImpl();
+      const context = audioRef.current;
+      if (context.state === 'suspended') context.resume();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const startAt = context.currentTime;
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(frequency, startAt);
+      oscillator.frequency.exponentialRampToValueAtTime(Math.max(80, frequency * 0.62), startAt + duration);
+      gain.gain.setValueAtTime(0.08, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + duration + 0.02);
+    } catch { /* Audio is optional; gameplay must work when sound is blocked. */ }
+  }, [muted]);
   const paid = Boolean(snapshot?.paidMatches ?? config?.ludoPaidMatches);
   const feePercent = Number(snapshot?.feePercent ?? config?.ludoFeePercent ?? 10);
   const selectedEntry = Math.max(0, Math.floor(Number(entryBirr) || 0));
@@ -239,11 +83,40 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const current = match?.players?.[match.currentPlayerIndex];
   const isMyTurn = current?.userId === userId;
   const displayDie = match?.dice ?? match?.lastEvent?.autoRoll ?? (['rolled', 'no_move', 'three_sixes'].includes(match?.lastEvent?.type) ? match.lastEvent.value : null);
-  const validMoves = isMyTurn ? match?.validMoves || [] : [];
 
   useEffect(() => { matchRef.current = match; }, [match]);
 
+  useEffect(() => {
+    lastDieEventRef.current = '';
+    setDieHistory([]);
+  }, [match?.matchId]);
+
+  useEffect(() => {
+    const event = match?.lastEvent;
+    if (!event || !['rolled', 'no_move', 'three_sixes', 'turn_timeout'].includes(event.type)) return;
+    const value = Number(event.autoRoll ?? event.value);
+    if (!Number.isInteger(value) || value < 1 || value > 6) return;
+    const key = `${match.matchId}:${match.turn}:${event.type}:${event.userId}:${value}`;
+    if (lastDieEventRef.current === key) return;
+    lastDieEventRef.current = key;
+    const player = match.players?.find((item) => item.userId === event.userId);
+    setDieHistory((items) => [...items, { value, color: event.color || player?.color || current?.color || 'red' }].slice(-3));
+    playClassicTone(520 + value * 24, 0.09, 'square');
+  }, [match?.matchId, match?.turn, match?.lastEvent, match?.players, current?.color, playClassicTone]);
+
+  useEffect(() => {
+    const event = match?.lastEvent;
+    if (!event || !['captured', 'home', 'match_complete', 'moved'].includes(event.type)) return;
+    const key = `${match?.matchId}:${match?.turn}:${event.type}:${event.userId}:${event.token}:${event.to}`;
+    if (lastSfxEventRef.current === key) return;
+    lastSfxEventRef.current = key;
+    if (event.type === 'captured') playClassicTone(245, 0.16);
+    else if (event.type === 'home' || event.type === 'match_complete') playClassicTone(760, 0.2, 'sine');
+    else playClassicTone(250, 0.08);
+  }, [match?.lastEvent, playClassicTone]);
+
   useEffect(() => () => window.clearTimeout(rollTimerRef.current), []);
+  useEffect(() => () => { if (audioRef.current && audioRef.current.state !== 'closed') audioRef.current.close(); }, []);
 
   const refresh = useCallback(async () => {
     setBootstrapError('');
@@ -386,6 +259,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     if (match?.status !== 'active' || !isMyTurn || turnSecondsLeft <= 0 || match.dice != null || rolling || socketState !== 'live') return;
     const matchId = match.matchId;
     setRolling(true);
+    playClassicTone(330, 0.12, 'square');
     window.clearTimeout(rollTimerRef.current);
     rollTimerRef.current = window.setTimeout(() => {
       setRolling(false);
@@ -452,6 +326,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const searchDeadline = Number(match?.searchDeadline) || fallbackSearchDeadline;
   const searchSecondsLeft = Math.max(0, Math.ceil(searchDeadline - estimatedServerNow));
   const searchTimeLabel = `${Math.floor(searchSecondsLeft / 60)}:${String(searchSecondsLeft % 60).padStart(2, '0')}`;
+  const turnLabel = `${String(Math.floor(turnSecondsLeft / 60)).padStart(2, '0')}:${String(turnSecondsLeft % 60).padStart(2, '0')}`;
   useEffect(() => {
     if (!waiting && !active) return undefined;
     const updateClock = () => setClockNow(performance.now());
@@ -478,9 +353,9 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   </div>;
 
   return <div className="ludo-page">
-    <div className="ludo-page-head"><div><span className="eyebrow"><i className="ludo-live-dot" /> AB PRIZE · LUDO ARENA</span><h2>Roll. Race. Win.</h2><p>Play the classic four-color race with friends or meet new opponents.</p></div><div className={`ludo-connection ${socketState}`}><i />{socketState === 'live' ? <><Wifi size={14} /> Connected</> : <><WifiOff size={14} /> Reconnecting</>}</div></div>
+    {!active && <div className="ludo-page-head"><div><span className="eyebrow"><i className="ludo-live-dot" /> AB PRIZE · CLASSIC LUDO</span><h2>Ludo</h2><p>Choose a table, roll the die, and race every token home.</p></div><div className={`ludo-connection ${socketState}`}><i />{socketState === 'live' ? <><Wifi size={14} /> Connected</> : <><WifiOff size={14} /> Reconnecting</>}</div></div>}
 
-    <div className="ludo-wallet-strip"><span className="ludo-wallet-icon"><ShieldCheck size={19} /></span><div><small>AVAILABLE BALANCE</small><strong>Br {Number(walletBalance).toLocaleString('en-US')}</strong></div>{snapshot.lockedStake > 0 && <span className="ludo-locked"><LockKeyhole size={13} /> Br {Number(snapshot.lockedStake).toLocaleString('en-US')} locked</span>}<div className="ludo-wallet-actions"><button type="button" className="ludo-fund-button" onClick={onOpenTopUp}><Plus size={15} /><span>Add funds</span></button><button type="button" onClick={() => setTransactionsOpen(true)} aria-label="Open Ludo transactions"><Coins size={15} /><span>Transactions</span></button><button type="button" onClick={() => refresh().catch((error) => setMessage(error.message))} aria-label="Refresh Ludo balance"><RefreshCw size={15} /></button></div></div>
+    {!active && <div className="ludo-wallet-strip"><span className="ludo-wallet-icon"><ShieldCheck size={19} /></span><div><small>AVAILABLE BALANCE</small><strong>Br {Number(walletBalance).toLocaleString('en-US')}</strong></div>{snapshot.lockedStake > 0 && <span className="ludo-locked"><LockKeyhole size={13} /> Br {Number(snapshot.lockedStake).toLocaleString('en-US')} locked</span>}<div className="ludo-wallet-actions"><button type="button" className="ludo-fund-button" onClick={onOpenTopUp}><Plus size={15} /><span>Add funds</span></button><button type="button" onClick={() => setTransactionsOpen(true)} aria-label="Open Ludo transactions"><Coins size={15} /><span>Transactions</span></button><button type="button" onClick={() => refresh().catch((error) => setMessage(error.message))} aria-label="Refresh Ludo balance"><RefreshCw size={15} /></button></div></div>}
 
     {message && <div className="ludo-message" role="status">{message}</div>}
 
@@ -491,7 +366,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
         {paid && <div className="ludo-stake-picker"><label className="ludo-entry-field">Entry per player <span><i>Br</i><input type="number" min="0" max="1000000" step="1" value={entryBirr} onChange={(event) => setEntryBirr(event.target.value)} /></span></label><div className="ludo-stake-presets">{[0, 10, 20, 50, 100, 200, 500].map((amount) => <button type="button" key={amount} className={selectedEntry === amount ? 'selected' : ''} onClick={() => setEntryBirr(amount)}>{amount === 0 ? 'Free' : `${amount} Br`}</button>)}</div><div className="ludo-payout-breakdown"><div><span>Entry each</span><b>Br {selectedEntry.toLocaleString('en-US')}</b></div><div><span>Total pot</span><b>Br {selectedPot.toLocaleString('en-US')}</b></div><div><span>Service fee ({feePercent}%)</span><b>− Br {selectedFee.toLocaleString('en-US')}</b></div><div className="winner-payout"><span>Winner receives</span><b>Br {selectedPrize.toLocaleString('en-US')}</b></div><small>Entry is charged only when the table fills. Leave before the match starts to return to the lobby without a charge.</small></div></div>}
         {!paid && <div className="ludo-free-note"><BadgeCheck size={15} /> Free matches are on. Paid entries are disabled in this deployment.</div>}
         <div className="ludo-lobby-actions"><button className="button button-lime" disabled={busy} onClick={() => startMatch(false)}><Gamepad2 size={16} />{busy ? 'Finding players…' : 'Find a quick match'}</button><button className="button button-soft" disabled={busy} onClick={() => startMatch(true)}><Link2 size={15} /> Create invite room</button></div>
-        <div className="ludo-rules-note"><LockKeyhole size={14} /><span>The server rolls the die, checks every move, and records the result.</span></div>
+        <div className="ludo-rules-note"><LockKeyhole size={14} /><span>Roll a six to leave home. Bring all four tokens home to win. The game server checks every move.</span></div>
       </section>
       <section className="ludo-panel ludo-open-rooms"><div className="ludo-panel-title"><span className="ludo-panel-icon blue"><Users size={18} /></span><div><span className="eyebrow">OPEN TABLES</span><h3>Join a room</h3></div><button className="quiet-icon" title="Refresh rooms" onClick={() => refresh().catch((error) => setMessage(error.message))}><RefreshCw size={15} /></button></div>
         {snapshot.openRooms?.length ? <div className="ludo-room-list">{snapshot.openRooms.map((room) => { const pot = Number(room.entry_birr) * Number(room.seat_count); const prize = pot - Math.floor(pot * feePercent / 100); return <article className="ludo-room-row" key={room.id}><div className="ludo-room-avatars">{Array.from({ length: room.players }, (_, index) => <i key={index} className={`room-avatar room-color-${index}`} />)}<i className="room-empty" /></div><div className="ludo-room-copy"><strong>{room.seat_count}-player table</strong><span>{room.players}/{room.seat_count} seats · {room.entry_birr ? `Br ${room.entry_birr} each · Br ${prize} prize` : 'Free match'}</span></div><button className="button button-soft button-small" disabled={busy || room.joined} onClick={() => openRoom(room)}>{room.joined ? 'Joined' : 'Join'} <ArrowRight size={13} /></button></article>; })}</div> : <div className="ludo-empty-rooms"><span className="empty-dice">⚄</span><strong>No public tables are waiting</strong><small>Start a quick match or share a private room link.</small></div>}
@@ -500,7 +375,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     </div>}
 
     {waiting && <section className={`ludo-search-screen ${isPrivateMatch ? 'private-search' : 'quick-search'}`}>
-      <div className="ludo-search-backdrop"><Board match={BOARD_PREVIEW} userId={-99} onMove={() => {}} /></div>
+      <div className="ludo-search-backdrop"><ClassicLudoBoard match={CLASSIC_BOARD_PREVIEW} userId={-99} onMove={() => {}} /></div>
       <div className="ludo-search-content">
         <div className="ludo-search-spinner"><i /><b /><span /></div>
         <span className="ludo-search-kicker">{isPrivateMatch ? 'FRIEND ROOM' : 'QUICK MATCH'}</span>
@@ -515,25 +390,57 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
       </div>
     </section>}
 
-    {active && <div className="ludo-match-layout">
-      <section className="ludo-panel ludo-board-panel"><div className="ludo-table-heading"><div><span className="eyebrow">{match.seatCount}-PLAYER MATCH · {match.entryBirr ? `BR ${match.entryBirr} ENTRY EACH` : 'FREE PLAY'}</span><h3>{turnExpired ? 'Auto-playing your turn…' : isMyTurn ? 'Your move.' : `${current?.name || 'Opponent'} is up.`}</h3>{match.entryBirr > 0 && <small className="ludo-board-payout">Pot Br {(match.entryBirr * match.seatCount).toLocaleString('en-US')} · {match.feePercent}% fee · Winner Br {Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')}</small>}</div><span className="ludo-turn-pill"><i /> TURN {match.turn || 1}</span></div>
-        <Board match={match} userId={userId} turnSecondsLeft={turnSecondsLeft} onMove={(token) => sendAction({ type: 'move', token })} />
-        <div className="ludo-event-line"><span className="ludo-event-dot" />{match.lastEvent?.message || 'Roll the die to begin.'}</div>
-      </section>
-      <aside className="ludo-panel ludo-controls-panel"><div className="ludo-opponents-title"><span className="eyebrow">AT THE TABLE</span><span>{match.players?.length} players</span></div>
-        <div className="ludo-player-list">{match.players?.map((player, index) => <div key={player.userId} className={`ludo-player-row ${index === match.currentPlayerIndex ? 'active-turn' : ''} ${player.userId === userId ? 'self' : ''}`}><span className={`player-token ${player.color}`}><i /></span><div><strong>{player.name}{player.userId === userId ? ' · You' : ''}</strong><small>{player.rank ? `${player.rank}${player.rank === 1 ? 'st' : player.rank === 2 ? 'nd' : player.rank === 3 ? 'rd' : 'th'} place` : index === match.currentPlayerIndex ? 'Taking a turn' : player.color}</small></div><span className="mini-tokens">{player.tokens?.filter((progress) => progress === 58).length}/4 <i>HOME</i></span></div>)}</div>
-        <div className="ludo-roll-card"><span className="eyebrow">{turnExpired ? 'AUTO-PLAYING TURN' : isMyTurn ? (match.dice ? 'CHOOSE A TOKEN' : 'YOUR ROLL') : 'WAITING FOR PLAYER'}</span><button type="button" className={`ludo-die-trigger ${rollEnabled ? 'ready' : ''}`} onClick={rollDice} disabled={!rollEnabled} aria-label={rollEnabled ? 'Roll the die' : turnExpired ? 'The server is auto-playing this turn' : isMyTurn && match.dice ? 'Choose a highlighted token' : 'Waiting for your turn'}><Dice key={`${match.turn}-${match.lastEvent?.type}-${match.lastEvent?.autoPlayed ? 1 : 0}`} value={displayDie} rolling={rolling} autoPlayed={Boolean(match.lastEvent?.autoPlayed)} /></button>
-          <button className="button button-lime ludo-roll-button" disabled={!rollEnabled} onClick={rollDice} aria-label={rollEnabled ? 'Roll the die' : rollButtonLabel}>
-            {rollButtonLabel}{rollEnabled && <ArrowRight size={15} />}
-          </button>
-          {isMyTurn && match.dice && <span className="ludo-select-hint">{turnExpired ? 'The server is completing this turn.' : validMoves.length ? 'Choose a highlighted token on the board.' : 'No legal token moves.'}</span>}
-          {!isMyTurn && <span className="ludo-select-hint">Your turn will start automatically.</span>}
+    {active && <section className="classic-game-frame">
+      <header className="classic-game-top">
+        <button type="button" className="classic-back" onClick={() => alreadyFinished ? leaveRoom() : setLeavePrompt(true)} aria-label="Leave Ludo match"><ArrowLeft size={20} /></button>
+        <div className="classic-brand"><small>AB PRIZE</small><strong>Ludo</strong></div>
+        <div className="classic-game-top-actions">
+          <span className="classic-balance-pill"><small>BALANCE</small><b>Br {Number(walletBalance).toLocaleString('en-US')}</b></span>
+          <button type="button" className="classic-fund-button" onClick={onOpenTopUp} aria-label="Add funds"><Plus size={19} /></button>
+          <button type="button" onClick={copyInvite} aria-label="Invite a friend"><Copy size={17} /></button>
+          <button type="button" onClick={() => setTransactionsOpen(true)} aria-label="Open Ludo transactions"><Coins size={16} /></button>
+          <button type="button" onClick={() => setMuted((value) => !value)} aria-label={muted ? 'Enable sound' : 'Mute sound'}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button>
         </div>
-        <div className="ludo-control-foot"><span className={`ludo-turn-timer ${turnSecondsLeft <= 10 ? 'urgent' : ''}`} aria-live="polite"><Clock3 size={13} /> Turn ends in {String(Math.floor(turnSecondsLeft / 60)).padStart(2, '0')}:{String(turnSecondsLeft % 60).padStart(2, '0')}</span><button onClick={copyInvite}><Copy size={13} /> Invite</button><button className="ludo-exit-button" onClick={() => alreadyFinished ? leaveRoom() : setLeavePrompt(true)}><ArrowLeft size={13} /> {alreadyFinished ? 'Exit table' : 'Leave match'}</button></div>
-      </aside>
-    </div>}
+      </header>
 
-    {completed && <section className="ludo-panel ludo-result-card"><div className="ludo-result-crown">✦</div><span className="eyebrow">MATCH COMPLETE</span><h3>{match.players?.find((player) => player.userId === match.winnerId)?.userId === userId ? 'You won the table!' : `${match.players?.find((player) => player.userId === match.winnerId)?.name || 'A player'} won the table.`}</h3><p>{match.entryBirr ? `The winner’s Br ${Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')} prize has been added to their AB Prize wallet.` : 'The match was recorded in your Ludo history.'}</p><div className="ludo-rankings">{match.rankings?.map((player) => <div key={player.userId}><b>{player.rank}</b><span className={`seat-color ${player.color}`} /><strong>{player.name}{player.userId === userId ? ' · You' : ''}</strong><small>{player.rank === 1 ? 'WINNER' : 'FINISHED'}</small></div>)}</div><button className="button button-lime" onClick={() => { setMatch(null); refresh().catch((error) => setMessage(error.message)); }}><Gamepad2 size={15} /> Find another match</button></section>}
+      <div className="classic-match-title">
+        <span className="classic-eyebrow">{match.seatCount}-PLAYER CLASSIC LUDO · {match.entryBirr ? `BR ${Number(match.entryBirr).toLocaleString('en-US')} ENTRY EACH` : 'FREE PLAY'}</span>
+        <strong>{turnExpired ? 'Auto-playing this turn…' : isMyTurn ? 'Your turn' : `${current?.name || 'Opponent'} is playing`}</strong>
+        <small>{match.entryBirr > 0 ? `Pot Br ${(match.entryBirr * match.seatCount).toLocaleString('en-US')} · ${match.feePercent}% service fee · Br ${Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')} winner prize` : 'Bring all four pieces home to win.'}</small>
+      </div>
+
+      <div className="classic-turn-summary">
+        <span className="classic-turn-player"><i className={current?.color || 'red'} />{turnExpired ? 'Auto-play running' : isMyTurn ? 'You are up' : `${current?.name || 'Opponent'} is up`}</span>
+        <span className={`classic-turn-clock ${turnSecondsLeft <= 10 ? 'urgent' : ''}`} aria-live="polite"><Clock3 size={16} />{turnLabel}</span>
+        <span className="classic-turn-number">TURN {match.turn || 1}</span>
+      </div>
+
+      <div className="classic-game-message" role="status">{match.lastEvent?.message || 'Roll the die to begin.'}</div>
+      <ClassicLudoBoard match={match} userId={userId} turnSecondsLeft={turnSecondsLeft} onMove={(token) => sendAction({ type: 'move', token })} />
+
+      <div className="classic-game-controls">
+        <div className="classic-current-player">
+          <span className={`classic-player-avatar ${current?.color || 'red'}`}>{current?.name?.slice(0, 1)?.toUpperCase() || '?'}</span>
+          <span><strong>{current?.userId === userId ? 'You' : current?.name || 'Player'}</strong><small>{current?.color || 'Ludo'} · {isMyTurn ? 'Your move' : 'Waiting'}</small></span>
+        </div>
+        <div className="classic-roll-history" aria-label="Recent dice rolls">
+          {dieHistory.map((roll, index) => <span className={`classic-roll-history-item ${roll.color}`} key={`${match.matchId}-${index}-${roll.value}`} title={`${roll.value} rolled`}><span className="classic-history-die">{Array.from({ length: 9 }, (_, dot) => <i key={dot} className={(PIPS[roll.value] || []).includes(dot) ? 'pip' : ''} />)}</span></span>)}
+        </div>
+        <div className="classic-die-action">
+          <ClassicLudoDie value={displayDie} rolling={rolling} enabled={rollEnabled} onClick={rollDice} autoPlayed={Boolean(match.lastEvent?.autoPlayed)} />
+          <small>{rollButtonLabel}</small>
+        </div>
+      </div>
+
+      <footer className="classic-game-footer">
+        <span>Goal: all 4 pieces home</span>
+        <button type="button" onClick={() => setTransactionsOpen(true)}><Coins size={14} /> Activity</button>
+        <button type="button" onClick={copyInvite}><Link2 size={14} /> Invite</button>
+        <button type="button" className="classic-leave" onClick={() => alreadyFinished ? leaveRoom() : setLeavePrompt(true)}><ArrowLeft size={14} />{alreadyFinished ? 'Exit' : 'Leave'}</button>
+      </footer>
+    </section>}
+
+    {completed && <section className="classic-result-card"><div className="classic-result-crown">👑</div><span className="classic-eyebrow">MATCH COMPLETE</span><h3>{match.players?.find((player) => player.userId === match.winnerId)?.userId === userId ? 'You won the table!' : `${match.players?.find((player) => player.userId === match.winnerId)?.name || 'A player'} won the table.`}</h3><p>{match.entryBirr ? `Br ${Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')} prize has been added to the winner’s wallet.` : 'The match was recorded in your Ludo history.'}</p><div className="classic-result-rankings">{match.rankings?.map((player) => <div key={player.userId}><b>{player.rank}</b><i className={player.color} /><strong>{player.name}{player.userId === userId ? ' · You' : ''}</strong><small>{player.rank === 1 ? 'WINNER' : 'FINISHED'}</small></div>)}</div><button className="button button-lime" onClick={() => { setMatch(null); refresh().catch((error) => setMessage(error.message)); }}><Gamepad2 size={15} /> Find another match</button></section>}
 
     {!match && <div className="ludo-rules-footer"><div><ShieldCheck size={16} /><span><strong>Fair play</strong><small>Rolls, captures and turns are handled by the AB Prize game server.</small></span></div><div><Clock3 size={16} /><span><strong>Automatic turns</strong><small>After {snapshot.turnSeconds} seconds, one auto-played turn passes to the next player. Three missed turns forfeit the match.</small></span></div></div>}
 
