@@ -32,6 +32,7 @@ def _decode(row):
     state["matchId"] = str(row["id"])
     state["status"] = row["status"]
     state["seatCount"] = int(row["seat_count"])
+    state["isPublic"] = bool(row["is_public"])
     state["entryBirr"] = int(row["entry_birr"])
     state["feePercent"] = int(row["fee_percent"])
     state["createdAt"] = row["created_at"]
@@ -86,7 +87,7 @@ def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: i
         wait_state["players"] = [{"userId": int(p["user_id"]), "name": p["name"], "username": p["username"] or "", "color": p["color"]} for p in players]
         _save(connection, match_id, "waiting", wait_state)
         _event(connection, match_id, user["id"], "player_joined", {"userId": int(user["id"]), "name": user["first_name"]})
-        return wait_state | {"matchId": match_id, "status": "waiting", "seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"])}
+        return wait_state | {"matchId": match_id, "status": "waiting", "seatCount": int(match["seat_count"]), "isPublic": bool(match["is_public"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"]), "createdAt": match["created_at"]}
 
     participants = connection.execute(
         "SELECT p.user_id, p.color, u.first_name AS name, u.username FROM ludo_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
@@ -119,7 +120,7 @@ def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: i
     connection.execute("UPDATE ludo_players SET joined_at = CAST(CURRENT_TIMESTAMP AS TEXT) WHERE match_id = ?", (match_id,))
     _save(connection, match_id, "active", state)
     _event(connection, match_id, None, "match_started", {"seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"])})
-    return state | {"matchId": match_id, "status": "active", "seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"])}
+    return state | {"matchId": match_id, "status": "active", "seatCount": int(match["seat_count"]), "isPublic": bool(match["is_public"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"]), "createdAt": match["created_at"]}
 
 
 def matchmaking(connection, user: dict, seat_count: int, entry_birr: int, turn_seconds: int, fee_percent: int, paid_matches: bool) -> dict:
@@ -266,7 +267,7 @@ def get_match(connection, match_id: str, user_id: int) -> dict:
 
 def match_history(connection, user_id: int, limit: int = 20) -> list[dict]:
     rows = connection.execute(
-        """SELECT m.id, m.status, m.seat_count, m.entry_birr, m.created_at, m.completed_at,
+        """SELECT m.id, m.status, m.seat_count, m.entry_birr, m.fee_percent, m.created_at, m.completed_at,
         p.color, p.ranking, m.state_json FROM ludo_matches m JOIN ludo_players p ON p.match_id = m.id
         WHERE p.user_id = ? AND m.status IN ('completed','cancelled') ORDER BY m.completed_at DESC, m.created_at DESC LIMIT ?""",
         (user_id, limit),
@@ -275,7 +276,32 @@ def match_history(connection, user_id: int, limit: int = 20) -> list[dict]:
     for row in rows:
         state = json.loads(row["state_json"])
         player = next((p for p in state.get("players", []) if p["userId"] == int(user_id)), {})
-        result.append({"id": row["id"], "status": row["status"], "seatCount": row["seat_count"], "entryBirr": row["entry_birr"], "createdAt": row["created_at"], "completedAt": row["completed_at"], "color": row["color"], "rank": row["ranking"], "name": player.get("name", "Ludo match")})
+        result.append({"id": row["id"], "status": row["status"], "seatCount": row["seat_count"], "entryBirr": row["entry_birr"], "feePercent": row["fee_percent"], "createdAt": row["created_at"], "completedAt": row["completed_at"], "color": row["color"], "rank": row["ranking"], "name": player.get("name", "Ludo match")})
+    return result
+
+
+def recent_wins(connection, limit: int = 12) -> list[dict]:
+    rows = connection.execute(
+        """SELECT m.id, m.entry_birr, m.seat_count, m.fee_percent, m.completed_at,
+        u.first_name AS name, p.color
+        FROM ludo_matches m
+        JOIN ludo_players p ON p.match_id = m.id AND p.ranking = 1
+        JOIN users u ON u.id = p.user_id
+        WHERE m.status = 'completed' AND m.is_public = 1 AND m.entry_birr > 0
+        ORDER BY m.completed_at DESC, m.created_at DESC LIMIT ?""",
+        (limit,),
+    ).fetchall()
+    result = []
+    for row in rows:
+        first_name = str(row["name"] or "Player").strip()
+        result.append({
+            "id": str(row["id"]),
+            "roundId": str(row["id"])[-8:],
+            "name": f"{first_name[:1]}•••",
+            "prizeBirr": int(row["entry_birr"]) * int(row["seat_count"]) * (100 - int(row["fee_percent"])) // 100,
+            "completedAt": row["completed_at"],
+            "color": row["color"],
+        })
     return result
 
 

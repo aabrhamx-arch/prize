@@ -34,7 +34,7 @@ function GameCard({ game, index, onOpen, listView }) {
   </button>;
 }
 
-export default function ArcadePage({ arcadeData, busy, onPlay, onRefill }) {
+export default function ArcadePage({ arcadeData, busy, onPlay, onRefill, onOpenLudo }) {
   const [activeGame, setActiveGame] = useState(null);
   const [category, setCategory] = useState('All games');
   const [sort, setSort] = useState('popular');
@@ -99,15 +99,22 @@ export default function ArcadePage({ arcadeData, busy, onPlay, onRefill }) {
   const apiGames = arcadeData.games || CATALOG;
   const library = apiGames.map((game) => CATALOG.find((item) => item.id === game.id) || game);
   const filtered = library.filter((game) => (category === 'All games' || game.category === category) && `${game.name} ${game.category} ${game.description}`.toLowerCase().includes(search.toLowerCase()));
+  const showLudo = Boolean(onOpenLudo && category === 'All games' && 'ludo multiplayer real time'.includes(search.toLowerCase()));
   const ordered = [...filtered].sort((a, b) => sort === 'popular' ? a.rank - b.rank : a.name.localeCompare(b.name));
   const lastNet = history.length ? history[0].payout - history[0].stake : null;
 
   return <div className="arcade-catalog-page">
     <div className="arcade-page-head"><div><span className="eyebrow">AB PRIZE · ARCADE</span><h2>Find your next game</h2><p>Quick rounds, live-style rooms and server-run demos. Your play balance is separate from Birr.</p></div><button className="button button-soft arcade-refill" disabled={busy || !arcadeData.refillAvailable} onClick={onRefill}><RefreshCw size={14} /> {refillLabel}</button></div>
     <section className="arcade-balance-strip"><span className="arcade-wallet-orb"><Sparkles size={17} /></span><div><small>DEMO BALANCE</small><strong>{credits(balance)}</strong></div><span className="arcade-wallet-note">Free play only · not Birr · not withdrawable</span><div className="arcade-balance-divider" /><div className="arcade-balance-last"><small>LAST ROUND</small><strong>{lastNet === null ? '—' : `${lastNet > 0 ? '+' : ''}${credits(lastNet)}`}</strong></div></section>
-    <div className="arcade-discovery-bar"><nav className="arcade-categories" aria-label="Game categories">{CATEGORIES.map((item) => <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}<small>{item === 'All games' ? library.length : library.filter((game) => game.category === item).length}</small></button>)}</nav><label className="arcade-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a game…" /><kbd>/</kbd></label></div>
+    <div className="arcade-discovery-bar"><nav className="arcade-categories" aria-label="Game categories">{CATEGORIES.map((item) => <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}<small>{item === 'All games' ? library.length + (onOpenLudo ? 1 : 0) : library.filter((game) => game.category === item).length}</small></button>)}</nav><label className="arcade-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a game…" /><kbd>/</kbd></label></div>
     <div className="arcade-sort-row"><span>{ordered.length} games</span><div className="arcade-sort-buttons"><button className={sort === 'popular' ? 'active' : ''} onClick={() => setSort('popular')}>By popularity</button><button className={sort === 'alpha' ? 'active' : ''} onClick={() => setSort('alpha')}>Alphabetically</button><i /><button className={`arcade-view-toggle ${!listView ? 'active' : ''}`} onClick={() => setListView(false)} aria-label="Grid view">▦</button><button className={`arcade-view-toggle ${listView ? 'active' : ''}`} onClick={() => setListView(true)} aria-label="List view">☷</button></div></div>
-    {ordered.length ? <div className={`arcade-catalog-grid ${listView ? 'list-view' : ''}`}>{ordered.map((game, index) => <GameCard key={game.id} game={game} index={index} onOpen={openGame} listView={listView} />)}</div> : <div className="empty-card"><div className="empty-icon"><Search size={19} /></div><div><strong>No games found</strong><span>Try a different title or category.</span></div></div>}
+    {ordered.length || showLudo ? <div className={`arcade-catalog-grid ${listView ? 'list-view' : ''}`}>
+      {showLudo && <button className={`arcade-catalog-card ludo-catalog-card ${listView ? 'list-view' : ''}`} onClick={onOpenLudo}>
+        <div className="arcade-art lime ludo-live-art"><div className="arcade-ludo-board"><i /><i /><i /><i /><b>⚄</b></div><span className="ludo-live-tag"><i /> LIVE</span><span className="arcade-art-count">01</span></div>
+        <div className="arcade-card-copy"><div><strong>Ludo</strong><span>Multiplayer · Real time</span></div><span className="arcade-card-launch"><ArrowRight size={15} /></span></div>
+      </button>}
+      {ordered.map((game, index) => <GameCard key={game.id} game={game} index={index + 1} onOpen={openGame} listView={listView} />)}
+    </div> : <div className="empty-card"><div className="empty-icon"><Search size={19} /></div><div><strong>No games found</strong><span>Try a different title or category.</span></div></div>}
     <section className="arcade-history-card"><div className="arcade-section-title"><div><span className="eyebrow">YOUR RECENT PLAYS</span><h3>Round history</h3></div><span>DEMO CREDITS</span></div>{history.length ? <div className="arcade-history-table"><div className="arcade-history-head"><span>GAME</span><span>TIME</span><span>BET</span><span>PAYOUT</span><span>NET</span></div>{history.slice(0, 7).map((item) => { const game = CATALOG.find((entry) => entry.id === item.gameType); const net = item.payout - item.stake; return <div className="arcade-history-table-row" key={item.id}><strong>{game?.name || item.gameType}</strong><span>{new Date(`${item.createdAt}Z`).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span>{credits(item.stake)}</span><span>{credits(item.payout)}</span><b className={net >= 0 ? 'positive' : ''}>{net > 0 ? '+' : ''}{credits(net)}</b></div>; })}</div> : <div className="arcade-empty-history"><Sparkles size={18} /><span>Play a demo round to start your history.</span></div>}</section>
   </div>;
 }
