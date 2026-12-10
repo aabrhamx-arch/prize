@@ -298,6 +298,17 @@ if connection.backend == "sqlite":
 connection.executescript(SCHEMA)
 connection.executescript((ROOT / "server" / "ludo" / "migrations" / "001_ludo.sql").read_text(encoding="utf-8"))
 if connection.backend == "postgres":
+    deadline_column = connection.execute(
+        "SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ludo_matches' AND column_name = 'turn_deadline'"
+    ).fetchone()
+    if deadline_column and deadline_column["data_type"] == "real":
+        connection.execute("ALTER TABLE ludo_matches ALTER COLUMN turn_deadline TYPE DOUBLE PRECISION USING turn_deadline::DOUBLE PRECISION")
+    connection.execute(
+        "UPDATE ludo_matches SET turn_deadline = COALESCE(NULLIF(state_json::jsonb ->> 'turnDeadline', '')::DOUBLE PRECISION, EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) + COALESCE(NULLIF(state_json::jsonb ->> 'turnSeconds', '')::DOUBLE PRECISION, 45)) WHERE status = 'active'"
+    )
+    connection.execute(
+        "UPDATE ludo_matches SET state_json = jsonb_set(state_json::jsonb, '{turnDeadline}', to_jsonb(turn_deadline::DOUBLE PRECISION), true)::TEXT WHERE status = 'active'"
+    )
     connection.execute("ALTER TABLE topups ADD COLUMN IF NOT EXISTS proof_data BYTEA")
 else:
     topup_columns = {row["name"] for row in connection.execute("PRAGMA table_info(topups)").fetchall()}

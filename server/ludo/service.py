@@ -29,6 +29,8 @@ def _transaction(connection):
 
 def _decode(row):
     state = json.loads(row["state_json"])
+    if row["turn_deadline"] is not None:
+        state["turnDeadline"] = float(row["turn_deadline"])
     state["matchId"] = str(row["id"])
     state["status"] = row["status"]
     state["seatCount"] = int(row["seat_count"])

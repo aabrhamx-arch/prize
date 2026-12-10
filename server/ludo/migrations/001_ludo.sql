@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS ludo_matches (
   entry_birr INTEGER NOT NULL DEFAULT 0 CHECK(entry_birr >= 0),
   fee_percent INTEGER NOT NULL DEFAULT 10 CHECK(fee_percent BETWEEN 0 AND 50),
   state_json TEXT NOT NULL,
-  turn_deadline REAL,
+  turn_deadline DOUBLE PRECISION,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   started_at TEXT,
