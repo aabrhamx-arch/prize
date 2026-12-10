@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BadgeCheck, Clock3, Coins, Copy, Gamepad2, History, Link2, LockKeyhole, Plus, RefreshCw, ShieldCheck, Swords, Trophy, Users, Wifi, WifiOff, X } from 'lucide-react';
 import './ludo.css';
 
@@ -10,6 +10,7 @@ const TRACK = [
 ];
 const OFFSETS = { red: 0, green: 13, yellow: 26, blue: 39 };
 const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+const START_ARROWS = { 0: ['→', 'red'], 13: ['↓', 'green'], 26: ['←', 'yellow'], 39: ['↑', 'blue'] };
 const HOME = {
   red: [[7,1],[7,2],[7,3],[7,4],[7,5],[7,6]],
   green: [[1,7],[2,7],[3,7],[4,7],[5,7],[6,7]],
@@ -17,10 +18,10 @@ const HOME = {
   blue: [[13,7],[12,7],[11,7],[10,7],[9,7],[8,7]],
 };
 const YARD = {
-  red: [[1,2],[1,4],[3,2],[3,4]],
-  green: [[1,10],[1,12],[3,10],[3,12]],
-  yellow: [[10,10],[10,12],[12,10],[12,12]],
-  blue: [[10,2],[10,4],[12,2],[12,4]],
+  red: [[1,1],[1,4],[4,1],[4,4]],
+  green: [[1,10],[1,13],[4,10],[4,13]],
+  yellow: [[10,10],[10,13],[13,10],[13,13]],
+  blue: [[10,1],[10,4],[13,1],[13,4]],
 };
 const DIE_DOTS = { 1: [4], 2: [0,8], 3: [0,4,8], 4: [0,2,6,8], 5: [0,2,4,6,8], 6: [0,2,3,5,6,8] };
 const coordKey = (coord) => `${coord[0]}-${coord[1]}`;
@@ -44,23 +45,100 @@ function tokenCoord(player, progress, tokenIndex) {
 }
 
 function Board({ match, userId, onMove }) {
+  const [animatedProgress, setAnimatedProgress] = useState({});
+  const previousMatch = useRef(null);
+  const moveTimers = useRef(new Map());
+
+  useLayoutEffect(() => {
+    const previous = previousMatch.current;
+    previousMatch.current = match;
+    const clearTokenTimers = () => {
+      for (const clear of moveTimers.current.values()) clear();
+      moveTimers.current.clear();
+    };
+    if (!previous || previous.matchId !== match.matchId) {
+      clearTokenTimers();
+      setAnimatedProgress({});
+      return;
+    }
+
+    const moves = [];
+    for (const player of match.players || []) {
+      const priorPlayer = previous.players?.find((entry) => entry.userId === player.userId);
+      if (!priorPlayer) continue;
+      for (let token = 0; token < player.tokens.length; token += 1) {
+        const from = Number(priorPlayer.tokens?.[token] ?? -1);
+        const to = Number(player.tokens[token]);
+        if (from !== to) moves.push({ key: `${player.userId}-${token}`, from, to });
+      }
+    }
+
+    for (const { key, from, to } of moves) {
+      moveTimers.current.get(key)?.();
+      moveTimers.current.get(`${key}:settle`)?.();
+      moveTimers.current.delete(`${key}:settle`);
+      setAnimatedProgress((current) => ({ ...current, [key]: from }));
+      if (from >= 0 && to > from && to <= 58) {
+        let step = from;
+        const timer = window.setInterval(() => {
+          step += 1;
+          setAnimatedProgress((current) => ({ ...current, [key]: step }));
+          if (step >= to) {
+            window.clearInterval(timer);
+            moveTimers.current.delete(key);
+            const settle = window.setTimeout(() => {
+              setAnimatedProgress((current) => { const next = { ...current }; delete next[key]; return next; });
+              moveTimers.current.delete(`${key}:settle`);
+            }, 105);
+            moveTimers.current.set(`${key}:settle`, () => window.clearTimeout(settle));
+          }
+        }, 110);
+        moveTimers.current.set(key, () => window.clearInterval(timer));
+      } else if (from < 0 && to >= 0) {
+        const frame = window.requestAnimationFrame(() => {
+          setAnimatedProgress((current) => ({ ...current, [key]: to }));
+          const settle = window.setTimeout(() => {
+            setAnimatedProgress((current) => { const next = { ...current }; delete next[key]; return next; });
+            moveTimers.current.delete(key);
+            moveTimers.current.delete(`${key}:settle`);
+          }, 260);
+          moveTimers.current.set(`${key}:settle`, () => window.clearTimeout(settle));
+        });
+        moveTimers.current.set(key, () => window.cancelAnimationFrame(frame));
+      } else {
+        const timer = window.setTimeout(() => {
+          setAnimatedProgress((current) => { const next = { ...current }; delete next[key]; return next; });
+          moveTimers.current.delete(key);
+        }, from < 0 && to >= 0 ? 360 : 230);
+        moveTimers.current.set(key, () => window.clearTimeout(timer));
+      }
+    }
+  }, [match]);
+
+  useEffect(() => () => {
+    for (const clear of moveTimers.current.values()) clear();
+    moveTimers.current.clear();
+  }, []);
+
+  const progressFor = (player, token) => animatedProgress[`${player.userId}-${token}`] ?? player.tokens[token];
   const piecesByCell = useMemo(() => {
     const pieces = new Map();
     for (const player of match.players || []) {
       for (let token = 0; token < player.tokens.length; token += 1) {
-        if (player.tokens[token] < 0 || player.tokens[token] === 58) continue;
-        const coord = tokenCoord(player, player.tokens[token], token);
+        const progress = animatedProgress[`${player.userId}-${token}`] ?? player.tokens[token];
+        if (progress === 58) continue;
+        const coord = tokenCoord(player, progress, token);
         const key = coordKey(coord);
         const list = pieces.get(key) || [];
-        list.push({ player, token, progress: player.tokens[token] });
+        list.push({ player, token, progress });
         pieces.set(key, list);
       }
     }
     return pieces;
-  }, [match.players]);
+  }, [match.players, animatedProgress]);
   const current = match.players?.[match.currentPlayerIndex];
   const canMove = current?.userId === userId;
-  const finishedPieces = (match.players || []).flatMap((player) => player.tokens.map((progress, token) => ({ player, token, progress })).filter((piece) => piece.progress === 58));
+  const finishedPieces = (match.players || []).flatMap((player) => player.tokens.map((_, token) => ({ player, token, progress: progressFor(player, token) })).filter((piece) => piece.progress === 58));
   const safeCells = useMemo(() => new Set([...SAFE].map((index) => coordKey(TRACK[index]))), []);
   const trackCells = useMemo(() => new Map(TRACK.map((coord, index) => [coordKey(coord), index])), []);
   const homeCells = useMemo(() => {
@@ -75,13 +153,8 @@ function Board({ match, userId, onMove }) {
       if (!player) return null;
       const place = { red: [1,7,1,7], green: [1,7,10,16], yellow: [10,16,10,16], blue: [10,16,1,7] }[color];
       return <div key={color} className={`ludo-base ${color}`} style={{ gridRow: `${place[0]} / ${place[1]}`, gridColumn: `${place[2]} / ${place[3]}` }}>
-        <div className="ludo-base-name">{color}<small>{player?.name || 'OPEN SEAT'}</small></div>
-        <div className="ludo-base-yard">{Array.from({ length: 4 }, (_, token) => {
-          const selectable = player?.userId === userId && canMove && match.validMoves?.includes(token);
-          const title = player ? `${player.name} · ${color} token ${token + 1}${selectable ? ' · tap to move' : ''}` : 'Open seat';
-          const piece = <i className={`ludo-piece ${color} ${selectable ? 'selectable' : ''} ${player?.userId === userId ? 'own-piece' : ''}`} key={`${color}-${token}`} title={title}>{token + 1}</i>;
-          return selectable ? <button type="button" className="ludo-yard-piece" key={token} onClick={() => onMove(token)} aria-label={title}>{piece}</button> : <span className="ludo-yard-piece" key={token}>{piece}</span>;
-        })}</div>
+        <div className="ludo-base-name"><span>{player.userId === userId ? 'You' : player.name}</span><small>{color}</small></div>
+        <div className="ludo-base-yard" />
       </div>;
     })}
     {Array.from({ length: 225 }, (_, index) => {
@@ -89,26 +162,34 @@ function Board({ match, userId, onMove }) {
       const trackIndex = trackCells.get(key); const homeColor = homeCells.get(key);
       const yardColor = row < 6 && col < 6 ? 'red' : row < 6 && col > 8 ? 'green' : row > 8 && col < 6 ? 'blue' : row > 8 && col > 8 ? 'yellow' : '';
       const isCenter = row >= 6 && row <= 8 && col >= 6 && col <= 8;
-      const pieces = piecesByCell.get(key) || [];
       let className = 'ludo-cell';
       if (yardColor) className += ` yard-${yardColor}`;
       if (trackIndex !== undefined) className += ' track-cell';
       if (homeColor) className += ` home-lane home-${homeColor}`;
       if (safeCells.has(key)) className += ' safe-cell';
       if (isCenter) className += ' center-cell';
+      const startArrow = START_ARROWS[trackIndex];
       return <div key={key} className={className} style={{ gridRow: row + 1, gridColumn: col + 1 }}>
-        {trackIndex !== undefined && SAFE.has(trackIndex) && <span className="safe-star">★</span>}
-        {pieces.map(({ player, token }, pieceIndex) => {
-          const selectable = canMove && player.userId === userId && match.validMoves?.includes(token);
-          const style = { '--piece-index': pieceIndex, '--piece-count': pieces.length };
-          const title = `${player.name} · ${player.color} token ${token + 1}${selectable ? ' · tap to move' : ''}`;
-          return selectable
-            ? <button type="button" className={`ludo-piece ${player.color} selectable`} key={`${player.color}-${token}`} style={style} onClick={() => onMove(token)} title={title} aria-label={title}>{token + 1}</button>
-            : <span className={`ludo-piece ${player.color} ${player.userId === userId ? 'own-piece' : ''}`} key={`${player.color}-${token}`} style={style} title={title}>{token + 1}</span>;
-        })}
+        {startArrow && <span className={`start-arrow ${startArrow[1]}`}>{startArrow[0]}</span>}
+        {trackIndex !== undefined && SAFE.has(trackIndex) && !startArrow && <span className="safe-star">☆</span>}
       </div>;
     })}
-    <div className="ludo-center-slot" style={{ gridRow: '7 / 10', gridColumn: '7 / 10' }}><div className="ludo-center"><div className="ludo-finish-pieces">{finishedPieces.map(({ player, token }, index) => <i className={`ludo-piece ${player.color}`} key={`${player.color}-${token}`} style={{ '--piece-index': index, '--piece-count': finishedPieces.length }}>{token + 1}</i>)}</div><i className="ludo-center-mark">AB</i></div></div>
+    <div className="ludo-center-slot" style={{ gridRow: '7 / 10', gridColumn: '7 / 10' }}><div className="ludo-center"><div className="ludo-finish-pieces">{finishedPieces.map(({ player, token }, index) => <i className={`ludo-piece ${player.color}`} key={`${player.userId}-${token}`} style={{ '--piece-index': index, '--piece-count': finishedPieces.length }} />)}</div><i className="ludo-center-mark">AB</i></div></div>
+    <div className="ludo-token-layer" aria-label="Ludo tokens">{(match.players || []).flatMap((player) => player.tokens.map((_, token) => {
+      const progress = progressFor(player, token);
+      if (progress === 58) return null;
+      const [row, col] = tokenCoord(player, progress, token);
+      const stacked = piecesByCell.get(coordKey([row, col])) || [];
+      const pieceIndex = Math.max(0, stacked.findIndex((piece) => piece.player.userId === player.userId && piece.token === token));
+      const pieceCount = Math.max(1, stacked.length);
+      const selectable = canMove && player.userId === userId && match.validMoves?.includes(token);
+      const title = `${player.name} · ${player.color} token ${token + 1}${selectable ? ' · tap to move' : ''}`;
+      const style = { left: `${((col + 0.5) / 15) * 100}%`, top: `${((row + 0.5) / 15) * 100}%`, '--piece-index': pieceIndex, '--piece-count': pieceCount };
+      const className = `ludo-piece ${player.color} ${player.userId === userId ? 'own-piece' : ''} ${selectable ? 'selectable' : ''}`;
+      return selectable
+        ? <button type="button" className={className} key={`${player.userId}-${token}`} style={style} onClick={() => onMove(token)} title={title} aria-label={title} />
+        : <span className={className} key={`${player.userId}-${token}`} style={style} title={title} aria-label={title} />;
+    }))}</div>
   </div></div>;
 }
 

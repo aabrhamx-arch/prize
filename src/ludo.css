@@ -215,3 +215,45 @@
  .ludo-base{border-width:1px}
  .ludo-rules-footer{grid-template-columns:1fr}
 }
+
+/* Ludo pieces: pin-shaped tokens that glide square by square along the path */
+.ludo-board{position:relative}
+.ludo-token-layer{position:absolute;z-index:8;inset:0;pointer-events:none}
+.ludo-piece{position:absolute;left:0;top:0;display:grid;place-items:center;width:clamp(15px,4.8%,29px);height:auto;aspect-ratio:1;padding:0;border:2px solid #52616c;border-radius:50% 50% 50% 8%;background:linear-gradient(145deg,#fff 4%,#e3e9ed 53%,#aab5bd);color:transparent;font-size:0;box-shadow:inset 2px 3px 4px #fff, inset -2px -3px 5px #50616a45,0 3px 6px #0007;transform:translate(calc(-50% + (var(--piece-index,0) - (var(--piece-count,1) - 1)/2)*4px),calc(-57% - (var(--piece-index,0) - (var(--piece-count,1) - 1)/2)*2px)) rotate(-45deg);transition:left 100ms linear,top 100ms linear,transform 100ms ease-out,filter 160ms ease;animation:none;pointer-events:auto;cursor:default}
+.ludo-piece:after{position:absolute;content:"";left:22%;top:20%;width:56%;height:56%;border:1.5px solid #ffffffc9;border-radius:50%;background:#cf3347;box-shadow:inset 1px 2px 3px #0004,0 1px 2px #fff9;transform:rotate(45deg)}
+.ludo-piece.red:after{background:radial-gradient(circle at 32% 25%,#ffadb0,#ef314a 64%,#b70f30)}
+.ludo-piece.green:after{background:radial-gradient(circle at 32% 25%,#aaffd2,#15b965 64%,#087744)}
+.ludo-piece.yellow:after{background:radial-gradient(circle at 32% 25%,#fff8b4,#f3c51c 64%,#c99100)}
+.ludo-piece.blue:after{background:radial-gradient(circle at 32% 25%,#d4f5ff,#2198eb 64%,#1260b5)}
+.ludo-piece.own-piece{border-color:#fff;box-shadow:inset 2px 3px 4px #fff,inset -2px -3px 5px #50616a45,0 0 0 2px #ffffffc9,0 4px 8px #0008}
+.ludo-piece.selectable{z-index:10;cursor:pointer;animation:ludo-piece-pulse 1.1s ease-in-out infinite}
+.ludo-piece.selectable:hover{filter:brightness(1.12);transform:translate(calc(-50% + (var(--piece-index,0) - (var(--piece-count,1) - 1)/2)*4px),calc(-57% - (var(--piece-index,0) - (var(--piece-count,1) - 1)/2)*2px)) rotate(-45deg) scale(1.1)}
+.ludo-center-slot{overflow:hidden}
+.ludo-finish-pieces>.ludo-piece{position:relative;left:auto;top:auto;width:21%;min-width:10px;max-width:24px;height:auto;aspect-ratio:1;transform:rotate(-45deg);transition:none;cursor:default}
+.ludo-finish-pieces>.ludo-piece:after{transform:rotate(45deg)}
+.ludo-base-name{font-size:clamp(8px,1.5vw,14px);letter-spacing:0;text-transform:none}
+.ludo-base-name small{font-size:clamp(5px,.8vw,9px);text-transform:uppercase;letter-spacing:.11em}
+@media(max-width:560px){
+ .ludo-piece{width:clamp(13px,5%,22px);border-width:1.5px}
+ .ludo-piece:after{border-width:1px}
+ .ludo-base-name{font-size:clamp(7px,2.1vw,11px)}
+ .ludo-base-name small{font-size:clamp(4px,1.25vw,7px)}
+}
+@media(prefers-reduced-motion:reduce){
+ .ludo-piece,.ludo-piece.selectable{transition:none;animation:none}
+}
+
+
+.ludo-piece.red{background:linear-gradient(145deg,#fff 4%,#f4e8e9 54%,#c6a8ac)}
+.ludo-piece.green{background:linear-gradient(145deg,#fff 4%,#e5f2ea 54%,#a8c5b4)}
+.ludo-piece.yellow{background:linear-gradient(145deg,#fff 4%,#f3f0df 54%,#c7bd8e)}
+.ludo-piece.blue{background:linear-gradient(145deg,#fff 4%,#e2edf6 54%,#a6bdce)}
+
+
+.ludo-base-yard{max-width:160px}
+.start-arrow{position:relative;z-index:2;display:grid;place-items:center;font:800 clamp(9px,2vw,19px) var(--font-head);line-height:1;text-shadow:0 1px 2px #ffffffdd}
+.start-arrow.red{color:#d3233b}.start-arrow.green{color:#129752}.start-arrow.yellow{color:#c99c00}.start-arrow.blue{color:#1878c8}
+.safe-star{font-size:clamp(17px,3vw,27px);color:#50636c;text-shadow:none}
+@media(max-width:560px){.ludo-base-yard{max-width:160px}.safe-star{font-size:clamp(12px,4vw,20px)}}
+
+.ludo-base-name>span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
