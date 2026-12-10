@@ -1,0 +1,351 @@
+"""Persistent room, wallet and turn services for multiplayer Ludo."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import time
+from contextlib import contextmanager
+
+from . import rules
+from .realtime import hub
+
+
+class LudoError(ValueError):
+    """A request cannot be applied to the current match or wallet."""
+
+
+@contextmanager
+def _transaction(connection):
+    connection.commit()
+    connection.execute("BEGIN")
+    try:
+        yield
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def _decode(row):
+    state = json.loads(row["state_json"])
+    state["matchId"] = str(row["id"])
+    state["status"] = row["status"]
+    state["seatCount"] = int(row["seat_count"])
+    state["entryBirr"] = int(row["entry_birr"])
+    state["feePercent"] = int(row["fee_percent"])
+    state["createdAt"] = row["created_at"]
+    return state
+
+
+def _save(connection, match_id: str, status: str, state: dict):
+    deadline = state.get("turnDeadline")
+    connection.execute(
+        "UPDATE ludo_matches SET status = ?, state_json = ?, turn_deadline = ?, updated_at = CURRENT_TIMESTAMP, started_at = CASE WHEN ? = 'active' AND started_at IS NULL THEN CURRENT_TIMESTAMP ELSE started_at END, completed_at = CASE WHEN ? = 'completed' THEN CURRENT_TIMESTAMP ELSE completed_at END WHERE id = ?",
+        (status, json.dumps(state, separators=(",", ":")), deadline, status, status, match_id),
+    )
+
+
+def _event(connection, match_id: str, user_id, kind: str, payload: dict):
+    connection.execute(
+        "INSERT INTO ludo_events (match_id, user_id, event_type, payload_json) VALUES (?, ?, ?, ?)",
+        (match_id, user_id, kind, json.dumps(payload, separators=(",", ":"))),
+    )
+
+
+def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: int, paid_matches: bool):
+    match_id = str(match["id"])
+    connection.execute("SELECT id FROM ludo_matches WHERE id = ? FOR UPDATE", (match_id,)).fetchone()
+    match = connection.execute("SELECT * FROM ludo_matches WHERE id = ?", (match_id,)).fetchone()
+    if not match:
+        raise LudoError("This room was not found.")
+    existing = connection.execute("SELECT user_id FROM ludo_players WHERE match_id = ? AND user_id = ?", (match_id, user["id"])).fetchone()
+    if existing:
+        return _decode(match)
+    if match["status"] != "waiting":
+        raise LudoError("This room is no longer waiting for players.")
+    count = connection.execute("SELECT COUNT(*) AS n FROM ludo_players WHERE match_id = ?", (match_id,)).fetchone()["n"]
+    if count >= match["seat_count"]:
+        raise LudoError("This room is full.")
+    colors = ("red", "yellow") if match["seat_count"] == 2 else rules.COLORS
+    color = colors[count]
+    connection.execute(
+        "INSERT INTO ludo_players (match_id, user_id, seat_index, color) VALUES (?, ?, ?, ?)",
+        (match_id, user["id"], count, color),
+    )
+    count += 1
+    if count < match["seat_count"]:
+        wait_state = {
+            "phase": "waiting", "players": [], "currentPlayerIndex": 0,
+            "rankings": [], "turnSeconds": turn_seconds,
+        }
+        players = connection.execute(
+            "SELECT p.user_id, p.color, u.first_name AS name, u.username FROM ludo_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
+            (match_id,),
+        ).fetchall()
+        wait_state["players"] = [{"userId": int(p["user_id"]), "name": p["name"], "username": p["username"] or "", "color": p["color"]} for p in players]
+        _save(connection, match_id, "waiting", wait_state)
+        _event(connection, match_id, user["id"], "player_joined", {"userId": int(user["id"]), "name": user["first_name"]})
+        return wait_state | {"matchId": match_id, "status": "waiting", "seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"])}
+
+    participants = connection.execute(
+        "SELECT p.user_id, p.color, u.first_name AS name, u.username FROM ludo_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
+        (match_id,),
+    ).fetchall()
+    if int(match["entry_birr"]) and not paid_matches:
+        raise LudoError("Paid Ludo matches are disabled by the owner.")
+    for participant in participants:
+        wallet = connection.execute("SELECT balance FROM wallets WHERE user_id = ? FOR UPDATE", (participant["user_id"],)).fetchone()
+        if wallet is None or int(wallet["balance"]) < int(match["entry_birr"]):
+            raise LudoError(f"{participant['name']} needs at least Br {int(match['entry_birr'])} available to start this match.")
+    state = rules.create_state([
+        {"userId": int(p["user_id"]), "name": p["name"], "username": p["username"]}
+        for p in participants
+    ], turn_seconds=turn_seconds)
+    state["players"] = [dict(player, color=participant["color"]) for player, participant in zip(state["players"], participants)]
+    state["turnDeadline"] = time.time() + turn_seconds
+    for participant in participants:
+        amount = int(match["entry_birr"])
+        if amount:
+            connection.execute("UPDATE wallets SET balance = balance - ? WHERE user_id = ?", (amount, participant["user_id"]))
+            connection.execute(
+                "INSERT INTO ludo_wallet_holds (match_id, user_id, amount, status) VALUES (?, ?, ?, 'locked')",
+                (match_id, participant["user_id"], amount),
+            )
+            connection.execute(
+                "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'ludo_entry', ?)",
+                (participant["user_id"], -amount, f"Ludo match entry · {match_id}"),
+            )
+    connection.execute("UPDATE ludo_players SET joined_at = CURRENT_TIMESTAMP WHERE match_id = ?", (match_id,))
+    _save(connection, match_id, "active", state)
+    _event(connection, match_id, None, "match_started", {"seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"])})
+    return state | {"matchId": match_id, "status": "active", "seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"])}
+
+
+def matchmaking(connection, user: dict, seat_count: int, entry_birr: int, turn_seconds: int, fee_percent: int, paid_matches: bool) -> dict:
+    if seat_count not in (2, 4):
+        raise LudoError("Choose either a two-player or four-player match.")
+    if entry_birr < 0 or entry_birr > 1_000_000:
+        raise LudoError("Entry must be between Br 0 and Br 1,000,000.")
+    if entry_birr and not paid_matches:
+        raise LudoError("Paid matches are currently disabled. Choose a free match.")
+    with _transaction(connection):
+        own = connection.execute(
+            "SELECT m.* FROM ludo_matches m JOIN ludo_players p ON p.match_id = m.id WHERE m.status IN ('waiting','active') AND p.user_id = ? ORDER BY m.created_at DESC LIMIT 1 FOR UPDATE",
+            (user["id"],),
+        ).fetchone()
+        if own:
+            return _decode(own)
+        candidate = connection.execute(
+            "SELECT m.* FROM ludo_matches m WHERE m.status = 'waiting' AND m.is_public = 1 AND m.seat_count = ? AND m.entry_birr = ? AND (SELECT COUNT(*) FROM ludo_players p WHERE p.match_id = m.id) < m.seat_count ORDER BY m.created_at LIMIT 1 FOR UPDATE",
+            (seat_count, entry_birr),
+        ).fetchone()
+        if candidate:
+            result = _join_match(connection, candidate, user, turn_seconds, fee_percent, paid_matches)
+        else:
+            match_id = secrets.token_urlsafe(9)
+            state = {"phase": "waiting", "players": [], "currentPlayerIndex": 0, "rankings": [], "turnSeconds": turn_seconds}
+            connection.execute(
+                "INSERT INTO ludo_matches (id, status, seat_count, entry_birr, fee_percent, state_json) VALUES (?, 'waiting', ?, ?, ?, ?)",
+                (match_id, seat_count, entry_birr, fee_percent, json.dumps(state, separators=(",", ":"))),
+            )
+            match = connection.execute("SELECT * FROM ludo_matches WHERE id = ?", (match_id,)).fetchone()
+            result = _join_match(connection, match, user, turn_seconds, fee_percent, paid_matches)
+    _broadcast_after_commit(result)
+    return result
+
+
+def open_rooms(connection, user_id: int, limit: int = 30) -> list[dict]:
+    rows = connection.execute(
+        """SELECT m.id, m.seat_count, m.entry_birr, m.created_at,
+        (SELECT COUNT(*) FROM ludo_players p WHERE p.match_id = m.id) AS players,
+        EXISTS(SELECT 1 FROM ludo_players p WHERE p.match_id = m.id AND p.user_id = ?) AS joined
+        FROM ludo_matches m WHERE m.status = 'waiting' AND m.is_public = 1
+        ORDER BY m.created_at DESC LIMIT ?""",
+        (user_id, limit),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def current_match(connection, user_id: int) -> dict | None:
+    row = connection.execute(
+        "SELECT m.* FROM ludo_matches m JOIN ludo_players p ON p.match_id = m.id WHERE m.status IN ('waiting','active') AND p.user_id = ? ORDER BY m.created_at DESC LIMIT 1",
+        (user_id,),
+    ).fetchone()
+    return _decode(row) if row else None
+
+
+def create_room(connection, user: dict, seat_count: int, entry_birr: int, turn_seconds: int, fee_percent: int, paid_matches: bool) -> dict:
+    if seat_count not in (2, 4):
+        raise LudoError("Choose either a two-player or four-player room.")
+    if entry_birr < 0 or entry_birr > 1_000_000:
+        raise LudoError("Entry must be between Br 0 and Br 1,000,000.")
+    if entry_birr and not paid_matches:
+        raise LudoError("Paid matches are currently disabled. Choose a free room.")
+    with _transaction(connection):
+        own = connection.execute(
+            "SELECT m.* FROM ludo_matches m JOIN ludo_players p ON p.match_id = m.id WHERE m.status IN ('waiting','active') AND p.user_id = ? ORDER BY m.created_at DESC LIMIT 1 FOR UPDATE",
+            (user["id"],),
+        ).fetchone()
+        if own:
+            return _decode(own)
+        match_id = secrets.token_urlsafe(9)
+        state = {"phase": "waiting", "players": [], "currentPlayerIndex": 0, "rankings": [], "turnSeconds": turn_seconds}
+        connection.execute(
+            "INSERT INTO ludo_matches (id, status, seat_count, is_public, entry_birr, fee_percent, state_json) VALUES (?, 'waiting', ?, 0, ?, ?, ?)",
+            (match_id, seat_count, entry_birr, fee_percent, json.dumps(state, separators=(",", ":"))),
+        )
+        match = connection.execute("SELECT * FROM ludo_matches WHERE id = ?", (match_id,)).fetchone()
+        result = _join_match(connection, match, user, turn_seconds, fee_percent, paid_matches)
+    _broadcast_after_commit(result)
+    return result
+
+
+def join_room(connection, user: dict, match_id: str, turn_seconds: int, fee_percent: int, paid_matches: bool) -> dict:
+    with _transaction(connection):
+        match = connection.execute("SELECT * FROM ludo_matches WHERE id = ? FOR UPDATE", (match_id,)).fetchone()
+        if not match:
+            raise LudoError("Room not found.")
+        own = connection.execute(
+            "SELECT m.id FROM ludo_matches m JOIN ludo_players p ON p.match_id = m.id WHERE m.status IN ('waiting','active') AND p.user_id = ? ORDER BY m.created_at DESC LIMIT 1 FOR UPDATE",
+            (user["id"],),
+        ).fetchone()
+        if own and str(own["id"]) != str(match_id):
+            raise LudoError("Finish or leave your current Ludo room before joining another one.")
+        state = _join_match(connection, match, user, turn_seconds, fee_percent, paid_matches)
+    _broadcast_after_commit(state)
+    return state
+
+
+def leave_waiting_room(connection, user_id: int, match_id: str) -> None:
+    result = None
+    with _transaction(connection):
+        match = connection.execute("SELECT * FROM ludo_matches WHERE id = ? FOR UPDATE", (match_id,)).fetchone()
+        if not match or match["status"] != "waiting":
+            raise LudoError("Only a waiting room can be left.")
+        seat = connection.execute("SELECT 1 FROM ludo_players WHERE match_id = ? AND user_id = ?", (match_id, user_id)).fetchone()
+        if not seat:
+            raise LudoError("You are not seated in this room.")
+        connection.execute("DELETE FROM ludo_players WHERE match_id = ? AND user_id = ?", (match_id, user_id))
+        players = connection.execute(
+            "SELECT p.user_id, u.first_name AS name, u.username FROM ludo_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
+            (match_id,),
+        ).fetchall()
+        _event(connection, match_id, user_id, "player_left", {"userId": int(user_id)})
+        if not players:
+            state = {"phase": "cancelled", "players": [], "rankings": [], "turnSeconds": 45}
+            _save(connection, match_id, "cancelled", state)
+            return
+        colors = ("red", "yellow") if int(match["seat_count"]) == 2 else rules.COLORS
+        remaining = connection.execute("SELECT user_id, seat_index FROM ludo_players WHERE match_id = ? ORDER BY seat_index", (match_id,)).fetchall()
+        for player in remaining:
+            connection.execute("UPDATE ludo_players SET seat_index = ? WHERE match_id = ? AND user_id = ?", (-int(player["seat_index"]) - 1, match_id, player["user_id"]))
+        for index, player in enumerate(remaining):
+            connection.execute("UPDATE ludo_players SET color = ? WHERE match_id = ? AND user_id = ?", (f"tmp_{index}", match_id, player["user_id"]))
+        for index, player in enumerate(remaining):
+            connection.execute("UPDATE ludo_players SET seat_index = ?, color = ? WHERE match_id = ? AND user_id = ?", (index, colors[index], match_id, player["user_id"]))
+        state = {
+            "phase": "waiting", "currentPlayerIndex": 0, "rankings": [], "turnSeconds": 45,
+            "players": [{"userId": int(player["user_id"]), "name": player["name"], "username": player["username"] or "", "color": colors[index]} for index, player in enumerate(players)],
+        }
+        _save(connection, match_id, "waiting", state)
+        result = state | {"matchId": str(match_id), "status": "waiting", "seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"])}
+    if result:
+        _broadcast_after_commit(result)
+
+
+def get_match(connection, match_id: str, user_id: int) -> dict:
+    row = connection.execute("SELECT * FROM ludo_matches WHERE id = ?", (match_id,)).fetchone()
+    if not row:
+        raise LudoError("Match not found.")
+    member = connection.execute("SELECT 1 FROM ludo_players WHERE match_id = ? AND user_id = ?", (match_id, user_id)).fetchone()
+    if not member:
+        raise LudoError("You are not a player in this match.")
+    return _decode(row)
+
+
+def match_history(connection, user_id: int, limit: int = 20) -> list[dict]:
+    rows = connection.execute(
+        """SELECT m.id, m.status, m.seat_count, m.entry_birr, m.created_at, m.completed_at,
+        p.color, p.ranking, m.state_json FROM ludo_matches m JOIN ludo_players p ON p.match_id = m.id
+        WHERE p.user_id = ? AND m.status IN ('completed','cancelled') ORDER BY m.completed_at DESC, m.created_at DESC LIMIT ?""",
+        (user_id, limit),
+    ).fetchall()
+    result = []
+    for row in rows:
+        state = json.loads(row["state_json"])
+        player = next((p for p in state.get("players", []) if p["userId"] == int(user_id)), {})
+        result.append({"id": row["id"], "status": row["status"], "seatCount": row["seat_count"], "entryBirr": row["entry_birr"], "createdAt": row["created_at"], "completedAt": row["completed_at"], "color": row["color"], "rank": row["ranking"], "name": player.get("name", "Ludo match")})
+    return result
+
+
+def apply_action(connection, match_id: str, user_id: int, action: dict, turn_seconds: int) -> dict:
+    action_type = action.get("type")
+    with _transaction(connection):
+        row = connection.execute("SELECT * FROM ludo_matches WHERE id = ? FOR UPDATE", (match_id,)).fetchone()
+        if not row or row["status"] != "active":
+            raise LudoError("This match is not active.")
+        state = json.loads(row["state_json"])
+        if action_type == "roll":
+            state = rules.roll(state, user_id, secrets.randbelow(6) + 1)
+        elif action_type == "move":
+            try:
+                token_index = int(action.get("token"))
+            except (TypeError, ValueError):
+                raise LudoError("Choose a token to move.") from None
+            state = rules.move_token(state, user_id, token_index)
+        else:
+            raise LudoError("Unknown game action.")
+        if state["phase"] == "active":
+            state["turnDeadline"] = time.time() + turn_seconds
+        _save(connection, match_id, state["phase"], state)
+        _event(connection, match_id, user_id, state["lastEvent"]["type"], state["lastEvent"])
+        if state["phase"] == "completed":
+            _settle_match(connection, match_id, row, state)
+        result = state | {"matchId": match_id, "status": state["phase"], "seatCount": int(row["seat_count"]), "entryBirr": int(row["entry_birr"]), "feePercent": int(row["fee_percent"])}
+    _broadcast_after_commit(result)
+    return result
+
+
+def _settle_match(connection, match_id: str, match, state: dict):
+    holds = connection.execute("SELECT user_id, amount, status FROM ludo_wallet_holds WHERE match_id = ? FOR UPDATE", (match_id,)).fetchall()
+    if holds and any(hold["status"] == "locked" for hold in holds):
+        pot = sum(int(hold["amount"]) for hold in holds if hold["status"] == "locked")
+        fee = pot * int(match["fee_percent"]) // 100
+        prize = pot - fee
+        winner_id = state.get("winnerId")
+        if winner_id is not None and prize:
+            connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (prize, winner_id))
+            connection.execute("INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'ludo_prize', ?)", (winner_id, prize, f"Ludo match prize · {match_id}"))
+        if fee:
+            connection.execute("INSERT INTO ludo_treasury_ledger (match_id, amount, description) VALUES (?, ?, ?)", (match_id, fee, "Ludo match fee"))
+        connection.execute("UPDATE ludo_wallet_holds SET status = 'settled' WHERE match_id = ? AND status = 'locked'", (match_id,))
+    for rank in state.get("rankings", []):
+        connection.execute("UPDATE ludo_players SET ranking = ? WHERE match_id = ? AND user_id = ?", (rank["rank"], match_id, rank["userId"]))
+
+
+def expire_due_turns(connection_factory, turn_seconds: int) -> None:
+    """Skip expired turns in a DB worker; row locks make each timeout idempotent."""
+    connection = connection_factory()
+    try:
+        rows = connection.execute("SELECT id FROM ludo_matches WHERE status = 'active' AND turn_deadline <= ?", (time.time(),)).fetchall()
+        for due in rows:
+            match_id = str(due["id"])
+            with _transaction(connection):
+                row = connection.execute("SELECT * FROM ludo_matches WHERE id = ? FOR UPDATE", (match_id,)).fetchone()
+                if not row or row["status"] != "active" or row["turn_deadline"] is None or float(row["turn_deadline"]) > time.time():
+                    continue
+                state = rules.timeout_turn(json.loads(row["state_json"]))
+                state["turnDeadline"] = time.time() + turn_seconds
+                _save(connection, match_id, "active", state)
+                _event(connection, match_id, state["lastEvent"].get("userId"), "turn_timeout", state["lastEvent"])
+                result = state | {"matchId": match_id, "status": "active", "seatCount": int(row["seat_count"]), "entryBirr": int(row["entry_birr"]), "feePercent": int(row["fee_percent"])}
+            _broadcast_after_commit(result)
+    finally:
+        connection.close()
+
+
+def _broadcast_after_commit(state: dict):
+    match_id = state.get("matchId")
+    if match_id:
+        hub.broadcast(str(match_id), {"type": "state", "match": state})
