@@ -41,7 +41,7 @@ def _decode(row):
 def _save(connection, match_id: str, status: str, state: dict):
     deadline = state.get("turnDeadline")
     connection.execute(
-        "UPDATE ludo_matches SET status = ?, state_json = ?, turn_deadline = ?, updated_at = CURRENT_TIMESTAMP, started_at = CASE WHEN ? = 'active' AND started_at IS NULL THEN CURRENT_TIMESTAMP ELSE started_at END, completed_at = CASE WHEN ? = 'completed' THEN CURRENT_TIMESTAMP ELSE completed_at END WHERE id = ?",
+        "UPDATE ludo_matches SET status = ?, state_json = ?, turn_deadline = ?, updated_at = CAST(CURRENT_TIMESTAMP AS TEXT), started_at = CASE WHEN ? = 'active' AND started_at IS NULL THEN CAST(CURRENT_TIMESTAMP AS TEXT) ELSE started_at END, completed_at = CASE WHEN ? = 'completed' THEN CAST(CURRENT_TIMESTAMP AS TEXT) ELSE completed_at END WHERE id = ?",
         (status, json.dumps(state, separators=(",", ":")), deadline, status, status, match_id),
     )
 
@@ -116,7 +116,7 @@ def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: i
                 "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'ludo_entry', ?)",
                 (participant["user_id"], -amount, f"Ludo match entry · {match_id}"),
             )
-    connection.execute("UPDATE ludo_players SET joined_at = CURRENT_TIMESTAMP WHERE match_id = ?", (match_id,))
+    connection.execute("UPDATE ludo_players SET joined_at = CAST(CURRENT_TIMESTAMP AS TEXT) WHERE match_id = ?", (match_id,))
     _save(connection, match_id, "active", state)
     _event(connection, match_id, None, "match_started", {"seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"])})
     return state | {"matchId": match_id, "status": "active", "seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"])}
