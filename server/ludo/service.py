@@ -7,7 +7,7 @@ import secrets
 import time
 from contextlib import contextmanager
 
-from . import rules
+from . import engine
 from .realtime import hub
 
 
@@ -78,7 +78,7 @@ def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: i
         wallet = connection.execute("SELECT balance FROM wallets WHERE user_id = ? FOR UPDATE", (user["id"],)).fetchone()
         if wallet is None or int(wallet["balance"]) < entry_birr:
             raise LudoError(f"You need at least Br {entry_birr} available to join this match.")
-    colors = ("red", "yellow") if match["seat_count"] == 2 else rules.COLORS
+    colors = ("red", "yellow") if match["seat_count"] == 2 else engine.COLORS
     color = colors[count]
     connection.execute(
         "INSERT INTO ludo_players (match_id, user_id, seat_index, color) VALUES (?, ?, ?, ?)",
@@ -111,7 +111,7 @@ def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: i
         wallet = connection.execute("SELECT balance FROM wallets WHERE user_id = ? FOR UPDATE", (participant["user_id"],)).fetchone()
         if wallet is None or int(wallet["balance"]) < int(match["entry_birr"]):
             raise LudoError(f"{participant['name']} needs at least Br {int(match['entry_birr'])} available to start this match.")
-    state = rules.create_state([
+    state = engine.create_state([
         {"userId": int(p["user_id"]), "name": p["name"], "username": p["username"]}
         for p in participants
     ], turn_seconds=turn_seconds)
@@ -303,7 +303,7 @@ def leave_waiting_room(connection, user_id: int, match_id: str, turn_seconds: in
                 state = {"phase": "cancelled", "players": [], "rankings": [], "turnSeconds": turn_seconds}
                 _save(connection, match_id, "cancelled", state)
                 return
-            colors = ("red", "yellow") if int(match["seat_count"]) == 2 else rules.COLORS
+            colors = ("red", "yellow") if int(match["seat_count"]) == 2 else engine.COLORS
             remaining = connection.execute("SELECT user_id, seat_index FROM ludo_players WHERE match_id = ? ORDER BY seat_index", (match_id,)).fetchall()
             for player in remaining:
                 connection.execute("UPDATE ludo_players SET seat_index = ? WHERE match_id = ? AND user_id = ?", (-int(player["seat_index"]) - 1, match_id, player["user_id"]))
@@ -388,7 +388,7 @@ def apply_action(connection, match_id: str, user_id: int, action: dict, turn_sec
             raise LudoError("This turn expired; the server is updating the game.")
         state = json.loads(row["state_json"])
         if action_type == "roll":
-            state = rules.roll(state, user_id, secrets.randbelow(6) + 1)
+            state = engine.roll(state, user_id, secrets.randbelow(6) + 1)
             if state["lastEvent"].get("type") in ("no_move", "three_sixes"):
                 player = next((item for item in state["players"] if int(item["userId"]) == int(user_id)), None)
                 if player is not None:
@@ -398,7 +398,7 @@ def apply_action(connection, match_id: str, user_id: int, action: dict, turn_sec
                 token_index = int(action.get("token"))
             except (TypeError, ValueError):
                 raise LudoError("Choose a token to move.") from None
-            state = rules.move_token(state, user_id, token_index)
+            state = engine.move_token(state, user_id, token_index)
         else:
             raise LudoError("Unknown game action.")
         if state["phase"] == "active":
@@ -447,7 +447,7 @@ def expire_due_turns(connection_factory, turn_seconds: int) -> None:
                 missed_turns = int(actor.get("missedTurns", 0)) + 1
 
                 if missed_turns >= 3:
-                    state = rules.timeout_forfeit(state, actor_id, missed_turns)
+                    state = engine.timeout_forfeit(state, actor_id, missed_turns)
                     event = state["lastEvent"]
                     status = state["phase"]
                     state["turnDeadline"] = time.time() + turn_seconds if status == "active" else None
@@ -463,13 +463,13 @@ def expire_due_turns(connection_factory, turn_seconds: int) -> None:
 
                     if auto_rolled:
                         roll_value = secrets.randbelow(6) + 1
-                        state = rules.roll(state, actor_id, roll_value)
+                        state = engine.roll(state, actor_id, roll_value)
                     else:
                         roll_value = int(state["dice"])
 
                     if state.get("phase") == "active" and state.get("dice") is not None and state.get("validMoves"):
                         moved_token = secrets.choice(state["validMoves"])
-                        state = rules.move_token(state, actor_id, int(moved_token), allow_bonus=False)
+                        state = engine.move_token(state, actor_id, int(moved_token), allow_bonus=False)
 
                     actor_after = next((player for player in state["players"] if int(player["userId"]) == actor_id), None)
                     if actor_after is not None:
