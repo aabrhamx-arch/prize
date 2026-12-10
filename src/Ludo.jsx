@@ -414,6 +414,13 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const turnDeadline = Number(match?.turnDeadline || 0);
   const turnSecondsLeft = active && turnDeadline ? Math.max(0, Math.ceil(turnDeadline - clockNow / 1000)) : Number(snapshot?.turnSeconds || 45);
   const rollEnabled = active && isMyTurn && match?.dice == null && !rolling && socketState === 'live';
+  const rollButtonLabel = !isMyTurn
+    ? 'Waiting for your turn'
+    : match?.dice != null
+      ? 'Choose a highlighted token'
+      : socketState === 'live'
+        ? 'Roll the die'
+        : 'Reconnecting to game';
   const isPrivateMatch = match?.isPublic !== undefined ? !match.isPublic : matchMode === 'private';
   const matchStartedAt = timestampMs(match?.createdAt);
   const searchSecondsLeft = Math.max(0, 120 - Math.floor((clockNow - matchStartedAt) / 1000));
@@ -484,7 +491,9 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
       <aside className="ludo-panel ludo-controls-panel"><div className="ludo-opponents-title"><span className="eyebrow">AT THE TABLE</span><span>{match.players?.length} players</span></div>
         <div className="ludo-player-list">{match.players?.map((player, index) => <div key={player.userId} className={`ludo-player-row ${index === match.currentPlayerIndex ? 'active-turn' : ''} ${player.userId === userId ? 'self' : ''}`}><span className={`player-token ${player.color}`}><i /></span><div><strong>{player.name}{player.userId === userId ? ' · You' : ''}</strong><small>{player.rank ? `${player.rank}${player.rank === 1 ? 'st' : player.rank === 2 ? 'nd' : player.rank === 3 ? 'rd' : 'th'} place` : index === match.currentPlayerIndex ? 'Taking a turn' : player.color}</small></div><span className="mini-tokens">{player.tokens?.filter((progress) => progress === 58).length}/4 <i>HOME</i></span></div>)}</div>
         <div className="ludo-roll-card"><span className="eyebrow">{isMyTurn ? (match.dice ? 'CHOOSE A TOKEN' : 'YOUR ROLL') : 'WAITING FOR PLAYER'}</span><button type="button" className={`ludo-die-trigger ${rollEnabled ? 'ready' : ''}`} onClick={rollDice} disabled={!rollEnabled} aria-label={rollEnabled ? 'Roll the die' : isMyTurn && match.dice ? 'Choose a highlighted token' : 'Waiting for your turn'}><Dice key={`${match.turn}-${match.lastEvent?.type}-${match.lastEvent?.autoPlayed ? 1 : 0}`} value={displayDie} rolling={rolling} autoPlayed={Boolean(match.lastEvent?.autoPlayed)} /></button>
-          {isMyTurn && !match.dice && <button className="button button-lime ludo-roll-button" disabled={!rollEnabled} onClick={rollDice}>Roll the die <ArrowRight size={15} /></button>}
+          <button className="button button-lime ludo-roll-button" disabled={!rollEnabled} onClick={rollDice} aria-label={rollEnabled ? 'Roll the die' : rollButtonLabel}>
+            {rollButtonLabel}{rollEnabled && <ArrowRight size={15} />}
+          </button>
           {isMyTurn && match.dice && <span className="ludo-select-hint">{validMoves.length ? `Choose a highlighted token on the board.` : 'No legal token moves.'}</span>}
           {!isMyTurn && <span className="ludo-select-hint">Your turn will start automatically.</span>}
         </div>
