@@ -650,6 +650,7 @@ def api_ludo_bootstrap():
     wallet = connection.execute("SELECT balance FROM wallets WHERE user_id = ?", (user_id,)).fetchone()
     locked = connection.execute("SELECT COALESCE(SUM(amount), 0) AS n FROM ludo_wallet_holds WHERE user_id = ? AND status = 'locked'", (user_id,)).fetchone()["n"]
     return jsonify(
+        serverNow=time.time(),
         balance=int(wallet["balance"]),
         lockedStake=int(locked),
         paidMatches=LUDO_PAID_MATCHES,

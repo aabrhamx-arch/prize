@@ -28,13 +28,16 @@ const coordKey = (coord) => `${coord[0]}-${coord[1]}`;
 const BOARD_PREVIEW = { players: ['red', 'green', 'yellow', 'blue'].map((color, index) => ({ color, name: `Player ${index + 1}`, userId: -index - 1, tokens: [-1, -1, -1, -1] })), currentPlayerIndex: 0, validMoves: [] };
 
 function timestampMs(value) {
-  if (!value) return Date.now();
-  const text = String(value);
-  const normalized = /^\d{4}-\d{2}-\d{2} \d/.test(text)
-    ? `${text.replace(' ', 'T')}${/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(text) ? '' : 'Z'}`
-    : text;
+  if (!value) return 0;
+  const text = String(value).trim();
+  let normalized = /^\d{4}-\d{2}-\d{2} \d/.test(text) ? text.replace(' ', 'T') : text;
+  if (/T\d{2}:\d{2}:\d{2}/.test(normalized)) {
+    normalized = normalized.replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+    normalized = normalized.replace(/([+-]\d{2})$/, '$1:00');
+    if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(normalized)) normalized += 'Z';
+  }
   const timestamp = Date.parse(normalized);
-  return Number.isFinite(timestamp) ? timestamp : Date.now();
+  return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
 function tokenCoord(player, progress, tokenIndex) {
@@ -210,12 +213,21 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const [transactionsOpen, setTransactionsOpen] = useState(false);
   const [transactionsTab, setTransactionsTab] = useState('wins');
   const [leavePrompt, setLeavePrompt] = useState(false);
-  const [clockNow, setClockNow] = useState(Date.now());
+  const [clockNow, setClockNow] = useState(() => performance.now());
+  const [serverClock, setServerClock] = useState(() => ({ epochSeconds: Date.now() / 1000, monotonicMs: performance.now() }));
   const [socketState, setSocketState] = useState('connecting');
   const socketRef = useRef(null);
   const rollTimerRef = useRef(null);
   const authenticatedRef = useRef(false);
   const userId = Number(profile?.id);
+  const syncServerClock = useCallback((serverNow) => {
+    const epochSeconds = Number(serverNow);
+    if (Number.isFinite(epochSeconds) && epochSeconds > 0) {
+      const monotonicMs = performance.now();
+      setClockNow(monotonicMs);
+      setServerClock({ epochSeconds, monotonicMs });
+    }
+  }, []);
   const paid = Boolean(snapshot?.paidMatches ?? config?.ludoPaidMatches);
   const feePercent = Number(snapshot?.feePercent ?? config?.ludoFeePercent ?? 10);
   const selectedEntry = Math.max(0, Math.floor(Number(entryBirr) || 0));
@@ -237,6 +249,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     setBootstrapError('');
     try {
       const result = await api('/api/ludo/bootstrap');
+      syncServerClock(result.serverNow ?? result.currentMatch?.serverNow);
       setSnapshot(result);
       setMatch((currentMatch) => currentMatch || result.currentMatch || null);
       onBalanceChange?.(result.balance);
@@ -245,12 +258,13 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
       setBootstrapError(error.message || 'Could not load your Ludo table. Check your connection and try again.');
       throw error;
     }
-  }, [api, onBalanceChange]);
+  }, [api, onBalanceChange, syncServerClock]);
 
   useEffect(() => {
     let alive = true;
     api('/api/ludo/bootstrap').then((result) => {
       if (!alive) return;
+      syncServerClock(result.serverNow ?? result.currentMatch?.serverNow);
       setSnapshot(result);
       setMatch(result.currentMatch || null);
       setMatchMode(result.currentMatch?.isPublic === false ? 'private' : 'quick');
@@ -266,7 +280,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
       if (alive) setBootstrapError(error.message || 'Could not load your Ludo table. Check your connection and try again.');
     });
     return () => { alive = false; };
-  }, [api, onBalanceChange, startParam]);
+  }, [api, onBalanceChange, startParam, syncServerClock]);
 
   useEffect(() => {
     let stopped = false;
@@ -292,6 +306,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
           authenticatedRef.current = true;
           setSocketState('live');
         } else if (payload.type === 'state' && payload.match) {
+          syncServerClock(payload.match.serverNow);
           if (payload.match.status === 'waiting' && !payload.match.players?.some((player) => player.userId === userId)) {
             setMatch(null);
             refresh().catch(() => {});
@@ -318,7 +333,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     };
     connect();
     return () => { stopped = true; clearTimeout(retryTimer); socket?.close(); socketRef.current = null; };
-  }, [initData, devUser, config?.devMode, refresh, userId]);
+  }, [initData, devUser, config?.devMode, refresh, userId, syncServerClock]);
 
   useEffect(() => {
     if (!match?.matchId || !authenticatedRef.current || socketRef.current?.readyState !== WebSocket.OPEN) return;
@@ -415,7 +430,8 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     net: historyRows.reduce((total, item) => total + Number(item.netBirr || 0), 0),
   };
   const turnDeadline = Number(match?.turnDeadline || 0);
-  const turnSecondsLeft = active && turnDeadline ? Math.max(0, Math.ceil(turnDeadline - clockNow / 1000)) : Number(snapshot?.turnSeconds || 45);
+  const estimatedServerNow = serverClock.epochSeconds + (clockNow - serverClock.monotonicMs) / 1000;
+  const turnSecondsLeft = active && turnDeadline ? Math.max(0, Math.ceil(turnDeadline - estimatedServerNow)) : Number(snapshot?.turnSeconds || 45);
   const rollEnabled = active && isMyTurn && match?.dice == null && !rolling && socketState === 'live';
   const rollButtonLabel = !isMyTurn
     ? 'Waiting for your turn'
@@ -425,14 +441,20 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
         ? 'Roll the die'
         : 'Reconnecting to game';
   const isPrivateMatch = match?.isPublic !== undefined ? !match.isPublic : matchMode === 'private';
-  const matchStartedAt = timestampMs(match?.createdAt);
-  const searchSecondsLeft = Math.max(0, 120 - Math.floor((clockNow - matchStartedAt) / 1000));
+  const fallbackSearchDeadline = timestampMs(match?.createdAt) / 1000 + 120;
+  const searchDeadline = Number(match?.searchDeadline) || fallbackSearchDeadline;
+  const searchSecondsLeft = Math.max(0, Math.ceil(searchDeadline - estimatedServerNow));
   const searchTimeLabel = `${Math.floor(searchSecondsLeft / 60)}:${String(searchSecondsLeft % 60).padStart(2, '0')}`;
   useEffect(() => {
     if (!waiting && !active) return undefined;
-    setClockNow(Date.now());
-    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    const updateClock = () => setClockNow(performance.now());
+    updateClock();
+    const timer = window.setInterval(updateClock, 1000);
+    document.addEventListener('visibilitychange', updateClock);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', updateClock);
+    };
   }, [waiting, active, match?.matchId]);
 
   const openHistoricalMatch = async (historyMatch) => {

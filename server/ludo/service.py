@@ -36,6 +36,7 @@ def _decode(row):
     state["entryBirr"] = int(row["entry_birr"])
     state["feePercent"] = int(row["fee_percent"])
     state["createdAt"] = row["created_at"]
+    state["serverNow"] = time.time()
     return state
 
 
@@ -85,9 +86,13 @@ def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: i
     )
     count += 1
     if count < match["seat_count"]:
+        prior_state = json.loads(match["state_json"] or "{}")
+        search_deadline = prior_state.get("searchDeadline")
+        if not isinstance(search_deadline, (int, float)) or search_deadline <= 0:
+            search_deadline = time.time() + 120
         wait_state = {
             "phase": "waiting", "players": [], "currentPlayerIndex": 0,
-            "rankings": [], "turnSeconds": turn_seconds,
+            "rankings": [], "turnSeconds": turn_seconds, "searchDeadline": float(search_deadline),
         }
         players = connection.execute(
             "SELECT p.user_id, p.color, u.first_name AS name, u.username FROM ludo_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
@@ -287,6 +292,7 @@ def leave_waiting_room(connection, user_id: int, match_id: str, turn_seconds: in
                     connection.execute("UPDATE ludo_players SET ranking = ? WHERE match_id = ? AND user_id = ?", (ranking["rank"], match_id, ranking["userId"]))
             result = state | {"matchId": str(match_id), "status": status, "seatCount": int(match["seat_count"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"])}
         else:
+            search_deadline = json.loads(match["state_json"] or "{}").get("searchDeadline")
             connection.execute("DELETE FROM ludo_players WHERE match_id = ? AND user_id = ?", (match_id, user_id))
             players = connection.execute(
                 "SELECT p.user_id, u.first_name AS name, u.username FROM ludo_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
@@ -307,6 +313,7 @@ def leave_waiting_room(connection, user_id: int, match_id: str, turn_seconds: in
                 connection.execute("UPDATE ludo_players SET seat_index = ?, color = ? WHERE match_id = ? AND user_id = ?", (index, colors[index], match_id, player["user_id"]))
             state = {
                 "phase": "waiting", "currentPlayerIndex": 0, "rankings": [], "turnSeconds": turn_seconds,
+                "searchDeadline": float(search_deadline) if isinstance(search_deadline, (int, float)) and search_deadline > 0 else time.time() + 120,
                 "players": [{"userId": int(player["user_id"]), "name": player["name"], "username": player["username"] or "", "color": colors[index]} for index, player in enumerate(players)],
             }
             _save(connection, match_id, "waiting", state)
@@ -497,4 +504,5 @@ def expire_due_turns(connection_factory, turn_seconds: int) -> None:
 def _broadcast_after_commit(state: dict):
     match_id = state.get("matchId")
     if match_id:
+        state["serverNow"] = time.time()
         hub.broadcast(str(match_id), {"type": "state", "match": state})
