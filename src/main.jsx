@@ -44,6 +44,17 @@ function App() {
   const [proofUrl, setProofUrl] = useState('');
   const [newGame, setNewGame] = useState({ title: '', description: '', entryBirr: 200, maxPlayers: 10, feePercent: 20 });
   const initData = tg?.initData || '';
+
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (page === 'ludo') url.searchParams.set('game', 'ludo');
+    else if (url.searchParams.get('game') === 'ludo') url.searchParams.delete('game');
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    if (nextUrl !== `${location.pathname}${location.search}${location.hash}`) {
+      history.replaceState(history.state, '', nextUrl);
+    }
+  }, [page]);
+
   const api = useCallback(async (url, options = {}) => {
     const headers = { ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(options.headers || {}) };
     if (initData) headers['x-telegram-init-data'] = initData;
