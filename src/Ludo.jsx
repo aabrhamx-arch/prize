@@ -41,6 +41,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const authenticatedRef = useRef(false);
   const lastDieEventRef = useRef('');
   const lastSfxEventRef = useRef('');
+  const animatedDieEventRef = useRef('');
   const userId = Number(profile?.id);
   const syncServerClock = useCallback((serverNow) => {
     const epochSeconds = Number(serverNow);
@@ -88,12 +89,15 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
 
   useEffect(() => {
     lastDieEventRef.current = '';
+    animatedDieEventRef.current = '';
+    window.clearTimeout(rollTimerRef.current);
+    setRolling(false);
     setDieHistory([]);
   }, [match?.matchId]);
 
   useEffect(() => {
     const event = match?.lastEvent;
-    if (!event || !['rolled', 'no_move', 'three_sixes', 'turn_timeout'].includes(event.type)) return;
+    if (!event || (!['rolled', 'no_move', 'three_sixes', 'turn_timeout'].includes(event.type) && event.autoRoll == null)) return;
     const value = Number(event.autoRoll ?? event.value);
     if (!Number.isInteger(value) || value < 1 || value > 6) return;
     const key = `${match.matchId}:${match.turn}:${event.type}:${event.userId}:${value}`;
@@ -180,6 +184,18 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
           setSocketState('live');
         } else if (payload.type === 'state' && payload.match) {
           syncServerClock(payload.match.serverNow);
+          const event = payload.match.lastEvent;
+          const hasDieOutcome = ['rolled', 'no_move', 'three_sixes'].includes(event?.type) || event?.autoRoll != null;
+          if (hasDieOutcome) {
+            const dieValue = Number(event.autoRoll ?? event.value ?? payload.match.dice);
+            const animationKey = `${payload.match.matchId}:${payload.match.turn}:${event.type}:${event.userId}:${dieValue}`;
+            if (animatedDieEventRef.current !== animationKey) {
+              animatedDieEventRef.current = animationKey;
+              setRolling(true);
+              window.clearTimeout(rollTimerRef.current);
+              rollTimerRef.current = window.setTimeout(() => setRolling(false), 950);
+            }
+          }
           if (payload.match.status === 'waiting' && !payload.match.players?.some((player) => player.userId === userId)) {
             setMatch(null);
             refresh().catch(() => {});
@@ -197,6 +213,8 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
           setMatchMode(payload.match.isPublic === false ? 'private' : 'quick');
           if ((previousStatus === 'waiting' && payload.match.status === 'active') || (previousStatus === 'active' && payload.match.status === 'completed')) refresh().catch(() => {});
         } else if (payload.type === 'error') {
+          setRolling(false);
+          window.clearTimeout(rollTimerRef.current);
           const errorMessage = payload.error || 'The game connection returned an error.';
           if (/not your turn|turn expired/i.test(errorMessage)) setMessage('');
           else setMessage(errorMessage);
@@ -257,17 +275,11 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
 
   const rollDice = () => {
     if (match?.status !== 'active' || !isMyTurn || turnSecondsLeft <= 0 || match.dice != null || rolling || socketState !== 'live') return;
-    const matchId = match.matchId;
     setRolling(true);
     playClassicTone(330, 0.12, 'square');
     window.clearTimeout(rollTimerRef.current);
-    rollTimerRef.current = window.setTimeout(() => {
-      setRolling(false);
-      const liveMatch = matchRef.current;
-      const livePlayer = liveMatch?.players?.[liveMatch.currentPlayerIndex];
-      if (liveMatch?.matchId !== matchId || liveMatch?.dice != null || livePlayer?.userId !== userId) return;
-      sendAction({ type: 'roll' });
-    }, 520);
+    rollTimerRef.current = window.setTimeout(() => setRolling(false), 2500);
+    sendAction({ type: 'roll' });
   };
 
   const copyInvite = async () => {
@@ -331,7 +343,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     if (!waiting && !active) return undefined;
     const updateClock = () => setClockNow(performance.now());
     updateClock();
-    const timer = window.setInterval(updateClock, 1000);
+    const timer = window.setInterval(updateClock, 250);
     document.addEventListener('visibilitychange', updateClock);
     return () => {
       window.clearInterval(timer);
@@ -416,17 +428,18 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
       </div>
 
       <div className="classic-game-message" role="status">{match.lastEvent?.message || 'Roll the die to begin.'}</div>
-      <ClassicLudoBoard match={match} userId={userId} turnSecondsLeft={turnSecondsLeft} onMove={(token) => sendAction({ type: 'move', token })} />
+      <ClassicLudoBoard match={match} userId={userId} turnSecondsLeft={turnSecondsLeft} rolling={rolling} onMove={(token) => sendAction({ type: 'move', token })} />
 
       <div className="classic-game-controls">
-        <div className="classic-current-player">
+        <div className="classic-current-player control-player">
           <span className={`classic-player-avatar ${current?.color || 'red'}`}>{current?.name?.slice(0, 1)?.toUpperCase() || '?'}</span>
           <span><strong>{current?.userId === userId ? 'You' : current?.name || 'Player'}</strong><small>{current?.color || 'Ludo'} · {isMyTurn ? 'Your move' : 'Waiting'}</small></span>
         </div>
-        <div className="classic-roll-history" aria-label="Recent dice rolls">
+        <div className="classic-roll-history control-history" aria-label="Recent dice rolls">
           {dieHistory.map((roll, index) => <span className={`classic-roll-history-item ${roll.color}`} key={`${match.matchId}-${index}-${roll.value}`} title={`${roll.value} rolled`}><span className="classic-history-die">{Array.from({ length: 9 }, (_, dot) => <i key={dot} className={(PIPS[roll.value] || []).includes(dot) ? 'pip' : ''} />)}</span></span>)}
         </div>
-        <div className="classic-die-action">
+        <div className="classic-die-action control-die">
+          <div className={`classic-die-timer ${turnSecondsLeft <= 10 ? 'urgent' : ''}`} aria-live="polite"><strong>{turnLabel}</strong><small>{Number(current?.missedTurns || 0)}/3 missed turns</small></div>
           <ClassicLudoDie value={displayDie} rolling={rolling} enabled={rollEnabled} onClick={rollDice} autoPlayed={Boolean(match.lastEvent?.autoPlayed)} />
           <small>{rollButtonLabel}</small>
         </div>
@@ -442,7 +455,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
 
     {completed && <section className="classic-result-card"><div className="classic-result-crown">👑</div><span className="classic-eyebrow">MATCH COMPLETE</span><h3>{match.players?.find((player) => player.userId === match.winnerId)?.userId === userId ? 'You won the table!' : `${match.players?.find((player) => player.userId === match.winnerId)?.name || 'A player'} won the table.`}</h3><p>{match.entryBirr ? `Br ${Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')} prize has been added to the winner’s wallet.` : 'The match was recorded in your Ludo history.'}</p><div className="classic-result-rankings">{match.rankings?.map((player) => <div key={player.userId}><b>{player.rank}</b><i className={player.color} /><strong>{player.name}{player.userId === userId ? ' · You' : ''}</strong><small>{player.rank === 1 ? 'WINNER' : 'FINISHED'}</small></div>)}</div><button className="button button-lime" onClick={() => { setMatch(null); refresh().catch((error) => setMessage(error.message)); }}><Gamepad2 size={15} /> Find another match</button></section>}
 
-    {!match && <div className="ludo-rules-footer"><div><ShieldCheck size={16} /><span><strong>Fair play</strong><small>Rolls, captures and turns are handled by the AB Prize game server.</small></span></div><div><Clock3 size={16} /><span><strong>Automatic turns</strong><small>After {snapshot.turnSeconds} seconds, one auto-played turn passes to the next player. Three missed turns forfeit the match.</small></span></div></div>}
+    {!match && <div className="ludo-rules-footer"><div><ShieldCheck size={16} /><span><strong>Fair play</strong><small>Rolls, captures and turns are handled by the AB Prize game server.</small></span></div><div><Clock3 size={16} /><span><strong>Automatic turns</strong><small>After {snapshot.turnSeconds} seconds, the server makes one move. Three missed turns remove that player; in a 2-player match, the opponent wins.</small></span></div></div>}
 
     {leavePrompt && <div className="ludo-leave-backdrop"><section className="ludo-leave-dialog" role="dialog" aria-modal="true" aria-labelledby="ludo-leave-title"><span className="eyebrow">LEAVE MATCH</span><h3 id="ludo-leave-title">Leave this table?</h3><p>{match?.entryBirr > 0 ? `This counts as a forfeit. Your Br ${Number(match.entryBirr).toLocaleString('en-US')} entry stays in the prize pot.` : 'This counts as a forfeit. Your place will be given to the remaining players.'}</p><div><button type="button" className="button button-soft" onClick={() => setLeavePrompt(false)}>Stay in game</button><button type="button" className="button button-leave-confirm" disabled={busy} onClick={leaveRoom}>{busy ? 'Leaving…' : 'Forfeit and leave'}</button></div></section></div>}
 

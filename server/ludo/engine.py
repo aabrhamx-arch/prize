@@ -205,7 +205,6 @@ class Game:
         if token_index not in self.state["validMoves"]:
             raise RuleError("That token cannot move with this roll.")
 
-        player["missedTurns"] = 0
         pawn = Pawn(int(token_index), str(player["color"]), int(player["userId"]))
         movement = self.board.move_pawn(pawn, int(die))
         captured = movement["captured"]
@@ -270,6 +269,8 @@ class Game:
     def timeout_forfeit(self, user_id: int, missed_turns: int = 3) -> dict:
         player = self.player_for(user_id)
         player["missedTurns"] = int(missed_turns)
+        player["forfeited"] = True
+        player["tokens"] = [-1] * TOKENS_PER_PLAYER
         player["consecutiveSixes"] = 0
         player["rank"] = self._last_rank()
         self.state.setdefault("rankings", []).append({

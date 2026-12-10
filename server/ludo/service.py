@@ -55,6 +55,14 @@ def _event(connection, match_id: str, user_id, kind: str, payload: dict):
     )
 
 
+def _persist_rankings(connection, match_id: str, state: dict) -> None:
+    for ranking in state.get("rankings", []):
+        connection.execute(
+            "UPDATE ludo_players SET ranking = ? WHERE match_id = ? AND user_id = ?",
+            (ranking["rank"], match_id, ranking["userId"]),
+        )
+
+
 def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: int, paid_matches: bool):
     match_id = str(match["id"])
     connection.execute("SELECT id FROM ludo_matches WHERE id = ? FOR UPDATE", (match_id,)).fetchone()
@@ -387,12 +395,9 @@ def apply_action(connection, match_id: str, user_id: int, action: dict, turn_sec
         if row["turn_deadline"] is not None and float(row["turn_deadline"]) <= time.time():
             raise LudoError("This turn expired; the server is updating the game.")
         state = json.loads(row["state_json"])
+        previous_player_index = int(state["currentPlayerIndex"])
         if action_type == "roll":
             state = engine.roll(state, user_id, secrets.randbelow(6) + 1)
-            if state["lastEvent"].get("type") in ("no_move", "three_sixes"):
-                player = next((item for item in state["players"] if int(item["userId"]) == int(user_id)), None)
-                if player is not None:
-                    player["missedTurns"] = 0
         elif action_type == "move":
             try:
                 token_index = int(action.get("token"))
@@ -401,8 +406,12 @@ def apply_action(connection, match_id: str, user_id: int, action: dict, turn_sec
             state = engine.move_token(state, user_id, token_index)
         else:
             raise LudoError("Unknown game action.")
+        _persist_rankings(connection, match_id, state)
         if state["phase"] == "active":
-            state["turnDeadline"] = time.time() + turn_seconds
+            if int(state["currentPlayerIndex"]) != previous_player_index:
+                state["turnDeadline"] = time.time() + turn_seconds
+            else:
+                state["turnDeadline"] = float(row["turn_deadline"] or (time.time() + turn_seconds))
         _save(connection, match_id, state["phase"], state)
         _event(connection, match_id, user_id, state["lastEvent"]["type"], state["lastEvent"])
         if state["phase"] == "completed":
@@ -451,6 +460,7 @@ def expire_due_turns(connection_factory, turn_seconds: int) -> None:
                     event = state["lastEvent"]
                     status = state["phase"]
                     state["turnDeadline"] = time.time() + turn_seconds if status == "active" else None
+                    _persist_rankings(connection, match_id, state)
                     _save(connection, match_id, status, state)
                     _event(connection, match_id, actor_id, event["type"], event)
                     if status == "completed":
@@ -493,6 +503,7 @@ def expire_due_turns(connection_factory, turn_seconds: int) -> None:
                     if status == "completed" and moved_token is not None:
                         event["message"] = f"{actor_name}'s turn expired; the server auto-played the winning move."
                     state["turnDeadline"] = time.time() + turn_seconds if status == "active" else None
+                    _persist_rankings(connection, match_id, state)
                     _save(connection, match_id, status, state)
                     _event(connection, match_id, actor_id, "turn_timeout", event)
                     if status == "completed":

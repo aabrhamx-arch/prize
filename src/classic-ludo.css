@@ -110,3 +110,28 @@
 .ludo-page .ludo-room-row{border-color:#ffffff20}.ludo-page .ludo-room-copy strong{color:#f1f7ff}
 .ludo-page .ludo-search-screen{border-color:#5eb4f255;background:radial-gradient(circle at 50% 15%,#1b68ad75,transparent 50%),linear-gradient(160deg,#081c3c,#061228)}
 .ludo-page .ludo-search-backdrop:after{background:radial-gradient(ellipse at center,#07172e25 0,#08152fb8 65%,#07152d 100%)}
+
+/* Keep the roll control and its clock visible while the board is in view. */
+.classic-game-controls{position:sticky;bottom:calc(5px + env(safe-area-inset-bottom));z-index:30;display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"player history die";align-items:center;box-shadow:0 8px 24px #0009;backdrop-filter:blur(14px);background:#061832ed}
+.classic-game-controls .control-player{grid-area:player;min-width:0}
+.classic-game-controls .control-history{grid-area:history}
+.classic-game-controls .control-die{grid-area:die;width:112px;max-width:none;gap:4px}
+.classic-die-timer{display:flex;align-items:center;justify-content:space-between;gap:5px;width:100%;color:#9effca;font-variant-numeric:tabular-nums}
+.classic-die-timer>strong{font-size:14px;font-weight:950;letter-spacing:.04em}
+.classic-die-timer>small{font-size:7px;opacity:.82;white-space:nowrap}
+.classic-die-timer.urgent{color:#ffb4a9}
+.classic-die-action>small{max-width:120px;min-height:10px;font-size:8px;line-height:1.25;text-align:center;white-space:normal}
+.classic-roll{width:92px;height:92px;border:2px solid #fff;border-radius:21px;background:radial-gradient(circle at 30% 20%,#ffffff70,#d9edff 48%,#91bce6);box-shadow:inset 0 2px 5px #fff, inset 0 -8px 15px #345b84aa,0 8px 18px #0009,0 0 0 4px #57c9ff30}
+.classic-roll:disabled{opacity:1}
+.classic-roll.ready{box-shadow:inset 0 2px 5px #fff,inset 0 -8px 15px #345b84aa,0 8px 18px #0009,0 0 0 4px #8dffc566}
+.classic-roll.is-rolling .classic-die-cube{filter:drop-shadow(0 6px 5px #172d4e70)}
+.classic-die-scene{display:block;position:relative;width:64px;height:64px;perspective:420px}
+.classic-die-cube{display:block;position:relative;width:64px;height:64px;transform-style:preserve-3d;will-change:transform}
+.classic-die-face{border:2px solid #8b96a5;border-radius:11px;background:linear-gradient(145deg,#fff 8%,#e7edf5 48%,#bdc8d6);box-shadow:inset 2px 2px 5px #fff,inset -3px -4px 9px #7180968a,0 2px 4px #17284155;backface-visibility:hidden}
+.classic-die-face.face-1{transform:translateZ(32px)}.classic-die-face.face-6{transform:rotateY(180deg) translateZ(32px)}
+.classic-die-face.face-3{transform:rotateY(90deg) translateZ(32px);background:linear-gradient(145deg,#eff4fa,#aebdce)}.classic-die-face.face-4{transform:rotateY(-90deg) translateZ(32px);background:linear-gradient(145deg,#eff4fa,#aebdce)}
+.classic-die-face.face-2{transform:rotateX(90deg) translateZ(32px);background:linear-gradient(145deg,#fff,#d7e0eb)}.classic-die-face.face-5{transform:rotateX(-90deg) translateZ(32px);background:linear-gradient(145deg,#dfe7f0,#a9b6c6)}
+.classic-die-face>b.pip{background:radial-gradient(circle at 30% 25%,#526276,#091321 72%);box-shadow:0 1px 2px #fff9,inset 0 1px 2px #000b}
+.classic-player-label.forfeited{color:#a5b4c8;opacity:.65}
+@media(max-width:460px){.classic-game-controls{grid-template-columns:minmax(0,1fr) 91px;grid-template-areas:"player die" "history die";gap:5px;padding:7px}.classic-game-controls .control-die{width:91px}.classic-roll{width:78px;height:78px;border-radius:18px}.classic-die-scene,.classic-die-cube{display:block;width:54px;height:54px}.classic-die-face.face-1{transform:translateZ(27px)}.classic-die-face.face-6{transform:rotateY(180deg) translateZ(27px)}.classic-die-face.face-3{transform:rotateY(90deg) translateZ(27px)}.classic-die-face.face-4{transform:rotateY(-90deg) translateZ(27px)}.classic-die-face.face-2{transform:rotateX(90deg) translateZ(27px)}.classic-die-face.face-5{transform:rotateX(-90deg) translateZ(27px)}.classic-die-timer>strong{font-size:12px}.classic-die-timer>small{font-size:6px}.classic-die-action>small{font-size:7px}}
+@media(max-width:360px){.classic-game-controls{grid-template-columns:minmax(0,1fr) 82px}.classic-game-controls .control-die{width:82px}.classic-roll{width:72px;height:72px}.classic-die-scene,.classic-die-cube{display:block;width:50px;height:50px}.classic-die-face.face-1{transform:translateZ(25px)}.classic-die-face.face-6{transform:rotateY(180deg) translateZ(25px)}.classic-die-face.face-3{transform:rotateY(90deg) translateZ(25px)}.classic-die-face.face-4{transform:rotateY(-90deg) translateZ(25px)}.classic-die-face.face-2{transform:rotateX(90deg) translateZ(25px)}.classic-die-face.face-5{transform:rotateX(-90deg) translateZ(25px)}}

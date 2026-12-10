@@ -48,13 +48,13 @@ function tokenCoord(color, progress, tokenIndex) {
   return CENTER_POS[color];
 }
 
-export function ClassicLudoBoard({ match, userId, onMove, turnSecondsLeft }) {
+export function ClassicLudoBoard({ match, userId, onMove, turnSecondsLeft, rolling = false }) {
   const [animatedProgress, setAnimatedProgress] = useState({});
   const previousMatch = useRef(null);
   const moveTimers = useRef(new Map());
   const players = match?.players || [];
   const current = players[match?.currentPlayerIndex];
-  const canMove = current?.userId === userId && (turnSecondsLeft === undefined || turnSecondsLeft > 0);
+  const canMove = !rolling && current?.userId === userId && (turnSecondsLeft === undefined || turnSecondsLeft > 0);
 
   useLayoutEffect(() => {
     const previous = previousMatch.current;
@@ -70,6 +70,7 @@ export function ClassicLudoBoard({ match, userId, onMove, turnSecondsLeft }) {
     }
 
     for (const player of players) {
+      if (player.forfeited) continue;
       const priorPlayer = previous.players?.find((entry) => entry.userId === player.userId);
       if (!priorPlayer) continue;
       for (let token = 0; token < (player.tokens || []).length; token += 1) {
@@ -122,6 +123,7 @@ export function ClassicLudoBoard({ match, userId, onMove, turnSecondsLeft }) {
   const pieces = useMemo(() => {
     const groups = new Map();
     for (const player of players) {
+      if (player.forfeited) continue;
       for (let token = 0; token < 4; token += 1) {
         const progress = Number(animatedProgress[`${player.userId}-${token}`] ?? player.tokens?.[token] ?? -1);
         const cell = tokenCoord(player.color, progress, token);
@@ -133,7 +135,7 @@ export function ClassicLudoBoard({ match, userId, onMove, turnSecondsLeft }) {
     }
     return groups;
   }, [players, animatedProgress]);
-  const tokens = players.flatMap((player) => (player.tokens || []).map((position, token) => {
+  const tokens = players.flatMap((player) => player.forfeited ? [] : (player.tokens || []).map((position, token) => {
     const progress = Number(progressFor(player, token) ?? position ?? -1);
     const cell = tokenCoord(player.color, progress, token);
     const stack = pieces.get(keyFor(cell)) || [];
@@ -157,7 +159,7 @@ export function ClassicLudoBoard({ match, userId, onMove, turnSecondsLeft }) {
         return <React.Fragment key={color}>
           <div className={`classic-yard ${color}`} style={{ left: `${left}%`, top: `${top}%`, '--yard-color': COLOR[color] }}><i /></div>
           {YARD[color].map(([row, col], index) => <span className="classic-yard-spot" key={`${color}-${index}`} style={{ left: `${col * U + U / 2 - 4}%`, top: `${row * U + U * 0.85 - 4}%`, '--yard-color': COLOR[color] }} />)}
-          {player && <div className="classic-player-label" style={{ left: `${left}%`, top: `${labelTop}%` }}>{player.userId === userId ? 'You' : player.name}</div>}
+          {player && <div className={`classic-player-label ${player.forfeited ? 'forfeited' : ''}`} style={{ left: `${left}%`, top: `${labelTop}%` }}>{player.forfeited ? 'Forfeited' : player.userId === userId ? 'You' : player.name}</div>}
         </React.Fragment>;
       })}
 
@@ -177,9 +179,9 @@ export function ClassicLudoBoard({ match, userId, onMove, turnSecondsLeft }) {
 }
 
 export function ClassicLudoDie({ value, rolling, enabled, onClick, autoPlayed = false }) {
-  const [rotation, setRotation] = useState(DIE_ROTATION[value || 1]);
+  const [rotation, setRotation] = useState(DIE_ROTATION[Number(value) || 1]);
   useEffect(() => {
-    const face = DIE_ROTATION[value || 1];
+    const face = DIE_ROTATION[Number(value) || 1];
     if (rolling) {
       setRotation([
         (Math.floor(Math.random() * 2) + 2) * 360 + face[0],
@@ -190,7 +192,7 @@ export function ClassicLudoDie({ value, rolling, enabled, onClick, autoPlayed = 
     }
   }, [value, rolling]);
 
-  return <button type="button" className={`classic-roll ${enabled ? 'ready' : ''} ${autoPlayed ? 'auto-played' : ''}`} onClick={onClick} disabled={!enabled} aria-label={enabled ? 'Roll the die' : 'Die unavailable'}>
+  return <button type="button" className={`classic-roll ${enabled ? 'ready' : ''} ${rolling ? 'is-rolling' : ''} ${autoPlayed ? 'auto-played' : ''}`} onClick={onClick} disabled={!enabled} aria-label={enabled ? 'Roll the die' : 'Die unavailable'}>
     <i />
     <span className="classic-die-scene"><span className="classic-die-cube" style={{ transform: `rotateX(${rotation[0]}deg) rotateY(${rotation[1]}deg)`, transition: 'transform .95s cubic-bezier(.2,.7,.2,1)' }}>
       {[1, 2, 3, 4, 5, 6].map((number) => <span key={number} className={`classic-die-face face-${number}`}>
