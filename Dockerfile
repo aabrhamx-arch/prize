@@ -24,4 +24,4 @@ COPY --chown=appuser:appuser server ./server
 COPY --from=frontend --chown=appuser:appuser /app/dist ./dist
 USER appuser
 EXPOSE 10000
-CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT} --workers 1 --threads 100 server.app:app"]
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT} --workers 1 --threads 8 server.app:app"]

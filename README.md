@@ -53,7 +53,7 @@ Ludo code is split by responsibility: `server/ludo/rules.py` contains pure rule 
 
 Free matches are enabled by default. To enable Birr entry matches, set `LUDO_PAID_MATCHES=true`. `LUDO_FEE_PERCENT` defaults to 20 (range 0–50), and `LUDO_TURN_SECONDS` defaults to 45 (range 15–300). When all players join, one database transaction locks every entry; after the match, the winner receives the pool less the configured fee. The server records the entry and prize in the wallet ledger. Set `LUDO_PAID_MATCHES=false` to disable paid play.
 
-This deployment keeps live WebSocket connections in one process and persists game state in the database. Keep Gunicorn at one worker unless the connection hub is moved to Redis or a cross-process pub/sub system. The recommended start command is `gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 100 server.app:app` so the threaded server can support active players. For local multiplayer, use two browser sessions and switch the **Preview** control between player accounts.
+This deployment keeps live WebSocket connections in one process and persists game state in the database. Keep Gunicorn at one worker unless the connection hub is moved to Redis or a cross-process pub/sub system. The current Render service uses eight threads, so it can keep up to eight WebSocket clients connected at once; each active player uses one thread. Its start command is `gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 8 server.app:app`. Increase `--threads` only when the instance has enough memory. For local multiplayer, use two browser sessions and switch the **Preview** control between player accounts.
 
 ## Deploy on Render
 
