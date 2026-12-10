@@ -834,7 +834,7 @@ def api_ludo_websocket(ws):
 
 def _run_ludo_turn_timeouts():
     while True:
-        time.sleep(3)
+        time.sleep(1)
         try:
             ludo_service.expire_due_turns(connect_db, LUDO_TURN_SECONDS)
         except Exception:
