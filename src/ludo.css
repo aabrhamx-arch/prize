@@ -285,3 +285,29 @@
 .button-leave-confirm{border:1px solid #ff767641;background:linear-gradient(145deg,#d95757,#a9333d);color:#fff;box-shadow:0 5px 15px #cf42422c}
 .button-leave-confirm:hover{filter:brightness(1.08)}
 @media(max-width:560px){.ludo-stake-presets{grid-template-columns:repeat(4,minmax(0,1fr))}.ludo-payout-breakdown{padding:8px}.ludo-waiting-stake{gap:5px;padding:8px;font-size:8px}.ludo-board-payout{font-size:7px}.ludo-leave-dialog{padding:18px}}
+
+/* The classic reference board keeps all four colored home quadrants visible. */
+.ludo-board-panel>.ludo-board-wrap{padding:clamp(7px,1.5vw,15px);border:1px solid #58a7df55;border-radius:13px;background:radial-gradient(circle at 12% 18%,#58b8ff55 0 5px,transparent 6px),radial-gradient(circle at 86% 24%,#5fc9ff44 0 8px,transparent 9px),radial-gradient(circle at 22% 82%,#4aa7ef44 0 7px,transparent 8px),repeating-linear-gradient(135deg,#102944 0 16px,#17436c 16px 32px,#1b5280 32px 48px,#12365b 48px 64px);box-shadow:inset 0 0 24px #04101caa}
+.ludo-board-panel .ludo-board{border-color:#163957;box-shadow:0 12px 24px #0008,inset 0 0 0 1px #ffffffaa}
+.ludo-base-yard{position:relative;display:block}
+.ludo-home-dot{position:absolute;display:block;width:22%;aspect-ratio:1;border:2px solid #ffffffd9;border-radius:50%;box-shadow:inset 1px 2px 4px #fff9,0 2px 4px #0005}
+.ludo-home-dot:nth-child(1){left:5%;top:-7%}.ludo-home-dot:nth-child(2){right:5%;top:-7%}.ludo-home-dot:nth-child(3){left:5%;bottom:19%}.ludo-home-dot:nth-child(4){right:5%;bottom:19%}
+.ludo-home-dot.red{background:radial-gradient(circle at 32% 26%,#ff7b86,#e8172f 68%,#b10e2c)}
+.ludo-home-dot.green{background:radial-gradient(circle at 32% 26%,#7ef0ae,#12a453 68%,#087742)}
+.ludo-home-dot.yellow{background:radial-gradient(circle at 32% 26%,#fff074,#f0ca08 68%,#be9900)}
+.ludo-home-dot.blue{background:radial-gradient(circle at 32% 26%,#8edcff,#1797ed 68%,#1164b8)}
+.ludo-die-trigger{display:grid;place-items:center;padding:0;border:0;border-radius:20px;background:transparent;outline:0;touch-action:manipulation}
+.ludo-die-trigger.ready{cursor:pointer}
+.ludo-die-trigger.ready .ludo-die{animation:ludo-die-ready 1.6s ease-in-out infinite}
+.ludo-die-trigger.ready:hover .ludo-die,.ludo-die-trigger.ready:focus-visible .ludo-die{filter:brightness(1.12);box-shadow:inset 3px 4px 7px #fff,inset -5px -6px 8px #35453b55,0 12px 20px #0009;transform:translateY(-3px) rotate(0)}
+.ludo-die-trigger:focus-visible{box-shadow:0 0 0 3px #c9f36a99}
+.ludo-die-trigger:not(.ready){cursor:default}
+.ludo-die.rolling{animation:ludo-dice-roll .58s cubic-bezier(.2,.7,.2,1) infinite}
+.ludo-die-trigger.ready .ludo-die.auto-rolling{animation:ludo-dice-roll .62s cubic-bezier(.2,.7,.2,1) 1}
+.ludo-turn-timer{color:#a4b5a8}
+.ludo-turn-timer.urgent{color:#ff8178}
+.ludo-turn-timer.urgent svg{animation:ludo-clock-pulse .8s ease-in-out infinite}
+@keyframes ludo-die-ready{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-3px) rotate(0deg)}}
+@keyframes ludo-dice-roll{0%{transform:perspective(520px) translateY(0) rotateX(0) rotateY(0) rotateZ(-3deg)}25%{transform:perspective(520px) translateY(-8px) rotateX(145deg) rotateY(92deg) rotateZ(28deg)}50%{transform:perspective(520px) translateY(-2px) rotateX(300deg) rotateY(210deg) rotateZ(-24deg)}75%{transform:perspective(520px) translateY(-7px) rotateX(465deg) rotateY(295deg) rotateZ(18deg)}100%{transform:perspective(520px) translateY(0) rotateX(720deg) rotateY(360deg) rotateZ(-3deg)}}
+@keyframes ludo-clock-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.ludo-die-trigger.ready .ludo-die,.ludo-die.rolling,.ludo-turn-timer.urgent svg{animation:none}}
