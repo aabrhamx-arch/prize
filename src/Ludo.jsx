@@ -209,6 +209,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const [busy, setBusy] = useState(false);
   const [rolling, setRolling] = useState(false);
   const [message, setMessage] = useState('');
+  const [bootstrapError, setBootstrapError] = useState('');
   const [transactionsOpen, setTransactionsOpen] = useState(false);
   const [transactionsTab, setTransactionsTab] = useState('wins');
   const [leavePrompt, setLeavePrompt] = useState(false);
@@ -236,11 +237,17 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   useEffect(() => () => window.clearTimeout(rollTimerRef.current), []);
 
   const refresh = useCallback(async () => {
-    const result = await api('/api/ludo/bootstrap');
-    setSnapshot(result);
-    setMatch((currentMatch) => currentMatch || result.currentMatch || null);
-    onBalanceChange?.(result.balance);
-    return result;
+    setBootstrapError('');
+    try {
+      const result = await api('/api/ludo/bootstrap');
+      setSnapshot(result);
+      setMatch((currentMatch) => currentMatch || result.currentMatch || null);
+      onBalanceChange?.(result.balance);
+      return result;
+    } catch (error) {
+      setBootstrapError(error.message || 'Could not load your Ludo table. Check your connection and try again.');
+      throw error;
+    }
   }, [api, onBalanceChange]);
 
   useEffect(() => {
@@ -258,7 +265,9 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
           .then((response) => { if (alive) setMatch(response.match); })
           .catch((error) => { if (alive) setMessage(error.message); });
       }
-    }).catch((error) => setMessage(error.message));
+    }).catch((error) => {
+      if (alive) setBootstrapError(error.message || 'Could not load your Ludo table. Check your connection and try again.');
+    });
     return () => { alive = false; };
   }, [api, onBalanceChange, startParam]);
 
@@ -403,7 +412,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const active = match?.status === 'active';
   const completed = match?.status === 'completed';
   const turnDeadline = Number(match?.turnDeadline || 0);
-  const turnSecondsLeft = active && turnDeadline ? Math.max(0, Math.ceil(turnDeadline - clockNow / 1000)) : Number(snapshot.turnSeconds || 45);
+  const turnSecondsLeft = active && turnDeadline ? Math.max(0, Math.ceil(turnDeadline - clockNow / 1000)) : Number(snapshot?.turnSeconds || 45);
   const rollEnabled = active && isMyTurn && match?.dice == null && !rolling && socketState === 'live';
   const isPrivateMatch = match?.isPublic !== undefined ? !match.isPublic : matchMode === 'private';
   const matchStartedAt = timestampMs(match?.createdAt);
@@ -425,7 +434,9 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     } catch (error) { setMessage(error.message); }
   };
 
-  if (!snapshot) return <div className="loading-panel"><div className="loader-orbit"><Gamepad2 size={22} /></div><span>Setting up your Ludo table…</span></div>;
+  if (!snapshot) return <div className="loading-panel ludo-bootstrap-state">
+    {bootstrapError ? <><span role="alert">{bootstrapError}</span><button className="button button-lime" onClick={() => refresh().catch(() => {})}><RefreshCw size={15} /> Try again</button></> : <><div className="loader-orbit"><Gamepad2 size={22} /></div><span>Setting up your Ludo table…</span></>}
+  </div>;
 
   return <div className="ludo-page">
     <div className="ludo-page-head"><div><span className="eyebrow"><i className="ludo-live-dot" /> AB PRIZE · LUDO ARENA</span><h2>Roll. Race. Win.</h2><p>Play the classic four-color race with friends or meet new opponents.</p></div><div className={`ludo-connection ${socketState}`}><i />{socketState === 'live' ? <><Wifi size={14} /> Connected</> : <><WifiOff size={14} /> Reconnecting</>}</div></div>
