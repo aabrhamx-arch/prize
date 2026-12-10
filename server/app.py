@@ -74,8 +74,8 @@ DEV_MODE = os.environ.get(
 ).lower() == "true"
 REFERRAL_MIN_ENTRY_BIRR = 100
 REFERRAL_REWARD_PERCENT = 5
-LUDO_PAID_MATCHES = os.environ.get("LUDO_PAID_MATCHES", "false").lower() == "true"
-LUDO_FEE_PERCENT = int(os.environ.get("LUDO_FEE_PERCENT", "20"))
+LUDO_PAID_MATCHES = os.environ.get("LUDO_PAID_MATCHES", "true").lower() == "true"
+LUDO_FEE_PERCENT = int(os.environ.get("LUDO_FEE_PERCENT", "10"))
 LUDO_TURN_SECONDS = max(15, min(300, int(os.environ.get("LUDO_TURN_SECONDS", "45"))))
 DATA_DIR = Path(os.environ.get("DATA_DIR", str(ROOT / "data")))
 if not DATA_DIR.is_absolute():
@@ -729,7 +729,7 @@ def api_ludo_get_match(match_id: str):
 @player_required
 def api_ludo_leave_room(match_id: str):
     try:
-        ludo_service.leave_waiting_room(get_db(), g.current_user["id"], match_id)
+        ludo_service.leave_waiting_room(get_db(), g.current_user["id"], match_id, LUDO_TURN_SECONDS)
         return jsonify(ok=True)
     except ludo_service.LudoError as error:
         return jsonify(error=str(error)), 400

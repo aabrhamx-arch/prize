@@ -257,3 +257,31 @@
 @media(max-width:560px){.ludo-base-yard{max-width:160px}.safe-star{font-size:clamp(12px,4vw,20px)}}
 
 .ludo-base-name>span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.ludo-stake-picker{display:grid;gap:8px;margin-top:10px}
+.ludo-stake-picker .ludo-entry-field{margin:0}
+.ludo-stake-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.ludo-stake-presets button{min-height:30px;border:1px solid #ffffff12;border-radius:7px;background:#0b1117;color:#aab7b3;font-size:8px;font-weight:700;transition:background .16s,border-color .16s,color .16s,transform .16s}
+.ludo-stake-presets button:hover{transform:translateY(-1px)}
+.ludo-stake-presets button.selected{border-color:#c9f36a66;background:#c9f36a16;color:#ddf7ad;box-shadow:inset 0 1px #c9f36a22}
+.ludo-payout-breakdown{display:grid;gap:6px;padding:10px;border:1px solid #ffffff10;border-radius:8px;background:linear-gradient(135deg,#17211b,#0d1418)}
+.ludo-payout-breakdown>div{display:flex;justify-content:space-between;gap:8px;color:#83918c;font-size:8px}
+.ludo-payout-breakdown>div b{color:#d5e0d8;font-size:8px}
+.ludo-payout-breakdown>div.winner-payout{padding-top:6px;border-top:1px solid #ffffff14;color:#c9f36a}
+.ludo-payout-breakdown>div.winner-payout b{color:#d5f698;font-size:10px}
+.ludo-payout-breakdown>small{margin-top:2px;color:#75847f;font-size:7px;line-height:1.5}
+.ludo-waiting-stake{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;padding:9px 12px;border:1px solid #c9f36a2c;border-radius:9px;background:#101b16d9;color:#b2c1b8;font-size:9px}
+.ludo-waiting-stake i{color:#63746b;font-style:normal}
+.ludo-waiting-stake b{color:#c9f36a}
+.ludo-board-payout{display:block;color:#a2b589;font-size:8px}
+.ludo-control-foot .ludo-exit-button{color:#ef9a9a}
+.ludo-leave-backdrop{position:fixed;z-index:160;inset:0;display:grid;place-items:center;padding:18px;background:#05080bd9;backdrop-filter:blur(9px)}
+.ludo-leave-dialog{width:min(100%,400px);padding:22px;border:1px solid #ff797932;border-radius:15px;background:radial-gradient(ellipse at 100% 0%,#dc5e5e12,transparent 42%),linear-gradient(145deg,#182027,#10161c);box-shadow:0 24px 80px #000a}
+.ludo-leave-dialog>.eyebrow{color:#f29b9b}
+.ludo-leave-dialog h3{margin:7px 0;color:#f0f3f0;font:650 20px var(--font-head)}
+.ludo-leave-dialog p{margin:0;color:#9ba7a4;font-size:11px;line-height:1.6}
+.ludo-leave-dialog>div{display:flex;justify-content:flex-end;gap:8px;margin-top:17px}
+.ludo-leave-dialog .button{min-height:36px;font-size:9px}
+.button-leave-confirm{border:1px solid #ff767641;background:linear-gradient(145deg,#d95757,#a9333d);color:#fff;box-shadow:0 5px 15px #cf42422c}
+.button-leave-confirm:hover{filter:brightness(1.08)}
+@media(max-width:560px){.ludo-stake-presets{grid-template-columns:repeat(4,minmax(0,1fr))}.ludo-payout-breakdown{padding:8px}.ludo-waiting-stake{gap:5px;padding:8px;font-size:8px}.ludo-board-payout{font-size:7px}.ludo-leave-dialog{padding:18px}}

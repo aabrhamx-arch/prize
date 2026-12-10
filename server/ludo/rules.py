@@ -100,6 +100,16 @@ def legal_tokens(player: dict, die: int) -> list[int]:
     return moves
 
 
+def _next_rank(state: dict) -> int:
+    assigned = {int(player["rank"]) for player in state["players"] if player.get("rank") is not None}
+    return next(rank for rank in range(1, len(state["players"]) + 1) if rank not in assigned)
+
+
+def _last_rank(state: dict) -> int:
+    assigned = {int(player["rank"]) for player in state["players"] if player.get("rank") is not None}
+    return next(rank for rank in range(len(state["players"]), 0, -1) if rank not in assigned)
+
+
 def move_token(state: dict, user_id: int, token_index: int) -> dict:
     next_state = deepcopy(state)
     player = player_for(next_state, user_id)
@@ -130,7 +140,7 @@ def move_token(state: dict, user_id: int, token_index: int) -> dict:
 
     reached_home = new_progress == FINISH_PROGRESS
     if reached_home and all(position == FINISH_PROGRESS for position in player["tokens"]):
-        player["rank"] = len(next_state["rankings"]) + 1
+        player["rank"] = _next_rank(next_state)
         next_state["rankings"].append({"userId": player["userId"], "name": player["name"], "color": player["color"], "rank": player["rank"]})
         if player["rank"] == 1:
             next_state["winnerId"] = player["userId"]
@@ -138,8 +148,12 @@ def move_token(state: dict, user_id: int, token_index: int) -> dict:
     active = [p for p in next_state["players"] if p["rank"] is None]
     if len(active) == 1:
         last = active[0]
-        last["rank"] = len(next_state["rankings"]) + 1
+        last["rank"] = _next_rank(next_state)
         next_state["rankings"].append({"userId": last["userId"], "name": last["name"], "color": last["color"], "rank": last["rank"]})
+        if last["rank"] == 1:
+            next_state["winnerId"] = last["userId"]
+
+    next_state["rankings"].sort(key=lambda ranking: ranking["rank"])
 
     is_complete = all(p["rank"] is not None for p in next_state["players"])
     if is_complete:

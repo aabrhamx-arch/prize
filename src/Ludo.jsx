@@ -205,19 +205,27 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const [match, setMatch] = useState(null);
   const [matchMode, setMatchMode] = useState('quick');
   const matchRef = useRef(null);
-  const [seatCount, setSeatCount] = useState(4);
-  const [entryBirr, setEntryBirr] = useState(0);
+  const [seatCount, setSeatCount] = useState(2);
+  const [entryBirr, setEntryBirr] = useState(100);
   const [busy, setBusy] = useState(false);
   const [rolling, setRolling] = useState(false);
   const [message, setMessage] = useState('');
   const [transactionsOpen, setTransactionsOpen] = useState(false);
   const [transactionsTab, setTransactionsTab] = useState('wins');
+  const [leavePrompt, setLeavePrompt] = useState(false);
   const [clockNow, setClockNow] = useState(Date.now());
   const [socketState, setSocketState] = useState('connecting');
   const socketRef = useRef(null);
   const authenticatedRef = useRef(false);
   const userId = Number(profile?.id);
   const paid = Boolean(snapshot?.paidMatches ?? config?.ludoPaidMatches);
+  const feePercent = Number(snapshot?.feePercent ?? config?.ludoFeePercent ?? 10);
+  const selectedEntry = Math.max(0, Math.floor(Number(entryBirr) || 0));
+  const selectedPot = selectedEntry * seatCount;
+  const selectedFee = Math.floor(selectedPot * feePercent / 100);
+  const selectedPrize = selectedPot - selectedFee;
+  const myMatchPlayer = match?.players?.find((player) => player.userId === userId);
+  const alreadyFinished = myMatchPlayer?.rank != null;
   const current = match?.players?.[match.currentPlayerIndex];
   const isMyTurn = current?.userId === userId;
   const displayDie = match?.dice || (['rolled', 'no_move', 'three_sixes'].includes(match?.lastEvent?.type) ? match.lastEvent.value : null);
@@ -278,6 +286,13 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
         } else if (payload.type === 'state' && payload.match) {
           if (payload.match.status === 'waiting' && !payload.match.players?.some((player) => player.userId === userId)) {
             setMatch(null);
+            refresh().catch(() => {});
+            return;
+          }
+          const ownPlayer = payload.match.players?.find((player) => player.userId === userId);
+          if (payload.match.status === 'active' && ownPlayer?.rank != null) {
+            setMatch(null);
+            socket.send(JSON.stringify({ type: 'unsubscribe' }));
             refresh().catch(() => {});
             return;
           }
@@ -360,6 +375,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   };
 
   const leaveRoom = async () => {
+    setLeavePrompt(false);
     setBusy(true);
     try {
       await api(`/api/ludo/matches/${encodeURIComponent(match.matchId)}/leave`, { method: 'POST', body: '{}' });
@@ -409,13 +425,13 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
       <section className="ludo-panel ludo-create-panel"><div className="ludo-panel-title"><span className="ludo-panel-icon"><Swords size={18} /></span><div><span className="eyebrow">FIND YOUR TABLE</span><h3>Start a match</h3></div></div>
         <p>Quick match seats you with players looking for the same game. Create a private room to invite people with a link.</p>
         <div className="ludo-mode-picker"><span>PLAYERS</span><div>{[2,4].map((count) => <button key={count} type="button" className={seatCount === count ? 'selected' : ''} onClick={() => setSeatCount(count)}><Users size={14} />{count} players</button>)}</div></div>
-        {paid && <label className="ludo-entry-field">Entry per player <span><i>Br</i><input type="number" min="0" max="1000000" step="1" value={entryBirr} onChange={(event) => setEntryBirr(event.target.value)} /></span><small>Entry is locked when the room fills. Winner receives the pool after the {snapshot.feePercent}% fee.</small></label>}
+        {paid && <div className="ludo-stake-picker"><label className="ludo-entry-field">Entry per player <span><i>Br</i><input type="number" min="0" max="1000000" step="1" value={entryBirr} onChange={(event) => setEntryBirr(event.target.value)} /></span></label><div className="ludo-stake-presets">{[0, 10, 20, 50, 100, 200, 500].map((amount) => <button type="button" key={amount} className={selectedEntry === amount ? 'selected' : ''} onClick={() => setEntryBirr(amount)}>{amount === 0 ? 'Free' : `${amount} Br`}</button>)}</div><div className="ludo-payout-breakdown"><div><span>Entry each</span><b>Br {selectedEntry.toLocaleString('en-US')}</b></div><div><span>Total pot</span><b>Br {selectedPot.toLocaleString('en-US')}</b></div><div><span>Service fee ({feePercent}%)</span><b>− Br {selectedFee.toLocaleString('en-US')}</b></div><div className="winner-payout"><span>Winner receives</span><b>Br {selectedPrize.toLocaleString('en-US')}</b></div><small>Entry is charged only when the table fills. Leave before the match starts to return to the lobby without a charge.</small></div></div>}
         {!paid && <div className="ludo-free-note"><BadgeCheck size={15} /> Free matches are on. Paid entries are disabled in this deployment.</div>}
         <div className="ludo-lobby-actions"><button className="button button-lime" disabled={busy} onClick={() => startMatch(false)}><Gamepad2 size={16} />{busy ? 'Finding players…' : 'Find a quick match'}</button><button className="button button-soft" disabled={busy} onClick={() => startMatch(true)}><Link2 size={15} /> Create invite room</button></div>
         <div className="ludo-rules-note"><LockKeyhole size={14} /><span>The server rolls the die, checks every move, and records the result.</span></div>
       </section>
       <section className="ludo-panel ludo-open-rooms"><div className="ludo-panel-title"><span className="ludo-panel-icon blue"><Users size={18} /></span><div><span className="eyebrow">OPEN TABLES</span><h3>Join a room</h3></div><button className="quiet-icon" title="Refresh rooms" onClick={() => refresh().catch((error) => setMessage(error.message))}><RefreshCw size={15} /></button></div>
-        {snapshot.openRooms?.length ? <div className="ludo-room-list">{snapshot.openRooms.map((room) => <article className="ludo-room-row" key={room.id}><div className="ludo-room-avatars">{Array.from({ length: room.players }, (_, index) => <i key={index} className={`room-avatar room-color-${index}`} />)}<i className="room-empty" /></div><div className="ludo-room-copy"><strong>{room.seat_count}-player table</strong><span>{room.players}/{room.seat_count} seats · {room.entry_birr ? `Br ${room.entry_birr} entry` : 'Free match'}</span></div><button className="button button-soft button-small" disabled={busy || room.joined} onClick={() => openRoom(room)}>{room.joined ? 'Joined' : 'Join'} <ArrowRight size={13} /></button></article>)}</div> : <div className="ludo-empty-rooms"><span className="empty-dice">⚄</span><strong>No public tables are waiting</strong><small>Start a quick match or share a private room link.</small></div>}
+        {snapshot.openRooms?.length ? <div className="ludo-room-list">{snapshot.openRooms.map((room) => { const pot = Number(room.entry_birr) * Number(room.seat_count); const prize = pot - Math.floor(pot * feePercent / 100); return <article className="ludo-room-row" key={room.id}><div className="ludo-room-avatars">{Array.from({ length: room.players }, (_, index) => <i key={index} className={`room-avatar room-color-${index}`} />)}<i className="room-empty" /></div><div className="ludo-room-copy"><strong>{room.seat_count}-player table</strong><span>{room.players}/{room.seat_count} seats · {room.entry_birr ? `Br ${room.entry_birr} each · Br ${prize} prize` : 'Free match'}</span></div><button className="button button-soft button-small" disabled={busy || room.joined} onClick={() => openRoom(room)}>{room.joined ? 'Joined' : 'Join'} <ArrowRight size={13} /></button></article>; })}</div> : <div className="ludo-empty-rooms"><span className="empty-dice">⚄</span><strong>No public tables are waiting</strong><small>Start a quick match or share a private room link.</small></div>}
         {snapshot.history?.length > 0 && <div className="ludo-recent-history"><span className="eyebrow">RECENT MATCHES</span>{snapshot.history.slice(0, 4).map((item) => <div key={item.id}><span className={`history-color ${item.color}`} /><strong>{item.rank === 1 ? '1st place' : item.rank ? `${item.rank}${item.rank === 2 ? 'nd' : item.rank === 3 ? 'rd' : 'th'} place` : 'Finished'}</strong><small>{item.seatCount}-player · {item.entryBirr ? `Br ${item.entryBirr}` : 'Free'}</small></div>)}</div>}
       </section>
     </div>}
@@ -427,6 +443,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
         <span className="ludo-search-kicker">{isPrivateMatch ? 'FRIEND ROOM' : 'QUICK MATCH'}</span>
         <h3>{isPrivateMatch ? 'Waiting for your friends…' : 'Looking for opponents…'}</h3>
         <p>{isPrivateMatch ? 'Send your game ID or invite link. The match starts when every seat is filled.' : 'We’re finding players for the same table. Keep this screen open while we search.'}</p>
+        {match.entryBirr > 0 && <div className="ludo-waiting-stake"><span>Br {Number(match.entryBirr).toLocaleString('en-US')} each</span><i>·</i><span>Br {(Number(match.entryBirr) * Number(match.seatCount)).toLocaleString('en-US')} pot</span><i>·</i><b>Br {Math.floor(Number(match.entryBirr) * Number(match.seatCount) * (100 - Number(match.feePercent)) / 100).toLocaleString('en-US')} to winner</b></div>}
         <div className="ludo-search-timer"><Clock3 size={16} /><strong>{searchTimeLabel}</strong><span>{searchSecondsLeft ? 'remaining' : 'Still searching'}</span></div>
         {!isPrivateMatch && <div className="ludo-search-progress"><i style={{ width: `${Math.min(100, Math.max(4, (120 - searchSecondsLeft) / 1.2))}%` }} /></div>}
         {isPrivateMatch && <div className="ludo-room-code-card"><small>SHARE THIS GAME ID TO PLAY WITH A FRIEND</small><button type="button" onClick={copyRoomId}><span><i>GAME ID</i><strong>{match.matchId}</strong></span><b aria-label="Copy game ID"><Copy size={18} /></b></button><button type="button" className="ludo-invite-link" onClick={copyInvite}><Link2 size={14} /> Copy Telegram invite link</button></div>}
@@ -436,7 +453,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     </section>}
 
     {active && <div className="ludo-match-layout">
-      <section className="ludo-panel ludo-board-panel"><div className="ludo-table-heading"><div><span className="eyebrow">{match.seatCount}-PLAYER MATCH · {match.entryBirr ? `BR ${match.entryBirr} ENTRY` : 'FREE PLAY'}</span><h3>{isMyTurn ? 'Your move.' : `${current?.name || 'Opponent'} is up.`}</h3></div><span className="ludo-turn-pill"><i /> TURN {match.turn || 1}</span></div>
+      <section className="ludo-panel ludo-board-panel"><div className="ludo-table-heading"><div><span className="eyebrow">{match.seatCount}-PLAYER MATCH · {match.entryBirr ? `BR ${match.entryBirr} ENTRY EACH` : 'FREE PLAY'}</span><h3>{isMyTurn ? 'Your move.' : `${current?.name || 'Opponent'} is up.`}</h3>{match.entryBirr > 0 && <small className="ludo-board-payout">Pot Br {(match.entryBirr * match.seatCount).toLocaleString('en-US')} · {match.feePercent}% fee · Winner Br {Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')}</small>}</div><span className="ludo-turn-pill"><i /> TURN {match.turn || 1}</span></div>
         <Board match={match} userId={userId} onMove={(token) => sendAction({ type: 'move', token })} />
         <div className="ludo-event-line"><span className="ludo-event-dot" />{match.lastEvent?.message || 'Roll the die to begin.'}</div>
       </section>
@@ -447,13 +464,15 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
           {isMyTurn && match.dice && <span className="ludo-select-hint">{validMoves.length ? `Choose a highlighted token on the board.` : 'No legal token moves.'}</span>}
           {!isMyTurn && <span className="ludo-select-hint">Your turn will start automatically.</span>}
         </div>
-        <div className="ludo-control-foot"><span><Clock3 size={13} /> {snapshot.turnSeconds}s per turn</span><button onClick={copyInvite}><Copy size={13} /> Invite</button></div>
+        <div className="ludo-control-foot"><span><Clock3 size={13} /> {snapshot.turnSeconds}s per turn</span><button onClick={copyInvite}><Copy size={13} /> Invite</button><button className="ludo-exit-button" onClick={() => alreadyFinished ? leaveRoom() : setLeavePrompt(true)}><ArrowLeft size={13} /> {alreadyFinished ? 'Exit table' : 'Leave match'}</button></div>
       </aside>
     </div>}
 
     {completed && <section className="ludo-panel ludo-result-card"><div className="ludo-result-crown">✦</div><span className="eyebrow">MATCH COMPLETE</span><h3>{match.players?.find((player) => player.userId === match.winnerId)?.userId === userId ? 'You won the table!' : `${match.players?.find((player) => player.userId === match.winnerId)?.name || 'A player'} won the table.`}</h3><p>{match.entryBirr ? `The winner’s Br ${Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')} prize has been added to their AB Prize wallet.` : 'The match was recorded in your Ludo history.'}</p><div className="ludo-rankings">{match.rankings?.map((player) => <div key={player.userId}><b>{player.rank}</b><span className={`seat-color ${player.color}`} /><strong>{player.name}{player.userId === userId ? ' · You' : ''}</strong><small>{player.rank === 1 ? 'WINNER' : 'FINISHED'}</small></div>)}</div><button className="button button-lime" onClick={() => { setMatch(null); refresh().catch((error) => setMessage(error.message)); }}><Gamepad2 size={15} /> Find another match</button></section>}
 
     {!match && <div className="ludo-rules-footer"><div><ShieldCheck size={16} /><span><strong>Fair play</strong><small>Rolls, captures and turns are handled by the AB Prize game server.</small></span></div><div><Clock3 size={16} /><span><strong>Automatic turns</strong><small>Players have {snapshot.turnSeconds} seconds. Missed turns are skipped.</small></span></div></div>}
+
+    {leavePrompt && <div className="ludo-leave-backdrop"><section className="ludo-leave-dialog" role="dialog" aria-modal="true" aria-labelledby="ludo-leave-title"><span className="eyebrow">LEAVE MATCH</span><h3 id="ludo-leave-title">Leave this table?</h3><p>{match?.entryBirr > 0 ? `This counts as a forfeit. Your Br ${Number(match.entryBirr).toLocaleString('en-US')} entry stays in the prize pot.` : 'This counts as a forfeit. Your place will be given to the remaining players.'}</p><div><button type="button" className="button button-soft" onClick={() => setLeavePrompt(false)}>Stay in game</button><button type="button" className="button button-leave-confirm" disabled={busy} onClick={leaveRoom}>{busy ? 'Leaving…' : 'Forfeit and leave'}</button></div></section></div>}
 
     {transactionsOpen && <div className="ludo-transactions-backdrop" onClick={() => setTransactionsOpen(false)}>
       <section className="ludo-transactions-modal" role="dialog" aria-modal="true" aria-labelledby="ludo-transactions-title" onClick={(event) => event.stopPropagation()}>
