@@ -658,7 +658,7 @@ def api_ludo_bootstrap():
         openRooms=ludo_service.open_rooms(connection, user_id),
         currentMatch=ludo_service.current_match(connection, user_id),
         history=ludo_service.match_history(connection, user_id),
-        recentWins=ludo_service.recent_wins(connection),
+        recentWins=ludo_service.recent_wins(connection, user_id),
     )
 
 

@@ -40,8 +40,7 @@ function timestampMs(value) {
 function tokenCoord(player, progress, tokenIndex) {
   if (progress < 0) return YARD[player.color][tokenIndex];
   if (progress < 52) return TRACK[(OFFSETS[player.color] + progress) % 52];
-  if (progress < 58) return HOME[player.color][progress - 52];
-  return [7, 7];
+  return HOME[player.color][Math.min(progress - 52, 5)];
 }
 
 function Board({ match, userId, onMove }) {
@@ -138,7 +137,6 @@ function Board({ match, userId, onMove }) {
   }, [match.players, animatedProgress]);
   const current = match.players?.[match.currentPlayerIndex];
   const canMove = current?.userId === userId;
-  const finishedPieces = (match.players || []).flatMap((player) => player.tokens.map((_, token) => ({ player, token, progress: progressFor(player, token) })).filter((piece) => piece.progress === 58));
   const safeCells = useMemo(() => new Set([...SAFE].map((index) => coordKey(TRACK[index]))), []);
   const trackCells = useMemo(() => new Map(TRACK.map((coord, index) => [coordKey(coord), index])), []);
   const homeCells = useMemo(() => {
@@ -173,10 +171,9 @@ function Board({ match, userId, onMove }) {
         {trackIndex !== undefined && SAFE.has(trackIndex) && !startArrow && <span className="safe-star">☆</span>}
       </div>;
     })}
-    <div className="ludo-center-slot" style={{ gridRow: '7 / 10', gridColumn: '7 / 10' }}><div className="ludo-center"><div className="ludo-finish-pieces">{finishedPieces.map(({ player, token }, index) => <i className={`ludo-piece ${player.color}`} key={`${player.userId}-${token}`} style={{ '--piece-index': index, '--piece-count': finishedPieces.length }} />)}</div><i className="ludo-center-mark">AB</i></div></div>
+    <div className="ludo-center-slot" style={{ gridRow: '7 / 10', gridColumn: '7 / 10' }}><div className="ludo-center"><i className="ludo-center-mark">AB</i></div></div>
     <div className="ludo-token-layer" aria-label="Ludo tokens">{(match.players || []).flatMap((player) => player.tokens.map((_, token) => {
       const progress = progressFor(player, token);
-      if (progress === 58) return null;
       const [row, col] = tokenCoord(player, progress, token);
       const stacked = piecesByCell.get(coordKey([row, col])) || [];
       const pieceIndex = Math.max(0, stacked.findIndex((piece) => piece.player.userId === player.userId && piece.token === token));
@@ -411,6 +408,12 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const waiting = match?.status === 'waiting';
   const active = match?.status === 'active';
   const completed = match?.status === 'completed';
+  const historyRows = snapshot?.history || [];
+  const historySummary = {
+    wins: historyRows.filter((item) => item.outcome === 'win').length,
+    losses: historyRows.filter((item) => item.outcome === 'loss').length,
+    net: historyRows.reduce((total, item) => total + Number(item.netBirr || 0), 0),
+  };
   const turnDeadline = Number(match?.turnDeadline || 0);
   const turnSecondsLeft = active && turnDeadline ? Math.max(0, Math.ceil(turnDeadline - clockNow / 1000)) : Number(snapshot?.turnSeconds || 45);
   const rollEnabled = active && isMyTurn && match?.dice == null && !rolling && socketState === 'live';
@@ -503,7 +506,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
 
     {completed && <section className="ludo-panel ludo-result-card"><div className="ludo-result-crown">✦</div><span className="eyebrow">MATCH COMPLETE</span><h3>{match.players?.find((player) => player.userId === match.winnerId)?.userId === userId ? 'You won the table!' : `${match.players?.find((player) => player.userId === match.winnerId)?.name || 'A player'} won the table.`}</h3><p>{match.entryBirr ? `The winner’s Br ${Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')} prize has been added to their AB Prize wallet.` : 'The match was recorded in your Ludo history.'}</p><div className="ludo-rankings">{match.rankings?.map((player) => <div key={player.userId}><b>{player.rank}</b><span className={`seat-color ${player.color}`} /><strong>{player.name}{player.userId === userId ? ' · You' : ''}</strong><small>{player.rank === 1 ? 'WINNER' : 'FINISHED'}</small></div>)}</div><button className="button button-lime" onClick={() => { setMatch(null); refresh().catch((error) => setMessage(error.message)); }}><Gamepad2 size={15} /> Find another match</button></section>}
 
-    {!match && <div className="ludo-rules-footer"><div><ShieldCheck size={16} /><span><strong>Fair play</strong><small>Rolls, captures and turns are handled by the AB Prize game server.</small></span></div><div><Clock3 size={16} /><span><strong>Automatic turns</strong><small>Players have {snapshot.turnSeconds} seconds. If time runs out, the server rolls and moves one legal token.</small></span></div></div>}
+    {!match && <div className="ludo-rules-footer"><div><ShieldCheck size={16} /><span><strong>Fair play</strong><small>Rolls, captures and turns are handled by the AB Prize game server.</small></span></div><div><Clock3 size={16} /><span><strong>Automatic turns</strong><small>After {snapshot.turnSeconds} seconds, one auto-played turn passes to the next player. Three missed turns forfeit the match.</small></span></div></div>}
 
     {leavePrompt && <div className="ludo-leave-backdrop"><section className="ludo-leave-dialog" role="dialog" aria-modal="true" aria-labelledby="ludo-leave-title"><span className="eyebrow">LEAVE MATCH</span><h3 id="ludo-leave-title">Leave this table?</h3><p>{match?.entryBirr > 0 ? `This counts as a forfeit. Your Br ${Number(match.entryBirr).toLocaleString('en-US')} entry stays in the prize pot.` : 'This counts as a forfeit. Your place will be given to the remaining players.'}</p><div><button type="button" className="button button-soft" onClick={() => setLeavePrompt(false)}>Stay in game</button><button type="button" className="button button-leave-confirm" disabled={busy} onClick={leaveRoom}>{busy ? 'Leaving…' : 'Forfeit and leave'}</button></div></section></div>}
 
@@ -512,8 +515,18 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
         <header><div className="ludo-transactions-heading-icon"><Coins size={22} /></div><div><h3 id="ludo-transactions-title">Transactions</h3><small>LUDO ACTIVITY</small></div><button type="button" aria-label="Close transactions" onClick={() => setTransactionsOpen(false)}><X size={22} /></button></header>
         <nav className="ludo-transactions-tabs"><button className={transactionsTab === 'wins' ? 'active' : ''} onClick={() => setTransactionsTab('wins')}><Trophy size={15} /> Recent wins</button><button className={transactionsTab === 'history' ? 'active' : ''} onClick={() => setTransactionsTab('history')}><History size={15} /> My History</button></nav>
         <div className="ludo-transactions-list">
-          {transactionsTab === 'wins' && (snapshot.recentWins?.length ? snapshot.recentWins.map((item) => <article className="ludo-transaction-row" key={item.id}><span className={`ludo-transaction-avatar ${item.color}`}>{item.name?.slice(0, 1) || 'P'}</span><div><strong>{item.name}</strong><small>Round #{item.roundId} · Ludo</small></div><b>+{Number(item.prizeBirr).toLocaleString('en-US')} Br</b></article>) : <div className="ludo-transactions-empty"><Trophy size={24} /><strong>No recent wins yet</strong><span>Public match prizes will appear here.</span></div>)}
-          {transactionsTab === 'history' && (snapshot.history?.length ? snapshot.history.map((item) => { const prize = item.rank === 1 ? Math.floor(item.entryBirr * item.seatCount * (100 - item.feePercent) / 100) : 0; return <article className="ludo-transaction-row" key={item.id}><span className={`ludo-transaction-avatar ${item.color}`}>{item.color?.slice(0, 1).toUpperCase() || 'L'}</span><div><strong>{item.rank === 1 ? 'You won' : item.rank ? `${item.rank}${item.rank === 2 ? 'nd' : item.rank === 3 ? 'rd' : 'th'} place` : 'Match finished'}</strong><small>Round #{String(item.id).slice(-8)} · Ludo</small></div><b className={prize ? 'positive' : ''}>{prize ? `+${prize.toLocaleString('en-US')} Br` : item.entryBirr ? `${Number(item.entryBirr).toLocaleString('en-US')} Br entry` : 'Free match'}</b></article>; }) : <div className="ludo-transactions-empty"><History size={24} /><strong>Your history is empty</strong><span>Completed games will appear here.</span></div>)}
+          <div className="ludo-history-summary"><div><strong>{historySummary.wins}</strong><small>YOUR WINS</small></div><div><strong>{historySummary.losses}</strong><small>YOUR LOSSES</small></div><div><strong className={historySummary.net < 0 ? 'negative' : 'positive'}>{historySummary.net > 0 ? '+' : historySummary.net < 0 ? '−' : ''}{Math.abs(historySummary.net).toLocaleString('en-US')} Br</strong><small>NET RESULT</small></div></div>
+          {transactionsTab === 'wins' && (snapshot.recentWins?.length ? snapshot.recentWins.map((item) => <article className="ludo-transaction-row" key={item.id}><span className={`ludo-transaction-avatar ${item.color}`}>{item.name?.slice(0, 1) || 'P'}</span><div><strong>{item.isSelf ? 'You won' : item.name}</strong><small>{item.isSelf ? `${item.name} · ` : ''}Round #{item.roundId} · Ludo</small></div><b>+{Number(item.prizeBirr).toLocaleString('en-US')} Br</b></article>) : <div className="ludo-transactions-empty"><Trophy size={24} /><strong>No recent wins yet</strong><span>Public match prizes will appear here.</span></div>)}
+          {transactionsTab === 'history' && <>
+            {historyRows.length ? historyRows.map((item) => {
+              const entry = Number(item.entryBirr || 0);
+              const prize = Number(item.prizeBirr || 0);
+              const label = item.outcome === 'win' ? 'You won' : item.outcome === 'loss' ? 'You lost' : item.outcome === 'cancelled' ? 'Match cancelled' : 'Match finished';
+              const detail = item.outcome === 'win' ? `Entry Br ${entry.toLocaleString('en-US')} · Net +${Math.max(0, Number(item.netBirr || 0)).toLocaleString('en-US')} Br` : item.outcome === 'loss' ? `Entry Br ${entry.toLocaleString('en-US')} · no prize` : `${item.seatCount}-player · ${entry ? `Br ${entry}` : 'Free'}`;
+              const amount = item.outcome === 'win' ? `+${prize.toLocaleString('en-US')} Br prize` : item.outcome === 'loss' && entry ? `−${entry.toLocaleString('en-US')} Br` : item.outcome === 'cancelled' ? 'Cancelled' : 'Free match';
+              return <article className="ludo-transaction-row" key={item.id}><span className={`ludo-transaction-avatar ${item.color}`}>{item.color?.slice(0, 1).toUpperCase() || 'L'}</span><div><strong>{label}</strong><small>Round #{String(item.id).slice(-8)} · {detail}</small></div><b className={item.outcome === 'loss' ? 'negative' : item.outcome === 'win' ? 'positive' : ''}>{amount}</b></article>;
+            }) : <div className="ludo-transactions-empty"><History size={24} /><strong>Your history is empty</strong><span>Wins, losses, entry amounts and prizes will show here.</span></div>}
+          </>}
         </div>
       </section>
     </div>}

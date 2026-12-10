@@ -336,14 +336,19 @@ def match_history(connection, user_id: int, limit: int = 20) -> list[dict]:
     for row in rows:
         state = json.loads(row["state_json"])
         player = next((p for p in state.get("players", []) if p["userId"] == int(user_id)), {})
-        result.append({"id": row["id"], "status": row["status"], "seatCount": row["seat_count"], "entryBirr": row["entry_birr"], "feePercent": row["fee_percent"], "createdAt": row["created_at"], "completedAt": row["completed_at"], "color": row["color"], "rank": row["ranking"], "name": player.get("name", "Ludo match")})
+        rank = row["ranking"]
+        entry = int(row["entry_birr"])
+        prize = entry * int(row["seat_count"]) * (100 - int(row["fee_percent"])) // 100 if row["status"] == "completed" and rank == 1 else 0
+        outcome = "cancelled" if row["status"] == "cancelled" else "win" if rank == 1 else "loss" if rank is not None else "unknown"
+        net = prize - entry if outcome == "win" else -entry if outcome == "loss" else 0
+        result.append({"id": row["id"], "status": row["status"], "seatCount": row["seat_count"], "entryBirr": entry, "feePercent": row["fee_percent"], "prizeBirr": prize, "netBirr": net, "outcome": outcome, "createdAt": row["created_at"], "completedAt": row["completed_at"], "color": row["color"], "rank": rank, "name": player.get("name", "Ludo match")})
     return result
 
 
-def recent_wins(connection, limit: int = 12) -> list[dict]:
+def recent_wins(connection, user_id: int | None = None, limit: int = 12) -> list[dict]:
     rows = connection.execute(
         """SELECT m.id, m.entry_birr, m.seat_count, m.fee_percent, m.completed_at,
-        u.first_name AS name, p.color
+        u.first_name AS name, p.color, p.user_id AS winner_user_id
         FROM ludo_matches m
         JOIN ludo_players p ON p.match_id = m.id AND p.ranking = 1
         JOIN users u ON u.id = p.user_id
@@ -361,6 +366,7 @@ def recent_wins(connection, limit: int = 12) -> list[dict]:
             "prizeBirr": int(row["entry_birr"]) * int(row["seat_count"]) * (100 - int(row["fee_percent"])) // 100,
             "completedAt": row["completed_at"],
             "color": row["color"],
+            "isSelf": user_id is not None and int(row["winner_user_id"]) == int(user_id),
         })
     return result
 
@@ -374,6 +380,10 @@ def apply_action(connection, match_id: str, user_id: int, action: dict, turn_sec
         state = json.loads(row["state_json"])
         if action_type == "roll":
             state = rules.roll(state, user_id, secrets.randbelow(6) + 1)
+            if state["lastEvent"].get("type") in ("no_move", "three_sixes"):
+                player = next((item for item in state["players"] if int(item["userId"]) == int(user_id)), None)
+                if player is not None:
+                    player["missedTurns"] = 0
         elif action_type == "move":
             try:
                 token_index = int(action.get("token"))
@@ -411,7 +421,7 @@ def _settle_match(connection, match_id: str, match, state: dict):
 
 
 def expire_due_turns(connection_factory, turn_seconds: int) -> None:
-    """Auto-roll and make one legal move after a turn expires."""
+    """Auto-play one expired turn, then forfeit after three missed turns."""
     connection = connection_factory()
     try:
         rows = connection.execute("SELECT id FROM ludo_matches WHERE status = 'active' AND turn_deadline <= ?", (time.time(),)).fetchall()
@@ -425,43 +435,60 @@ def expire_due_turns(connection_factory, turn_seconds: int) -> None:
                 actor = state["players"][state["currentPlayerIndex"]]
                 actor_id = int(actor["userId"])
                 actor_name = actor["name"]
-                roll_value = None
-                moved_token = None
-                auto_rolled = state.get("dice") is None
+                missed_turns = int(actor.get("missedTurns", 0)) + 1
 
-                if auto_rolled:
-                    roll_value = secrets.randbelow(6) + 1
-                    state = rules.roll(state, actor_id, roll_value)
+                if missed_turns >= 3:
+                    state = rules.timeout_forfeit(state, actor_id, missed_turns)
+                    event = state["lastEvent"]
+                    status = state["phase"]
+                    state["turnDeadline"] = time.time() + turn_seconds if status == "active" else None
+                    _save(connection, match_id, status, state)
+                    _event(connection, match_id, actor_id, event["type"], event)
+                    if status == "completed":
+                        _settle_match(connection, match_id, row, state)
+                    result = state | {"matchId": match_id, "status": status, "seatCount": int(row["seat_count"]), "entryBirr": int(row["entry_birr"]), "feePercent": int(row["fee_percent"])}
                 else:
-                    roll_value = int(state["dice"])
+                    roll_value = None
+                    moved_token = None
+                    auto_rolled = state.get("dice") is None
 
-                if state.get("phase") == "active" and state.get("dice") is not None and state.get("validMoves"):
-                    moved_token = secrets.choice(state["validMoves"])
-                    state = rules.move_token(state, actor_id, int(moved_token))
+                    if auto_rolled:
+                        roll_value = secrets.randbelow(6) + 1
+                        state = rules.roll(state, actor_id, roll_value)
+                    else:
+                        roll_value = int(state["dice"])
 
-                event = state["lastEvent"]
-                event["autoPlayed"] = True
-                event["autoRolled"] = auto_rolled
-                event["autoRoll"] = roll_value
-                if moved_token is not None:
-                    action = f"auto-rolled {roll_value} and moved a token" if auto_rolled else f"auto-moved a token after rolling {roll_value}"
-                    event["message"] = f"{actor_name}'s turn expired and the server {action}."
-                elif event.get("type") == "no_move":
-                    event["message"] = f"{actor_name}'s turn expired. Auto-rolled {roll_value}; no legal move was available."
-                elif event.get("type") == "three_sixes":
-                    event["message"] = f"{actor_name}'s turn expired. A third six passed the turn to the next player."
-                else:
-                    event["message"] = f"{actor_name}'s turn expired; the server auto-played the turn."
+                    if state.get("phase") == "active" and state.get("dice") is not None and state.get("validMoves"):
+                        moved_token = secrets.choice(state["validMoves"])
+                        state = rules.move_token(state, actor_id, int(moved_token), allow_bonus=False)
 
-                status = state["phase"]
-                if status == "completed" and moved_token is not None:
-                    event["message"] = f"{actor_name}'s turn expired; the server auto-played the winning move."
-                state["turnDeadline"] = time.time() + turn_seconds if status == "active" else None
-                _save(connection, match_id, status, state)
-                _event(connection, match_id, actor_id, "turn_timeout", event)
-                if status == "completed":
-                    _settle_match(connection, match_id, row, state)
-                result = state | {"matchId": match_id, "status": status, "seatCount": int(row["seat_count"]), "entryBirr": int(row["entry_birr"]), "feePercent": int(row["fee_percent"])}
+                    actor_after = next((player for player in state["players"] if int(player["userId"]) == actor_id), None)
+                    if actor_after is not None:
+                        actor_after["missedTurns"] = missed_turns
+
+                    event = state["lastEvent"]
+                    event["autoPlayed"] = True
+                    event["autoRolled"] = auto_rolled
+                    event["autoRoll"] = roll_value
+                    if moved_token is not None:
+                        action = f"auto-rolled {roll_value} and moved one token" if auto_rolled else f"auto-moved one token after rolling {roll_value}"
+                        event["message"] = f"{actor_name}'s turn expired. The server {action}; the turn passed to the next player. ({missed_turns}/3 missed turns)"
+                    elif event.get("type") == "no_move":
+                        event["message"] = f"{actor_name}'s turn expired. Auto-rolled {roll_value}; no legal move was available. ({missed_turns}/3 missed turns)"
+                    elif event.get("type") == "three_sixes":
+                        event["message"] = f"{actor_name}'s turn expired. The automatic roll passed the turn. ({missed_turns}/3 missed turns)"
+                    else:
+                        event["message"] = f"{actor_name}'s turn expired; the server auto-played once and passed the turn. ({missed_turns}/3 missed turns)"
+
+                    status = state["phase"]
+                    if status == "completed" and moved_token is not None:
+                        event["message"] = f"{actor_name}'s turn expired; the server auto-played the winning move."
+                    state["turnDeadline"] = time.time() + turn_seconds if status == "active" else None
+                    _save(connection, match_id, status, state)
+                    _event(connection, match_id, actor_id, "turn_timeout", event)
+                    if status == "completed":
+                        _settle_match(connection, match_id, row, state)
+                    result = state | {"matchId": match_id, "status": status, "seatCount": int(row["seat_count"]), "entryBirr": int(row["entry_birr"]), "feePercent": int(row["fee_percent"])}
             _broadcast_after_commit(result)
     finally:
         connection.close()

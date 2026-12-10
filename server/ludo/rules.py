@@ -31,6 +31,7 @@ def create_state(players: list[dict], turn_seconds: int = 45) -> dict:
             "tokens": [-1] * TOKENS_PER_PLAYER,
             "rank": None,
             "consecutiveSixes": 0,
+            "missedTurns": 0,
         })
     return {
         "phase": "active",
@@ -64,7 +65,6 @@ def roll(state: dict, user_id: int, value: int) -> dict:
         raise RuleError("Move a token before rolling again.")
     if value not in range(1, 7):
         raise RuleError("The die value is invalid.")
-
     if value == 6:
         player["consecutiveSixes"] += 1
     else:
@@ -110,7 +110,7 @@ def _last_rank(state: dict) -> int:
     return next(rank for rank in range(len(state["players"]), 0, -1) if rank not in assigned)
 
 
-def move_token(state: dict, user_id: int, token_index: int) -> dict:
+def move_token(state: dict, user_id: int, token_index: int, allow_bonus: bool = True) -> dict:
     next_state = deepcopy(state)
     player = player_for(next_state, user_id)
     die = next_state["dice"]
@@ -118,6 +118,7 @@ def move_token(state: dict, user_id: int, token_index: int) -> dict:
         raise RuleError("Roll the die before moving a token.")
     if token_index not in next_state["validMoves"]:
         raise RuleError("That token cannot move with this roll.")
+    player["missedTurns"] = 0
 
     old_progress = player["tokens"][token_index]
     new_progress = 0 if old_progress == -1 else old_progress + die
@@ -164,7 +165,7 @@ def move_token(state: dict, user_id: int, token_index: int) -> dict:
         next_state["lastEvent"] = {"type": "match_complete", "userId": player["userId"], "captured": captured, "message": f"{player['name']} wins the match!"}
         return next_state
 
-    bonus = die == 6 or bool(captured) or reached_home
+    bonus = allow_bonus and (die == 6 or bool(captured) or reached_home)
     next_state["dice"] = None
     next_state["validMoves"] = []
     if bonus and player["rank"] is None:
@@ -179,6 +180,54 @@ def move_token(state: dict, user_id: int, token_index: int) -> dict:
         "type": event_type, "userId": player["userId"], "color": player["color"],
         "token": token_index, "from": old_progress, "to": new_progress, "captured": captured,
         "bonusRoll": bonus, "message": f"{player['name']} moved a token" + (" home." if reached_home else " and captured an opponent." if captured else "."),
+    }
+    return next_state
+
+
+def timeout_forfeit(state: dict, user_id: int, missed_turns: int = 3) -> dict:
+    """Forfeit a player after repeated missed turns and rank the remaining field."""
+    next_state = deepcopy(state)
+    player = player_for(next_state, user_id)
+    player["missedTurns"] = int(missed_turns)
+    player["consecutiveSixes"] = 0
+    player["rank"] = _last_rank(next_state)
+    next_state.setdefault("rankings", []).append({
+        "userId": player["userId"], "name": player["name"],
+        "color": player["color"], "rank": player["rank"],
+    })
+    next_state["rankings"].sort(key=lambda ranking: ranking["rank"])
+    next_state["dice"] = None
+    next_state["validMoves"] = []
+
+    active = [item for item in next_state["players"] if item.get("rank") is None]
+    if len(active) == 1:
+        winner = active[0]
+        winner["rank"] = _next_rank(next_state)
+        next_state["rankings"].append({
+            "userId": winner["userId"], "name": winner["name"],
+            "color": winner["color"], "rank": winner["rank"],
+        })
+        next_state["rankings"].sort(key=lambda ranking: ranking["rank"])
+        if winner["rank"] == 1:
+            next_state["winnerId"] = winner["userId"]
+
+    completed = all(item.get("rank") is not None for item in next_state["players"])
+    if completed:
+        next_state["phase"] = "completed"
+        next_state["turnDeadline"] = None
+    else:
+        _next_turn(next_state)
+
+    winner_name = next((item["name"] for item in next_state["players"] if item["userId"] == next_state.get("winnerId")), None)
+    if completed and winner_name:
+        message = f"{player['name']} missed three turns and forfeited. {winner_name} wins by forfeit."
+    else:
+        current = next_state["players"][next_state["currentPlayerIndex"]]
+        message = f"{player['name']} missed three turns and forfeited. {current['name']} is up next."
+    next_state["lastEvent"] = {
+        "type": "timeout_forfeit", "userId": player["userId"],
+        "missedTurns": int(missed_turns), "winnerId": next_state.get("winnerId"),
+        "message": message,
     }
     return next_state
 
