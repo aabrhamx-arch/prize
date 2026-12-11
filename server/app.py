@@ -76,7 +76,7 @@ REFERRAL_MIN_ENTRY_BIRR = 100
 REFERRAL_REWARD_PERCENT = 5
 LUDO_PAID_MATCHES = os.environ.get("LUDO_PAID_MATCHES", "true").lower() == "true"
 LUDO_FEE_PERCENT = int(os.environ.get("LUDO_FEE_PERCENT", "10"))
-LUDO_TURN_SECONDS = max(15, min(300, int(os.environ.get("LUDO_TURN_SECONDS", "45"))))
+LUDO_TURN_SECONDS = max(15, min(300, int(os.environ.get("LUDO_TURN_SECONDS", "180"))))
 DATA_DIR = Path(os.environ.get("DATA_DIR", str(ROOT / "data")))
 if not DATA_DIR.is_absolute():
     DATA_DIR = ROOT / DATA_DIR
@@ -305,7 +305,7 @@ if connection.backend == "postgres":
     if deadline_column and deadline_column["data_type"] == "real":
         connection.execute("ALTER TABLE ludo_matches ALTER COLUMN turn_deadline TYPE DOUBLE PRECISION USING turn_deadline::DOUBLE PRECISION")
     connection.execute(
-        "UPDATE ludo_matches SET turn_deadline = COALESCE(NULLIF(state_json::jsonb ->> 'turnDeadline', '')::DOUBLE PRECISION, EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) + COALESCE(NULLIF(state_json::jsonb ->> 'turnSeconds', '')::DOUBLE PRECISION, 45)) WHERE status = 'active'"
+        "UPDATE ludo_matches SET turn_deadline = COALESCE(NULLIF(state_json::jsonb ->> 'turnDeadline', '')::DOUBLE PRECISION, EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) + COALESCE(NULLIF(state_json::jsonb ->> 'turnSeconds', '')::DOUBLE PRECISION, 180)) WHERE status = 'active'"
     )
     connection.execute(
         "UPDATE ludo_matches SET state_json = jsonb_set(state_json::jsonb, '{turnDeadline}', to_jsonb(turn_deadline::DOUBLE PRECISION), true)::TEXT WHERE status = 'active'"

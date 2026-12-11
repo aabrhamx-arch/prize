@@ -102,7 +102,7 @@ class Game:
         self.board = Board(self.state)
 
     @staticmethod
-    def create_state(players: list[dict], turn_seconds: int = 45, finish_target: int = 2) -> dict:
+    def create_state(players: list[dict], turn_seconds: int = 180, finish_target: int = 2) -> dict:
         if len(players) not in (2, 4):
             raise RuleError("A Ludo match needs exactly two or four players.")
         if finish_target not in (1, 2, 4):
@@ -297,7 +297,7 @@ class Game:
         }
         return self.state
 
-    def timeout_forfeit(self, user_id: int, missed_turns: int = 3) -> dict:
+    def timeout_forfeit(self, user_id: int, missed_turns: int = 1) -> dict:
         player = self.player_for(user_id)
         player["missedTurns"] = int(missed_turns)
         player["forfeited"] = True
@@ -333,10 +333,10 @@ class Game:
 
         winner_name = next((seat["name"] for seat in self.state["players"] if int(seat["userId"]) == self.state.get("winnerId")), None)
         if completed and winner_name:
-            message = f"{player['name']} missed three turns and forfeited. {winner_name} wins by forfeit."
+            message = f"{player['name']} ran out of time. {winner_name} wins by forfeit."
         else:
             current = self.state["players"][self.state["currentPlayerIndex"]]
-            message = f"{player['name']} missed three turns and forfeited. {current['name']} is up next."
+            message = f"{player['name']} ran out of time and is out. {current['name']} is up next."
         self.state["lastEvent"] = {
             "type": "timeout_forfeit", "userId": int(player["userId"]),
             "missedTurns": int(missed_turns), "winnerId": self.state.get("winnerId"),
@@ -359,7 +359,7 @@ class Game:
         return self.state
 
 
-def create_state(players: list[dict], turn_seconds: int = 45, finish_target: int = 2) -> dict:
+def create_state(players: list[dict], turn_seconds: int = 180, finish_target: int = 2) -> dict:
     return Game.create_state(players, turn_seconds, finish_target)
 
 
@@ -371,7 +371,7 @@ def move_token(state: dict, user_id: int, token_index: int, allow_bonus: bool = 
     return Game(state).move_token(user_id, token_index, allow_bonus)
 
 
-def timeout_forfeit(state: dict, user_id: int, missed_turns: int = 3) -> dict:
+def timeout_forfeit(state: dict, user_id: int, missed_turns: int = 1) -> dict:
     return Game(state).timeout_forfeit(user_id, missed_turns)
 
 

@@ -246,7 +246,7 @@ def join_room(connection, user: dict, match_id: str, turn_seconds: int, fee_perc
     return state
 
 
-def leave_waiting_room(connection, user_id: int, match_id: str, turn_seconds: int = 45) -> None:
+def leave_waiting_room(connection, user_id: int, match_id: str, turn_seconds: int = 180) -> None:
     result = None
     with _transaction(connection):
         match = connection.execute("SELECT * FROM ludo_matches WHERE id = ? FOR UPDATE", (match_id,)).fetchone()
@@ -447,7 +447,7 @@ def _settle_match(connection, match_id: str, match, state: dict):
 
 
 def expire_due_turns(connection_factory, turn_seconds: int, match_id: str | None = None) -> None:
-    """Auto-play one expired turn, then forfeit after three missed turns."""
+    """Forfeit immediately when a single turn deadline expires."""
     connection = connection_factory()
     try:
         if match_id:
@@ -469,7 +469,7 @@ def expire_due_turns(connection_factory, turn_seconds: int, match_id: str | None
                 actor_name = actor["name"]
                 missed_turns = int(actor.get("missedTurns", 0)) + 1
 
-                if missed_turns >= 3:
+                if missed_turns >= 1:
                     state = engine.timeout_forfeit(state, actor_id, missed_turns)
                     event = state["lastEvent"]
                     status = state["phase"]
@@ -505,13 +505,13 @@ def expire_due_turns(connection_factory, turn_seconds: int, match_id: str | None
                     event["autoRoll"] = roll_value
                     if moved_token is not None:
                         action = f"auto-rolled {roll_value} and moved one token" if auto_rolled else f"auto-moved one token after rolling {roll_value}"
-                        event["message"] = f"{actor_name}'s turn expired. The server {action}; the turn passed to the next player. ({missed_turns}/3 missed turns)"
+                        event["message"] = f"{actor_name}'s turn expired. The server {action}; the turn passed to the next player. ({missed_turns}/1 missed turn)"
                     elif event.get("type") == "no_move":
-                        event["message"] = f"{actor_name}'s turn expired. Auto-rolled {roll_value}; no legal move was available. ({missed_turns}/3 missed turns)"
+                        event["message"] = f"{actor_name}'s turn expired. Auto-rolled {roll_value}; no legal move was available. ({missed_turns}/1 missed turn)"
                     elif event.get("type") == "three_sixes":
-                        event["message"] = f"{actor_name}'s turn expired. The automatic roll passed the turn. ({missed_turns}/3 missed turns)"
+                        event["message"] = f"{actor_name}'s turn expired. The automatic roll passed the turn. ({missed_turns}/1 missed turn)"
                     else:
-                        event["message"] = f"{actor_name}'s turn expired; the server auto-played once and passed the turn. ({missed_turns}/3 missed turns)"
+                        event["message"] = f"{actor_name}'s turn expired; the server auto-played once and passed the turn. ({missed_turns}/1 missed turn)"
 
                     status = state["phase"]
                     if status == "completed" and moved_token is not None:
