@@ -9,6 +9,7 @@ import './style.css';
 
 const tg = window.Telegram?.WebApp;
 const ArcadePage = lazy(() => import('./Arcade.jsx'));
+const LudoPage = lazy(() => import('./Ludo.jsx'));
 const LudoEmbed = lazy(() => import('./LudoEmbed.jsx'));
 tg?.ready?.();
 tg?.expand?.();
@@ -19,7 +20,10 @@ const initials = (name = 'Player') => name.split(' ').slice(0, 2).map((part) => 
 function App() {
   const [config, setConfig] = useState(null);
   const [devUser, setDevUser] = useState(localStorage.getItem('ab-demo-user-id') || '123456789');
-  const [page, setPage] = useState(() => new URLSearchParams(location.search).get('game') === 'ludo' ? 'ludo' : 'home');
+  const [page, setPage] = useState(() => {
+    const game = new URLSearchParams(location.search).get('game');
+    return game === 'ludo-local' ? 'ludo-local' : game === 'ludo' ? 'ludo' : 'home';
+  });
   const [filter, setFilter] = useState('All draws');
   const [data, setData] = useState({ profile: null, games: [], activity: [], isAdmin: false });
   const [referral, setReferral] = useState(null);
@@ -48,7 +52,8 @@ function App() {
   useEffect(() => {
     const url = new URL(location.href);
     if (page === 'ludo') url.searchParams.set('game', 'ludo');
-    else url.searchParams.delete('game');
+    else if (page === 'ludo-local') { url.searchParams.set('game', 'ludo-local'); url.searchParams.delete('room'); }
+    else { url.searchParams.delete('game'); url.searchParams.delete('room'); }
     history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
   }, [page]);
 
@@ -84,6 +89,10 @@ function App() {
       showToast(error.message, 'error');
     } finally { setLoading(false); }
   }, [api, config]);
+
+  const updateLudoBalance = useCallback((balance) => {
+    setData((current) => ({ ...current, profile: current.profile ? { ...current.profile, balance } : current.profile }));
+  }, []);
 
   useEffect(() => {
     fetch('/api/config').then((r) => r.json()).then((cfg) => {
@@ -176,7 +185,7 @@ function App() {
   };
   const isStaff = Boolean(data.isAdmin || data.isPartner);
   const botLink = config?.botUsername ? `https://t.me/${config.botUsername}?start=contact` : '';
-  const sectionTitle = { home: 'Your next moment', games: 'Draws', arcade: 'Arcade', ludo: 'Ludo', wallet: 'Your wallet', history: 'Activity', invite: 'Bring your people', settings: 'Settings', admin: 'Owner studio', partners: 'Partners', partner: 'Partner desk' }[page];
+  const sectionTitle = { home: 'Your next moment', games: 'Draws', arcade: 'Arcade', ludo: 'Ludo table', 'ludo-local': 'Local Ludo', wallet: 'Your wallet', history: 'Activity', invite: 'Bring your people', settings: 'Settings', admin: 'Owner studio', partners: 'Partners', partner: 'Partner desk' }[page];
 
   const renderGameCard = (game, featured = false) => {
     const progress = Math.min(100, game.player_count / game.max_players * 100);
@@ -199,7 +208,7 @@ function App() {
           <NavItem icon={<LayoutDashboard size={18} />} label="Overview" active={page === 'home'} onClick={() => { setPage('home'); setMobileNav(false); }} />
           <NavItem icon={<Ticket size={18} />} label="Open draws" badge={openGames.length} active={page === 'games'} onClick={() => { setPage('games'); setMobileNav(false); }} />
           <NavItem icon={<Zap size={18} />} label="Arcade" active={page === 'arcade'} onClick={openArcade} />
-          <NavItem icon={<Gamepad2 size={18} />} label="Ludo" active={page === 'ludo'} onClick={() => { setPage('ludo'); setMobileNav(false); }} />
+          <NavItem icon={<Gamepad2 size={18} />} label="Ludo" active={page === 'ludo' || page === 'ludo-local'} onClick={() => { setPage('ludo'); setMobileNav(false); }} />
           <NavItem icon={<Wallet size={18} />} label="My wallet" active={page === 'wallet'} onClick={() => { setPage('wallet'); setMobileNav(false); }} />
           <NavItem icon={<RefreshCw size={17} />} label="Activity" active={page === 'history'} onClick={() => { setPage('history'); setMobileNav(false); }} />
         </nav>
@@ -242,7 +251,9 @@ function App() {
 
         {page === 'arcade' && <Suspense fallback={<div className="loading-panel">Opening the arcade…</div>}><ArcadePage arcadeData={arcadeData} busy={busy} onPlay={playArcade} onRefill={refillArcade} onOpenLudo={() => setPage('ludo')} /></Suspense>}
 
-        {page === 'ludo' && <Suspense fallback={<div className="loading-panel">Opening Ludo…</div>}><LudoEmbed onBack={openArcade} /></Suspense>}
+        {page === 'ludo' && !isStaff && <Suspense fallback={<div className="loading-panel">Opening your Ludo table…</div>}><LudoPage api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateLudoBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onOpenLocalGame={() => setPage('ludo-local')} /></Suspense>}
+
+        {page === 'ludo-local' && <Suspense fallback={<div className="loading-panel">Opening local Ludo…</div>}><LudoEmbed onBack={() => setPage('ludo')} /></Suspense>}
 
 
         {page === 'wallet' && <><PageIntro eyebrow="MONEY MOVES" title="Your wallet" description="Top up by Telebirr, keep an eye on your balance, and cash out when you’re ready." action={<button className="button button-primary" onClick={() => { setAmount(''); setModal('topup'); }}><Plus size={16} /> Top up</button>} /><div className="wallet-layout"><section className="balance-card"><div className="balance-card-orb" /><div className="balance-card-head"><span>AB PRIZE WALLET</span><span className="secure-label"><ShieldCheck size={14} /> SECURE</span></div><div className="balance-label">AVAILABLE BALANCE</div><div className="balance-number">{formatBirr(profile?.balance)}</div><div className="balance-card-bottom"><span>Owner: {profile?.first_name}</span><span>•••• {profile?.telegram_id?.slice(-4)}</span></div><div className="balance-actions"><button className="button button-lime" onClick={() => { setAmount(''); setModal('topup'); }}><ArrowDownLeft size={16} /> Add funds</button><button className="button button-outline" onClick={() => { setWithdrawAmount(''); setModal('withdraw'); }}><ArrowUpRight size={16} /> Withdraw</button></div></section><section className="wallet-info"><div className="info-panel-heading"><div><span className="eyebrow">YOUR PAYMENT SETUP</span><h3>Easy in. Easy out.</h3></div><span className="verified-icon"><BadgeCheck size={17} /></span></div><div className="payment-detail"><span className="payment-logo">T</span><div><small>TOP UP METHOD</small><strong>Telebirr <i>· Manual review</i></strong></div><button onClick={() => setModal('topup')}><ChevronRight size={16} /></button></div><div className="payment-detail"><span className="payment-logo payout">↗</span><div><small>WITHDRAW METHOD</small><strong>{profile?.payout_method || 'Add a payment method'}</strong>{profile?.payout_account && <small>{profile.payout_account}</small>}</div><button onClick={() => { setPayoutAccount(profile?.payout_account || ''); setModal('payout'); }}><ChevronRight size={16} /></button></div><div className="wallet-note"><Clock3 size={15} /><span>Withdraw requests are reviewed by our team within <strong>5 hours.</strong></span></div></section></div><section className="transactions-panel"><div className="panel-heading"><div><span className="eyebrow">RECENT MOVES</span><h3>Wallet activity</h3></div><button className="text-button" onClick={() => setPage('history')}>Full history <ArrowRight size={14} /></button></div><ActivityList items={data.activity.slice(0, 5)} /></section></>}

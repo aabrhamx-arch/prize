@@ -682,21 +682,54 @@ def api_ludo_bootstrap():
 @auth_required
 @player_required
 def api_ludo_matchmaking():
-    return jsonify(error="Ludo is no longer available."), 410
+    body = request_body()
+    seat_count = int_in_range(body.get("players", 4), 2, 4)
+    entry_birr = int_in_range(body.get("entryBirr", 0), 0, 1_000_000)
+    finish_target = int_in_range(body.get("finishTarget", 2), 1, 2)
+    if seat_count not in (2, 4) or entry_birr is None or finish_target not in (1, 2):
+        return jsonify(error="Choose a two or four player match, one- or two-pin finish, and valid entry amount."), 400
+    try:
+        match = ludo_service.matchmaking(
+            get_db(), g.current_user, seat_count, entry_birr, LUDO_TURN_SECONDS,
+            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES, finish_target,
+        )
+        return jsonify(match=match)
+    except ludo_service.LudoError as error:
+        return jsonify(error=str(error)), 400
 
 
 @app.post("/api/ludo/rooms")
 @auth_required
 @player_required
 def api_ludo_create_room():
-    return jsonify(error="Ludo is no longer available."), 410
+    body = request_body()
+    seat_count = int_in_range(body.get("players", 4), 2, 4)
+    entry_birr = int_in_range(body.get("entryBirr", 0), 0, 1_000_000)
+    finish_target = int_in_range(body.get("finishTarget", 2), 1, 2)
+    if seat_count not in (2, 4) or entry_birr is None or finish_target not in (1, 2):
+        return jsonify(error="Choose a two or four player room, one- or two-pin finish, and valid entry amount."), 400
+    try:
+        match = ludo_service.create_room(
+            get_db(), g.current_user, seat_count, entry_birr, LUDO_TURN_SECONDS,
+            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES, finish_target,
+        )
+        return jsonify(match=match)
+    except ludo_service.LudoError as error:
+        return jsonify(error=str(error)), 400
 
 
 @app.post("/api/ludo/matches/<match_id>/join")
 @auth_required
 @player_required
 def api_ludo_join_room(match_id: str):
-    return jsonify(error="Ludo is no longer available."), 410
+    try:
+        match = ludo_service.join_room(
+            get_db(), g.current_user, match_id, LUDO_TURN_SECONDS,
+            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES,
+        )
+        return jsonify(match=match)
+    except ludo_service.LudoError as error:
+        return jsonify(error=str(error)), 400
 
 
 @app.get("/api/ludo/matches/<match_id>")
@@ -1409,14 +1442,21 @@ def frontend_files(filename: str):
     return "Frontend build is missing. Build the Vite app with npm run build.", 503
 
 
-def bot_keyboard(web_url: str) -> dict:
+def ludo_webapp_url(web_url: str, room_id: str = "") -> str:
     parsed = urllib.parse.urlsplit(web_url)
-    query = [(key, value) for key, value in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True) if key != "game"]
-    query.append(("game", "ludo"))
-    ludo_url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
+    query = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=True))
+    query["game"] = "ludo"
+    if room_id:
+        query["room"] = room_id
+    else:
+        query.pop("room", None)
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
+
+
+def bot_keyboard(web_url: str) -> dict:
     return {
         "keyboard": [
-            [{"text": "🎲 Play Ludo", "web_app": {"url": ludo_url}}],
+            [{"text": "🎲 Play Ludo", "web_app": {"url": ludo_webapp_url(web_url)}}],
             [{"text": "🎟 Open AB Prize", "web_app": {"url": web_url}}],
             [{"text": "📲 Share / update my contact", "request_contact": True}],
         ],
@@ -1470,6 +1510,18 @@ def handle_bot_update(update: dict, web_url: str) -> None:
     keyboard = bot_keyboard(web_url)
     if text.startswith("/start"):
         payload = text.partition(" ")[2].strip()
+        if payload.startswith("ludo_"):
+            room_id = payload[5:]
+            target = ludo_webapp_url(web_url, room_id) if room_id and len(room_id) <= 40 else ludo_webapp_url(web_url)
+            telegram_call(
+                "sendMessage",
+                {
+                    "chat_id": chat_id,
+                    "text": "Your friend invited you to a Ludo table. Open the Mini App to take your seat.",
+                    "reply_markup": {"inline_keyboard": [[{"text": "🎲 Join Ludo room", "web_app": {"url": target}}]]},
+                },
+            )
+            return
         if payload.startswith("ref_"):
             parsed = urllib.parse.urlsplit(web_url)
             query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
@@ -1485,6 +1537,16 @@ def handle_bot_update(update: dict, web_url: str) -> None:
         telegram_call(
             "sendMessage",
             {"chat_id": chat_id, "text": "Tap below to share your Telegram phone number. To keep your account secure, Telegram only sends the contact attached to your account.", "reply_markup": keyboard},
+        )
+        return
+    if text.startswith("/ludo"):
+        telegram_call(
+            "sendMessage",
+            {
+                "chat_id": chat_id,
+                "text": "Open the AB Prize Mini App to find or join a Ludo match.",
+                "reply_markup": {"inline_keyboard": [[{"text": "🎲 Play Ludo", "web_app": {"url": ludo_webapp_url(web_url)}}]]},
+            },
         )
         return
     contact = message.get("contact")
