@@ -49,6 +49,8 @@ The player navigation includes eight quick-play demos: Crash, Bingo 75, Bingo 90
 
 The online Ludo lobby supports two- and four-player tables, one- or two-pin finishes, quick matchmaking, private invite rooms, and open-room joining. Entry amounts are matched exactly; the service fee and winner payout are shown before joining. Players get one 3-minute turn; missing the deadline forfeits their seat. In two-player matches the opponent wins, while four-player matches continue without the forfeiting player. The server controls dice rolls, turn deadlines, game state, wallet holds, and settlement. Telegram invite links can open a specific private room.
 
+The supplied 8-ball Pool HTML is available as a two-player online table, with quick matchmaking, private Telegram invite rooms, open-room joining, wallet entry holds, a configurable service fee, and a 3-minute server deadline for each shot. The server authorizes the shooter and deadline. Both players replay each shot and must report the same settled table before the match advances; a mismatch or missing confirmation returns both entries. The winner receives the pot after the configured fee. Pool settings use `POOL_PAID_MATCHES`, `POOL_FEE_PERCENT`, and `POOL_TURN_SECONDS`.
+
 The supplied classic Ludo HTML is stored at `public/ludo-classic.html` and embedded unchanged as **Play the supplied local game** from the online lobby. Its original browser rules and local Human/Computer seat choices are preserved. Local games do not use the AB Prize wallet or online matchmaking.
 
 ## Deploy on Render
