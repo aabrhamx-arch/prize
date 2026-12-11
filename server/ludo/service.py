@@ -31,6 +31,7 @@ def _decode(row):
     state = json.loads(row["state_json"])
     if row["turn_deadline"] is not None:
         state["turnDeadline"] = float(row["turn_deadline"])
+    state["finishTarget"] = int(row["finish_target"])
     state["matchId"] = str(row["id"])
     state["status"] = row["status"]
     state["seatCount"] = int(row["seat_count"])
@@ -102,7 +103,8 @@ def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: i
             search_deadline = time.time() + 120
         wait_state = {
             "phase": "waiting", "players": [], "currentPlayerIndex": 0,
-            "rankings": [], "turnSeconds": turn_seconds, "searchDeadline": float(search_deadline),
+            "rankings": [], "turnSeconds": turn_seconds, "finishTarget": int(match["finish_target"]),
+            "searchDeadline": float(search_deadline),
         }
         players = connection.execute(
             "SELECT p.user_id, p.color, u.first_name AS name, u.username FROM ludo_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
@@ -124,7 +126,7 @@ def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: i
     state = engine.create_state([
         {"userId": int(p["user_id"]), "name": p["name"], "username": p["username"]}
         for p in participants
-    ], turn_seconds=turn_seconds)
+    ], turn_seconds=turn_seconds, finish_target=int(match["finish_target"]))
     state["players"] = [dict(player, color=participant["color"]) for player, participant in zip(state["players"], participants)]
     state["turnDeadline"] = time.time() + turn_seconds
     for participant in participants:
@@ -145,9 +147,11 @@ def _join_match(connection, match, user: dict, turn_seconds: int, fee_percent: i
     return state | {"matchId": match_id, "status": "active", "seatCount": int(match["seat_count"]), "isPublic": bool(match["is_public"]), "entryBirr": int(match["entry_birr"]), "feePercent": int(match["fee_percent"]), "createdAt": match["created_at"]}
 
 
-def matchmaking(connection, user: dict, seat_count: int, entry_birr: int, turn_seconds: int, fee_percent: int, paid_matches: bool) -> dict:
+def matchmaking(connection, user: dict, seat_count: int, entry_birr: int, turn_seconds: int, fee_percent: int, paid_matches: bool, finish_target: int = 2) -> dict:
     if seat_count not in (2, 4):
         raise LudoError("Choose either a two-player or four-player match.")
+    if finish_target not in (1, 2):
+        raise LudoError("Choose a one-pin or two-pin finish.")
     if entry_birr < 0 or entry_birr > 1_000_000:
         raise LudoError("Entry must be between Br 0 and Br 1,000,000.")
     if entry_birr and not paid_matches:
@@ -160,17 +164,17 @@ def matchmaking(connection, user: dict, seat_count: int, entry_birr: int, turn_s
         if own:
             return _decode(own)
         candidate = connection.execute(
-            "SELECT m.* FROM ludo_matches m WHERE m.status = 'waiting' AND m.is_public = 1 AND m.seat_count = ? AND m.entry_birr = ? AND (SELECT COUNT(*) FROM ludo_players p WHERE p.match_id = m.id) < m.seat_count ORDER BY m.created_at LIMIT 1 FOR UPDATE",
-            (seat_count, entry_birr),
+            "SELECT m.* FROM ludo_matches m WHERE m.status = 'waiting' AND m.is_public = 1 AND m.seat_count = ? AND m.entry_birr = ? AND m.finish_target = ? AND (SELECT COUNT(*) FROM ludo_players p WHERE p.match_id = m.id) < m.seat_count ORDER BY m.created_at LIMIT 1 FOR UPDATE",
+            (seat_count, entry_birr, finish_target),
         ).fetchone()
         if candidate:
             result = _join_match(connection, candidate, user, turn_seconds, fee_percent, paid_matches)
         else:
             match_id = secrets.token_urlsafe(9)
-            state = {"phase": "waiting", "players": [], "currentPlayerIndex": 0, "rankings": [], "turnSeconds": turn_seconds}
+            state = {"phase": "waiting", "players": [], "currentPlayerIndex": 0, "rankings": [], "turnSeconds": turn_seconds, "finishTarget": finish_target}
             connection.execute(
-                "INSERT INTO ludo_matches (id, status, seat_count, entry_birr, fee_percent, state_json) VALUES (?, 'waiting', ?, ?, ?, ?)",
-                (match_id, seat_count, entry_birr, fee_percent, json.dumps(state, separators=(",", ":"))),
+                "INSERT INTO ludo_matches (id, status, seat_count, entry_birr, finish_target, fee_percent, state_json) VALUES (?, 'waiting', ?, ?, ?, ?, ?)",
+                (match_id, seat_count, entry_birr, finish_target, fee_percent, json.dumps(state, separators=(",", ":"))),
             )
             match = connection.execute("SELECT * FROM ludo_matches WHERE id = ?", (match_id,)).fetchone()
             result = _join_match(connection, match, user, turn_seconds, fee_percent, paid_matches)
@@ -180,7 +184,7 @@ def matchmaking(connection, user: dict, seat_count: int, entry_birr: int, turn_s
 
 def open_rooms(connection, user_id: int, limit: int = 30) -> list[dict]:
     rows = connection.execute(
-        """SELECT m.id, m.seat_count, m.entry_birr, m.created_at,
+        """SELECT m.id, m.seat_count, m.entry_birr, m.finish_target, m.created_at,
         (SELECT COUNT(*) FROM ludo_players p WHERE p.match_id = m.id) AS players,
         EXISTS(SELECT 1 FROM ludo_players p WHERE p.match_id = m.id AND p.user_id = ? AND p.ranking IS NULL) AS joined
         FROM ludo_matches m WHERE m.status = 'waiting' AND m.is_public = 1
@@ -198,9 +202,11 @@ def current_match(connection, user_id: int) -> dict | None:
     return _decode(row) if row else None
 
 
-def create_room(connection, user: dict, seat_count: int, entry_birr: int, turn_seconds: int, fee_percent: int, paid_matches: bool) -> dict:
+def create_room(connection, user: dict, seat_count: int, entry_birr: int, turn_seconds: int, fee_percent: int, paid_matches: bool, finish_target: int = 2) -> dict:
     if seat_count not in (2, 4):
         raise LudoError("Choose either a two-player or four-player room.")
+    if finish_target not in (1, 2):
+        raise LudoError("Choose a one-pin or two-pin finish.")
     if entry_birr < 0 or entry_birr > 1_000_000:
         raise LudoError("Entry must be between Br 0 and Br 1,000,000.")
     if entry_birr and not paid_matches:
@@ -213,10 +219,10 @@ def create_room(connection, user: dict, seat_count: int, entry_birr: int, turn_s
         if own:
             return _decode(own)
         match_id = secrets.token_urlsafe(9)
-        state = {"phase": "waiting", "players": [], "currentPlayerIndex": 0, "rankings": [], "turnSeconds": turn_seconds}
+        state = {"phase": "waiting", "players": [], "currentPlayerIndex": 0, "rankings": [], "turnSeconds": turn_seconds, "finishTarget": finish_target}
         connection.execute(
-            "INSERT INTO ludo_matches (id, status, seat_count, is_public, entry_birr, fee_percent, state_json) VALUES (?, 'waiting', ?, 0, ?, ?, ?)",
-            (match_id, seat_count, entry_birr, fee_percent, json.dumps(state, separators=(",", ":"))),
+            "INSERT INTO ludo_matches (id, status, seat_count, is_public, entry_birr, finish_target, fee_percent, state_json) VALUES (?, 'waiting', ?, 0, ?, ?, ?, ?)",
+            (match_id, seat_count, entry_birr, finish_target, fee_percent, json.dumps(state, separators=(",", ":"))),
         )
         match = connection.execute("SELECT * FROM ludo_matches WHERE id = ?", (match_id,)).fetchone()
         result = _join_match(connection, match, user, turn_seconds, fee_percent, paid_matches)
@@ -440,11 +446,17 @@ def _settle_match(connection, match_id: str, match, state: dict):
         connection.execute("UPDATE ludo_players SET ranking = ? WHERE match_id = ? AND user_id = ?", (rank["rank"], match_id, rank["userId"]))
 
 
-def expire_due_turns(connection_factory, turn_seconds: int) -> None:
+def expire_due_turns(connection_factory, turn_seconds: int, match_id: str | None = None) -> None:
     """Auto-play one expired turn, then forfeit after three missed turns."""
     connection = connection_factory()
     try:
-        rows = connection.execute("SELECT id FROM ludo_matches WHERE status = 'active' AND turn_deadline <= ?", (time.time(),)).fetchall()
+        if match_id:
+            rows = connection.execute(
+                "SELECT id FROM ludo_matches WHERE id = ? AND status = 'active' AND turn_deadline <= ?",
+                (match_id, time.time()),
+            ).fetchall()
+        else:
+            rows = connection.execute("SELECT id FROM ludo_matches WHERE status = 'active' AND turn_deadline <= ?", (time.time(),)).fetchall()
         for due in rows:
             match_id = str(due["id"])
             with _transaction(connection):

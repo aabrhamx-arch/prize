@@ -298,6 +298,7 @@ if connection.backend == "sqlite":
 connection.executescript(SCHEMA)
 connection.executescript((ROOT / "server" / "ludo" / "migrations" / "001_ludo.sql").read_text(encoding="utf-8"))
 if connection.backend == "postgres":
+    connection.execute("ALTER TABLE ludo_matches ADD COLUMN IF NOT EXISTS finish_target INTEGER NOT NULL DEFAULT 4")
     deadline_column = connection.execute(
         "SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ludo_matches' AND column_name = 'turn_deadline'"
     ).fetchone()
@@ -311,6 +312,9 @@ if connection.backend == "postgres":
     )
     connection.execute("ALTER TABLE topups ADD COLUMN IF NOT EXISTS proof_data BYTEA")
 else:
+    match_columns = {row["name"] for row in connection.execute("PRAGMA table_info(ludo_matches)").fetchall()}
+    if "finish_target" not in match_columns:
+        connection.execute("ALTER TABLE ludo_matches ADD COLUMN finish_target INTEGER NOT NULL DEFAULT 4 CHECK(finish_target IN (1, 2, 4))")
     topup_columns = {row["name"] for row in connection.execute("PRAGMA table_info(topups)").fetchall()}
     if "proof_data" not in topup_columns:
         connection.execute("ALTER TABLE topups ADD COLUMN proof_data BLOB")
@@ -681,12 +685,13 @@ def api_ludo_matchmaking():
     body = request_body()
     seat_count = int_in_range(body.get("players", 4), 2, 4)
     entry_birr = int_in_range(body.get("entryBirr", 0), 0, 1_000_000)
-    if seat_count not in (2, 4) or entry_birr is None:
-        return jsonify(error="Choose a two or four player match and a valid entry amount."), 400
+    finish_target = int_in_range(body.get("finishTarget", 2), 1, 2)
+    if seat_count not in (2, 4) or entry_birr is None or finish_target not in (1, 2):
+        return jsonify(error="Choose a two or four player match, one- or two-pin finish, and valid entry amount."), 400
     try:
         match = ludo_service.matchmaking(
             get_db(), g.current_user, seat_count, entry_birr, LUDO_TURN_SECONDS,
-            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES,
+            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES, finish_target,
         )
         return jsonify(match=match)
     except ludo_service.LudoError as error:
@@ -700,12 +705,13 @@ def api_ludo_create_room():
     body = request_body()
     seat_count = int_in_range(body.get("players", 4), 2, 4)
     entry_birr = int_in_range(body.get("entryBirr", 0), 0, 1_000_000)
-    if seat_count not in (2, 4) or entry_birr is None:
-        return jsonify(error="Choose a two or four player room and a valid entry amount."), 400
+    finish_target = int_in_range(body.get("finishTarget", 2), 1, 2)
+    if seat_count not in (2, 4) or entry_birr is None or finish_target not in (1, 2):
+        return jsonify(error="Choose a two or four player room, one- or two-pin finish, and valid entry amount."), 400
     try:
         match = ludo_service.create_room(
             get_db(), g.current_user, seat_count, entry_birr, LUDO_TURN_SECONDS,
-            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES,
+            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES, finish_target,
         )
         return jsonify(match=match)
     except ludo_service.LudoError as error:
@@ -827,6 +833,21 @@ def api_ludo_websocket(ws):
                 if room_id:
                     ludo_hub.leave(room_id, client)
                     room_id = None
+            elif message_type == "timeout" and room_id:
+                connection = None
+                try:
+                    ludo_service.expire_due_turns(connect_db, LUDO_TURN_SECONDS, room_id)
+                    connection = connect_db()
+                    current_match = ludo_service.get_match(connection, room_id, user_id)
+                    client.send({"type": "state", "match": current_match})
+                except (ludo_service.LudoError, ValueError) as error:
+                    client.send({"type": "error", "error": str(error)})
+                except Exception:
+                    app.logger.exception("Could not process a client-requested Ludo timeout")
+                    client.send({"type": "error", "error": "The server could not advance this turn yet."})
+                finally:
+                    if connection is not None:
+                        connection.close()
             elif message_type == "action" and room_id:
                 connection = connect_db()
                 try:

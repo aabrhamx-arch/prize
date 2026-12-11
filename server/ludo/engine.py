@@ -102,9 +102,11 @@ class Game:
         self.board = Board(self.state)
 
     @staticmethod
-    def create_state(players: list[dict], turn_seconds: int = 45) -> dict:
+    def create_state(players: list[dict], turn_seconds: int = 45, finish_target: int = 2) -> dict:
         if len(players) not in (2, 4):
             raise RuleError("A Ludo match needs exactly two or four players.")
+        if finish_target not in (1, 2, 4):
+            raise RuleError("The finish target must be one, two, or four pins.")
         colors = ("red", "yellow") if len(players) == 2 else COLORS
         seats = []
         for index, player in enumerate(players):
@@ -130,6 +132,7 @@ class Game:
             "rankings": [],
             "lastEvent": {"type": "match_started", "message": "The match is on. Roll a six to bring a token out."},
             "turnSeconds": int(turn_seconds),
+            "finishTarget": int(finish_target),
         }
 
     def player_for(self, user_id: int) -> dict:
@@ -211,7 +214,35 @@ class Game:
         new_progress = movement["to"]
         reached_home = new_progress == FINISH_PROGRESS
 
-        if reached_home and all(progress == FINISH_PROGRESS for progress in player["tokens"]):
+        finish_target = int(self.state.get("finishTarget", 4))
+        if finish_target in (1, 2) and player["tokens"].count(FINISH_PROGRESS) >= finish_target:
+            player["rank"] = 1
+            self.state["winnerId"] = int(player["userId"])
+            self.state["rankings"].append({
+                "userId": int(player["userId"]), "name": player["name"],
+                "color": player["color"], "rank": 1,
+            })
+            for seat in self.state["players"]:
+                if seat.get("rank") is not None:
+                    continue
+                seat["rank"] = self._next_rank()
+                self.state["rankings"].append({
+                    "userId": int(seat["userId"]), "name": seat["name"],
+                    "color": seat["color"], "rank": int(seat["rank"]),
+                })
+            self.state["rankings"].sort(key=lambda ranking: ranking["rank"])
+            self.state["phase"] = "completed"
+            self.state["turnDeadline"] = None
+            self.state["dice"] = None
+            self.state["validMoves"] = []
+            self.state["lastEvent"] = {
+                "type": "match_complete", "userId": int(player["userId"]),
+                "captured": captured,
+                "message": f"{player['name']} wins after getting {finish_target} pin{'s' if finish_target != 1 else ''} home!",
+            }
+            return self.state
+
+        if finish_target == 4 and reached_home and all(progress == FINISH_PROGRESS for progress in player["tokens"]):
             player["rank"] = self._next_rank()
             self.state["rankings"].append({
                 "userId": int(player["userId"]), "name": player["name"],
@@ -328,8 +359,8 @@ class Game:
         return self.state
 
 
-def create_state(players: list[dict], turn_seconds: int = 45) -> dict:
-    return Game.create_state(players, turn_seconds)
+def create_state(players: list[dict], turn_seconds: int = 45, finish_target: int = 2) -> dict:
+    return Game.create_state(players, turn_seconds, finish_target)
 
 
 def roll(state: dict, user_id: int, value: int) -> dict:

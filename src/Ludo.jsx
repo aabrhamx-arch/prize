@@ -22,6 +22,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
   const [matchMode, setMatchMode] = useState('quick');
   const matchRef = useRef(null);
   const [seatCount, setSeatCount] = useState(2);
+  const [finishTarget, setFinishTarget] = useState(2);
   const [entryBirr, setEntryBirr] = useState(100);
   const [busy, setBusy] = useState(false);
   const [rolling, setRolling] = useState(false);
@@ -246,7 +247,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     setMatchMode(privateRoom ? 'private' : 'quick');
     try {
       const response = await api(privateRoom ? '/api/ludo/rooms' : '/api/ludo/matchmaking', {
-        method: 'POST', body: JSON.stringify({ players: seatCount, entryBirr: paid ? Number(entryBirr || 0) : 0 }),
+        method: 'POST', body: JSON.stringify({ players: seatCount, entryBirr: paid ? Number(entryBirr || 0) : 0, finishTarget }),
       });
       setMatch(response.match);
       setMatchMode(response.match.isPublic === false ? 'private' : 'quick');
@@ -351,6 +352,17 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
     };
   }, [waiting, active, match?.matchId]);
 
+  useEffect(() => {
+    if (!active || !isMyTurn || !turnExpired || socketState !== 'live') return undefined;
+    const socket = socketRef.current;
+    const requestServerAutoPlay = () => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'timeout' }));
+    };
+    requestServerAutoPlay();
+    const retry = window.setInterval(requestServerAutoPlay, 1500);
+    return () => window.clearInterval(retry);
+  }, [active, isMyTurn, turnExpired, socketState, match?.matchId, turnDeadline]);
+
   const openHistoricalMatch = async (historyMatch) => {
     try {
       const result = await api(`/api/ludo/matches/${encodeURIComponent(historyMatch.id)}`);
@@ -375,13 +387,14 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
       <section className="ludo-panel ludo-create-panel"><div className="ludo-panel-title"><span className="ludo-panel-icon"><Swords size={18} /></span><div><span className="eyebrow">FIND YOUR TABLE</span><h3>Start a match</h3></div></div>
         <p>Quick match seats you with players looking for the same game. Create a private room to invite people with a link.</p>
         <div className="ludo-mode-picker"><span>PLAYERS</span><div>{[2,4].map((count) => <button key={count} type="button" className={seatCount === count ? 'selected' : ''} onClick={() => setSeatCount(count)}><Users size={14} />{count} players</button>)}</div></div>
+        <div className="ludo-mode-picker"><span>GAME ENDS WHEN</span><div>{[1,2].map((count) => <button key={count} type="button" className={finishTarget === count ? 'selected' : ''} onClick={() => setFinishTarget(count)}><Trophy size={14} />{count} pin{count === 1 ? '' : 's'} finishes</button>)}</div></div>
         {paid && <div className="ludo-stake-picker"><label className="ludo-entry-field">Entry per player <span><i>Br</i><input type="number" min="0" max="1000000" step="1" value={entryBirr} onChange={(event) => setEntryBirr(event.target.value)} /></span></label><div className="ludo-stake-presets">{[0, 10, 20, 50, 100, 200, 500].map((amount) => <button type="button" key={amount} className={selectedEntry === amount ? 'selected' : ''} onClick={() => setEntryBirr(amount)}>{amount === 0 ? 'Free' : `${amount} Br`}</button>)}</div><div className="ludo-payout-breakdown"><div><span>Entry each</span><b>Br {selectedEntry.toLocaleString('en-US')}</b></div><div><span>Total pot</span><b>Br {selectedPot.toLocaleString('en-US')}</b></div><div><span>Service fee ({feePercent}%)</span><b>− Br {selectedFee.toLocaleString('en-US')}</b></div><div className="winner-payout"><span>Winner receives</span><b>Br {selectedPrize.toLocaleString('en-US')}</b></div><small>Entry is charged only when the table fills. Leave before the match starts to return to the lobby without a charge.</small></div></div>}
         {!paid && <div className="ludo-free-note"><BadgeCheck size={15} /> Free matches are on. Paid entries are disabled in this deployment.</div>}
         <div className="ludo-lobby-actions"><button className="button button-lime" disabled={busy} onClick={() => startMatch(false)}><Gamepad2 size={16} />{busy ? 'Finding players…' : 'Find a quick match'}</button><button className="button button-soft" disabled={busy} onClick={() => startMatch(true)}><Link2 size={15} /> Create invite room</button></div>
-        <div className="ludo-rules-note"><LockKeyhole size={14} /><span>Roll a six to leave home. Bring all four tokens home to win. The game server checks every move.</span></div>
+        <div className="ludo-rules-note"><LockKeyhole size={14} /><span>Roll a six to leave home. The first player to bring {finishTarget} pin{finishTarget === 1 ? '' : 's'} home wins. The server checks every move.</span></div>
       </section>
       <section className="ludo-panel ludo-open-rooms"><div className="ludo-panel-title"><span className="ludo-panel-icon blue"><Users size={18} /></span><div><span className="eyebrow">OPEN TABLES</span><h3>Join a room</h3></div><button className="quiet-icon" title="Refresh rooms" onClick={() => refresh().catch((error) => setMessage(error.message))}><RefreshCw size={15} /></button></div>
-        {snapshot.openRooms?.length ? <div className="ludo-room-list">{snapshot.openRooms.map((room) => { const pot = Number(room.entry_birr) * Number(room.seat_count); const prize = pot - Math.floor(pot * feePercent / 100); return <article className="ludo-room-row" key={room.id}><div className="ludo-room-avatars">{Array.from({ length: room.players }, (_, index) => <i key={index} className={`room-avatar room-color-${index}`} />)}<i className="room-empty" /></div><div className="ludo-room-copy"><strong>{room.seat_count}-player table</strong><span>{room.players}/{room.seat_count} seats · {room.entry_birr ? `Br ${room.entry_birr} each · Br ${prize} prize` : 'Free match'}</span></div><button className="button button-soft button-small" disabled={busy || room.joined} onClick={() => openRoom(room)}>{room.joined ? 'Joined' : 'Join'} <ArrowRight size={13} /></button></article>; })}</div> : <div className="ludo-empty-rooms"><span className="empty-dice">⚄</span><strong>No public tables are waiting</strong><small>Start a quick match or share a private room link.</small></div>}
+        {snapshot.openRooms?.length ? <div className="ludo-room-list">{snapshot.openRooms.map((room) => { const pot = Number(room.entry_birr) * Number(room.seat_count); const prize = pot - Math.floor(pot * feePercent / 100); return <article className="ludo-room-row" key={room.id}><div className="ludo-room-avatars">{Array.from({ length: room.players }, (_, index) => <i key={index} className={`room-avatar room-color-${index}`} />)}<i className="room-empty" /></div><div className="ludo-room-copy"><strong>{room.seat_count}-player table</strong><span>{room.players}/{room.seat_count} seats · {room.finish_target}-pin finish · {room.entry_birr ? `Br ${room.entry_birr} each · Br ${prize} prize` : 'Free match'}</span></div><button className="button button-soft button-small" disabled={busy || room.joined} onClick={() => openRoom(room)}>{room.joined ? 'Joined' : 'Join'} <ArrowRight size={13} /></button></article>; })}</div> : <div className="ludo-empty-rooms"><span className="empty-dice">⚄</span><strong>No public tables are waiting</strong><small>Start a quick match or share a private room link.</small></div>}
         {snapshot.history?.length > 0 && <div className="ludo-recent-history"><span className="eyebrow">RECENT MATCHES</span>{snapshot.history.slice(0, 4).map((item) => <div key={item.id}><span className={`history-color ${item.color}`} /><strong>{item.rank === 1 ? '1st place' : item.rank ? `${item.rank}${item.rank === 2 ? 'nd' : item.rank === 3 ? 'rd' : 'th'} place` : 'Finished'}</strong><small>{item.seatCount}-player · {item.entryBirr ? `Br ${item.entryBirr}` : 'Free'}</small></div>)}</div>}
       </section>
     </div>}
@@ -418,7 +431,7 @@ export default function LudoPage({ api, profile, config, initData, devUser, star
       <div className="classic-match-title">
         <span className="classic-eyebrow">{match.seatCount}-PLAYER CLASSIC LUDO · {match.entryBirr ? `BR ${Number(match.entryBirr).toLocaleString('en-US')} ENTRY EACH` : 'FREE PLAY'}</span>
         <strong>{turnExpired ? 'Auto-playing this turn…' : isMyTurn ? 'Your turn' : `${current?.name || 'Opponent'} is playing`}</strong>
-        <small>{match.entryBirr > 0 ? `Pot Br ${(match.entryBirr * match.seatCount).toLocaleString('en-US')} · ${match.feePercent}% service fee · Br ${Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')} winner prize` : 'Bring all four pieces home to win.'}</small>
+        <small>{match.entryBirr > 0 ? `Pot Br ${(match.entryBirr * match.seatCount).toLocaleString('en-US')} · ${match.feePercent}% service fee · Br ${Math.floor(match.entryBirr * match.seatCount * (100 - match.feePercent) / 100).toLocaleString('en-US')} winner prize` : ''}{match.entryBirr > 0 ? ' · ' : ''}First to {match.finishTarget || 4} pin{(match.finishTarget || 4) === 1 ? '' : 's'} home wins.</small>
       </div>
 
       <div className="classic-turn-summary">

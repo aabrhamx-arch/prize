@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS ludo_matches (
   seat_count INTEGER NOT NULL CHECK(seat_count IN (2, 4)),
   is_public INTEGER NOT NULL DEFAULT 1,
   entry_birr INTEGER NOT NULL DEFAULT 0 CHECK(entry_birr >= 0),
+  finish_target INTEGER NOT NULL DEFAULT 4 CHECK(finish_target IN (1, 2, 4)),
   fee_percent INTEGER NOT NULL DEFAULT 10 CHECK(fee_percent BETWEEN 0 AND 50),
   state_json TEXT NOT NULL,
   turn_deadline DOUBLE PRECISION,
