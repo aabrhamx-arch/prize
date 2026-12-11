@@ -47,7 +47,7 @@ The bot's `/start` command opens the mini app and offers a Telegram contact-shar
 
 The player navigation includes eight quick-play demos: Crash, Bingo 75, Bingo 90, Lucky Dice, Roulette, Lucky Slots, Plinko, and Mines. Arcade rounds use a separate demo-credit balance and history; they never read or change the Birr wallet, contribute to prize draws, or create withdrawals. Each player starts with 1,000 demo credits and can refill to 1,000 once every 24 hours when below that amount. Game outcomes and round records are processed and stored by the server.
 
-Ludo has been removed from the player navigation, arcade catalog, and Telegram bot. New matchmaking, room creation, and joining are disabled. Existing match records and database tables are retained, and the server timeout worker remains available to finish matches that were already active.
+The supplied classic Ludo HTML is stored at `public/ludo-classic.html` and is embedded unchanged in the app. Players can open it from the Ludo navigation item, the Arcade catalog, or the Telegram bot's **Play Ludo** button. Its original browser game rules and local Human/Computer seat choices are preserved. This standalone game does not use the AB Prize wallet or the server matchmaking API; backend Ludo matchmaking remains disabled.
 
 ## Deploy on Render
 

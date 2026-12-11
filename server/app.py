@@ -1410,8 +1410,13 @@ def frontend_files(filename: str):
 
 
 def bot_keyboard(web_url: str) -> dict:
+    parsed = urllib.parse.urlsplit(web_url)
+    query = [(key, value) for key, value in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True) if key != "game"]
+    query.append(("game", "ludo"))
+    ludo_url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
     return {
         "keyboard": [
+            [{"text": "🎲 Play Ludo", "web_app": {"url": ludo_url}}],
             [{"text": "🎟 Open AB Prize", "web_app": {"url": web_url}}],
             [{"text": "📲 Share / update my contact", "request_contact": True}],
         ],
