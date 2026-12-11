@@ -43,18 +43,7 @@
 @media(max-width:800px){.arcade-discovery-bar{align-items:stretch;flex-direction:column;gap:7px}.arcade-search{width:100%}.arcade-search input{width:100%}.arcade-crash-layout,.arcade-room-layout{grid-template-columns:1fr}.arcade-control-panel{order:-1}.arcade-live-stage{min-height:330px}}
 @media(max-width:560px){.arcade-page-head{align-items:flex-start;flex-direction:column;gap:9px}.arcade-page-head h2{font-size:21px}.arcade-page-head .arcade-refill{min-height:31px}.arcade-balance-strip{gap:7px;padding:10px}.arcade-wallet-note{width:100%;margin:0 0 0 41px;font-size:7px}.arcade-balance-divider,.arcade-balance-last{display:none}.arcade-catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.arcade-art{height:116px}.arcade-card-copy{padding:8px}.arcade-card-copy strong{font-size:9px}.arcade-catalog-card.list-view{grid-template-columns:125px 1fr}.arcade-catalog-card.list-view .arcade-art{height:72px}.arcade-history-head,.arcade-history-table-row{grid-template-columns:1.2fr .75fr .9fr .9fr 1fr;gap:3px}.arcade-history-head{font-size:5px}.arcade-history-table-row{font-size:6px;padding:7px 3px}.arcade-history-table-row strong,.arcade-history-table-row b{font-size:6px}.arcade-room-heading{align-items:flex-start}.arcade-room-heading h2{font-size:18px}.arcade-room-balance{font-size:7px;padding:6px}.arcade-room-top{gap:8px}.arcade-room-top>span{font-size:6px}.arcade-live-stage{min-height:290px}.crash-chart{inset:37px 9px 35px}.crash-multiplier{font-size:40px}.arcade-live-stage.game-stage{min-height:310px;padding:42px 9px 13px}.stage-bingo-card{grid-template-columns:repeat(5,31px);gap:3px;padding:7px}.stage-bingo-card>span{height:27px;font-size:7px}.stage-bingo-card.bingo90{grid-template-columns:repeat(9,23px)}.stage-bingo-card.bingo90>span{height:22px;font-size:6px}.stage-wheel{height:176px;width:176px}.stage-wheel>span{height:53px;width:53px}.arcade-control-panel{padding:12px}.arcade-room-history{padding:10px}.arcade-room-history-list>div{grid-template-columns:.4fr 1.3fr .85fr .85fr .9fr;font-size:5px}.arcade-room-history-list b{font-size:6px}}
 
-/* Compact mobile game catalog and live Ludo tile */
-.arcade-ludo-board{position:relative;width:min(58%,142px);aspect-ratio:1;margin:auto;border:4px solid #f7f8fa;border-radius:17px;background:conic-gradient(from -45deg at 50% 50%,#f04d61 0 25%,#42c97d 25% 50%,#f3ca45 50% 75%,#3c92ec 75%);box-shadow:0 12px 30px #0009,inset 0 0 0 1px #fff8;transform:rotate(-7deg)}
-.arcade-ludo-board:before{position:absolute;content:"";inset:0;background:linear-gradient(90deg,transparent 0 39%,#f9faf6 39% 61%,transparent 61%),linear-gradient(0deg,transparent 0 39%,#f9faf6 39% 61%,transparent 61%);clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}
-.arcade-ludo-board>i{position:absolute;z-index:1;width:22%;height:22%;border:2px solid #fff;border-radius:50%;background:#fff8;box-shadow:inset 0 1px 3px #0004}
-.arcade-ludo-board>i:nth-child(1){top:10%;left:10%}.arcade-ludo-board>i:nth-child(2){top:10%;right:10%}.arcade-ludo-board>i:nth-child(3){bottom:10%;left:10%}.arcade-ludo-board>i:nth-child(4){right:10%;bottom:10%}
-.arcade-ludo-board>b{position:absolute;z-index:2;left:50%;top:50%;width:37%;height:37%;display:grid;place-items:center;border:2px solid #fff;border-radius:10px;background:linear-gradient(145deg,#fff,#bec8cd);color:#253340;font-size:clamp(18px,3vw,34px);box-shadow:0 5px 13px #0006;transform:translate(-50%,-50%) rotate(7deg)}
-.ludo-live-tag{position:absolute;top:9px;left:9px;display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid #54e2af47;border-radius:999px;background:#071b16d9;color:#6ce5b6;font-size:7px;font-weight:800;letter-spacing:.12em}
-.ludo-live-tag i{width:5px;height:5px;border-radius:50%;background:#59e2ae;box-shadow:0 0 8px #5ce2b2;animation:arcade-live-blink 1.2s infinite}
-.ludo-live-art{background:radial-gradient(ellipse at 50% 80%,#217655aa,transparent 55%),linear-gradient(145deg,#0d1c21,#071011)}
-.ludo-catalog-card{cursor:pointer}
-.ludo-catalog-card:hover .arcade-ludo-board{transform:rotate(0) scale(1.04)}
-@keyframes arcade-live-blink{50%{opacity:.35}}
+/* Compact mobile game catalog */
 @media(max-width:560px){
  .arcade-catalog-grid:not(.list-view){grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
  .arcade-catalog-card:not(.list-view) .arcade-art{height:auto;aspect-ratio:1.12;min-height:82px}
@@ -63,13 +52,10 @@
  .arcade-catalog-card:not(.list-view) .arcade-card-copy strong{display:block;overflow:hidden;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
  .arcade-catalog-card:not(.list-view) .arcade-card-copy span:not(.arcade-card-launch){overflow:hidden;font-size:7px;text-overflow:ellipsis;white-space:nowrap}
  .arcade-catalog-card:not(.list-view) .arcade-demo-badge,.arcade-catalog-card:not(.list-view) .arcade-max-badge{font-size:6px;padding:3px 5px}
- .arcade-ludo-board{width:68%;border-width:3px;border-radius:13px}
- .ludo-live-tag{top:5px;left:5px;padding:4px 5px;font-size:6px}
 }
 @media(max-width:390px){
  .arcade-catalog-grid:not(.list-view){gap:5px}
  .arcade-catalog-card:not(.list-view) .arcade-card-copy{padding:6px}
  .arcade-catalog-card:not(.list-view) .arcade-card-copy strong{font-size:8px}
  .arcade-catalog-card:not(.list-view) .arcade-card-copy span:not(.arcade-card-launch){font-size:6px}
- .arcade-ludo-board{width:70%}
 }
