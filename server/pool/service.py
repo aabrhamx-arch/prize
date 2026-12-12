@@ -568,7 +568,7 @@ def expire_due_turns(connection_factory, turn_seconds, match_id=None):
         if match_id:
             rows = connection.execute("SELECT id FROM pool_matches WHERE id = ? AND status = 'active'", (match_id,)).fetchall()
         else:
-            rows = connection.execute("SELECT id FROM pool_matches WHERE status = 'active' AND (turn_deadline <= ? OR state_json LIKE '%verifyDeadline%')", (now,)).fetchall()
+            rows = connection.execute("SELECT id FROM pool_matches WHERE status = 'active' AND (turn_deadline <= ? OR state_json LIKE ?)", (now, "%verifyDeadline%")).fetchall()
         for item in rows:
             room_id = str(item["id"])
             result = None
