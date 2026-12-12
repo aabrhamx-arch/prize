@@ -204,34 +204,48 @@
     }
   }
 
-  function setChoices(x, y, depth, matados, oldX, oldY, isKing) {
-    if (depth > 10) return;
+  function setChoices(x, y, depth, matados, oldX, oldY, isKing, route) {
+    if (depth > 13) return false;
     isKing = isKing || (player === RED && y === 0) || (player === BLACK && y === N - 1);
-    // dirs: [dx, dy]; up = -1, down = +1
-    var dirs = [];
-    if (player === RED || isKing) dirs.push([-1, -1], [1, -1]);
-    if (player === BLACK || isKing) dirs.push([-1, 1], [1, 1]);
+    route = route || [{ x: x, y: y }];
+    var foundCapture = false;
+    // Men move forward, but captures are allowed in every diagonal direction.
+    var dirs = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+    function visited(px, py) {
+      return route.some(function (pos) { return pos.x === px && pos.y === py; });
+    }
+    function virtualPieceAt(px, py) {
+      if (px === x && py === y) return { player: player };
+      if ((selected && px === selected.x && py === selected.y) || visited(px, py)) return null;
+      var piece = board[py][px];
+      return piece && matados.indexOf(piece) !== -1 ? null : piece;
+    }
     dirs.forEach(function (d) {
       var nx = x + d[0], ny = y + d[1];
       if (nx < 0 || nx >= N || ny < 0 || ny >= N) return;
-      var near = board[ny][nx];
-      if (near.player) {
+      var near = virtualPieceAt(nx, ny);
+      if (near && near.player) {
         if (near.player === player) return;
         var fx = x + 2 * d[0], fy = y + 2 * d[1];
-        if (fx < 0 || fx >= N || fy < 0 || fy >= N) return;
-        if (fx === oldX && fy === oldY) return;
-        var far = board[fy][fx];
-        if (!far.player) {
-          far.isChoice = true;
-          var jumpers = matados.slice(0);
-          if (jumpers.indexOf(near) === -1) jumpers.push(near);
-          far.matados = jumpers;
-          setChoices(fx, fy, depth + 1, jumpers, x, y, isKing);
+        if (fx < 0 || fx >= N || fy < 0 || fy >= N || visited(fx, fy)) return;
+        var far = virtualPieceAt(fx, fy);
+        if (!far || !far.player) {
+          foundCapture = true;
+          var jumpers = matados.concat([near]);
+          var nextKing = isKing || (player === RED && fy === 0) || (player === BLACK && fy === N - 1);
+          var canContinue = setChoices(fx, fy, depth + 1, jumpers, x, y, nextKing, route.concat([{ x: fx, y: fy }]));
+          // A player must finish the complete capture sequence with this piece.
+          if (!canContinue) {
+            far.isChoice = true;
+            far.matados = jumpers;
+          }
         }
-      } else if (depth === 1) {
-        near.isChoice = true;
+      } else if (depth === 1 && !visited(nx, ny) && (isKing || (player === RED && d[1] < 0) || (player === BLACK && d[1] > 0))) {
+        near = board[ny][nx];
+        if (!near.player) near.isChoice = true;
       }
     });
+    return foundCapture;
   }
 
   /* ---- real recorded piece sounds (embedded mp3, from Lichess "standard" set, AGPLv3+) ---- */

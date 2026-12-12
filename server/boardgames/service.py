@@ -290,21 +290,34 @@ def _allowed_direction(piece, dy):
     return piece.isupper() or (piece == "r" and dy < 0) or (piece == "b" and dy > 0)
 
 
+def _checkers_can_capture(board, square, color):
+    x, y = square % 8, square // 8
+    for dy in (-1, 1):
+        for dx in (-1, 1):
+            mx, my = x + dx, y + dy
+            tx, ty = x + 2 * dx, y + 2 * dy
+            if not (0 <= mx < 8 and 0 <= my < 8 and 0 <= tx < 8 and 0 <= ty < 8):
+                continue
+            victim = board[my * 8 + mx]
+            if victim and victim.lower() != color and not board[ty * 8 + tx]:
+                return True
+    return False
+
+
 def _checkers_has_move(board, seat):
     color = "r" if seat == 0 else "b"
     for index, piece in enumerate(board):
         if not piece or piece.lower() != color:
             continue
         x, y = index % 8, index // 8
-        dirs = [-1, 1] if piece.isupper() else ([-1] if color == "r" else [1])
-        for dy in dirs:
+        if _checkers_can_capture(board, index, color):
+            return True
+        for dy in (-1, 1):
             for dx in (-1, 1):
                 nx, ny = x + dx, y + dy
-                if 0 <= nx < 8 and 0 <= ny < 8 and not board[ny * 8 + nx]:
-                    return True
-                jx, jy = x + dx * 2, y + dy * 2
-                if 0 <= jx < 8 and 0 <= jy < 8 and board[ny * 8 + nx] and board[ny * 8 + nx].lower() != color and not board[jy * 8 + jx]:
-                    return True
+                if 0 <= nx < 8 and 0 <= ny < 8:
+                    if not board[ny * 8 + nx] and _allowed_direction(piece, dy):
+                        return True
     return False
 
 
@@ -331,7 +344,7 @@ def _apply_checkers_move(state, action, seat):
             victim = _index_to_square(capture)
             vx, vy = victim % 8, victim // 8
             nx, ny = cx + (vx - cx) * 2, cy + (vy - cy) * 2
-            if abs(vx - cx) != 1 or abs(vy - cy) != 1 or not _allowed_direction(moving_piece, ny - cy):
+            if abs(vx - cx) != 1 or abs(vy - cy) != 1:
                 raise BoardGameError("That capture is not a legal Checkers move.")
             landing = ny * 8 + nx
             if not (0 <= nx < 8 and 0 <= ny < 8) or board[victim] == "" or board[victim].lower() == color or board[landing] != "":
@@ -344,6 +357,8 @@ def _apply_checkers_move(state, action, seat):
             cx, cy = nx, ny
         if cx != dx or cy != dy:
             raise BoardGameError("The capture path does not end on that square.")
+        if _checkers_can_capture(board, dest, color):
+            raise BoardGameError("Continue capturing with the same piece before ending your turn.")
     else:
         step_x, step_y = dx - sx, dy - sy
         if abs(step_x) != 1 or abs(step_y) != 1 or not _allowed_direction(piece, step_y) or board[dest] != "":
