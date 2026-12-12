@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Clock3, Coins, Copy, Frown, Gamepad2, History, Link2, LockKeyhole, PartyPopper, Plus, RefreshCw, RotateCw, ShieldCheck, Smartphone, Swords, Trophy, Users, Wifi, WifiOff, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Clock3, Coins, Copy, Frown, Gamepad2, History, Link2, LockKeyhole, PartyPopper, Plus, RefreshCw, ShieldCheck, Swords, Trophy, Users, Wifi, WifiOff, X } from 'lucide-react';
 import './pool.css';
 
 const formatBirr = (value) => `Br ${Number(value || 0).toLocaleString('en-US')}`;
@@ -16,13 +16,32 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
   const [busy, setBusy] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
   const [dismissedResultFor, setDismissedResultFor] = useState('');
-  const [mobileLandscapeView, setMobileLandscapeView] = useState(true);
   const [error, setError] = useState('');
   const [clockNow, setClockNow] = useState(() => performance.now());
   const serverClockRef = useRef({ epochSeconds: Date.now() / 1000, monotonicMs: performance.now() });
   const userId = Number(profile?.id);
 
+  const enterPoolDisplay = useCallback(() => {
+    const telegram = window.Telegram?.WebApp;
+    try { telegram?.requestFullscreen?.(); } catch { /* CSS landscape fallback still works. */ }
+    try { telegram?.unlockOrientation?.(); } catch { /* Some Telegram clients do not support orientation controls. */ }
+    try {
+      const landscapeLock = window.screen?.orientation?.lock?.('landscape');
+      landscapeLock?.catch?.(() => {});
+    } catch { /* Unsupported orientation lock falls back to the rotated game frame. */ }
+  }, []);
+
+  const restorePoolDisplay = useCallback(() => {
+    try { window.screen?.orientation?.unlock?.(); } catch { /* Ignore unsupported unlock. */ }
+    try { window.Telegram?.WebApp?.unlockOrientation?.(); } catch { /* Ignore unsupported Telegram orientation controls. */ }
+    try { window.Telegram?.WebApp?.exitFullscreen?.(); } catch { /* Ignore unsupported fullscreen exit. */ }
+  }, []);
+
   useEffect(() => { matchRef.current = match; }, [match]);
+
+  useEffect(() => {
+    if (['completed', 'disputed'].includes(match?.status)) restorePoolDisplay();
+  }, [match?.status, restorePoolDisplay]);
 
   const refresh = useCallback(async () => {
     const result = await api('/api/pool/bootstrap');
@@ -108,7 +127,6 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
           serverClockRef.current = { epochSeconds: Number(next.serverNow || Date.now() / 1000), monotonicMs: performance.now() };
           socket.send(JSON.stringify({ type: 'subscribe', matchId: next.matchId }));
           setMatch(next);
-          setMobileLandscapeView(true);
           setRematchBusy(false);
           refresh().catch(() => {});
           return;
@@ -120,6 +138,7 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
           serverClockRef.current = { epochSeconds: Number(next.serverNow || Date.now() / 1000), monotonicMs: performance.now() };
           if (next.status === 'cancelled') {
             setMatch(null);
+            restorePoolDisplay();
             setError(next.message || 'The quick match search expired. No entry was charged.');
             clearRoomLink();
             refresh().catch(() => {});
@@ -146,7 +165,7 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
     };
     connect();
     return () => { stopped = true; clearTimeout(retryTimer); socket?.close(); socketRef.current = null; };
-  }, [initData, config?.devMode, devUser, configureFrame, postFrame, refresh, clearRoomLink]);
+  }, [initData, config?.devMode, devUser, configureFrame, postFrame, refresh, clearRoomLink, restorePoolDisplay]);
 
   useEffect(() => {
     if (!match?.matchId || !authenticatedRef.current || socketRef.current?.readyState !== WebSocket.OPEN) return;
@@ -193,22 +212,22 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
   }, [configureFrame, postFrame]);
 
   const startMatch = async (privateRoom = false) => {
+    enterPoolDisplay();
     setBusy(true); setError('');
     try {
       const response = await api(privateRoom ? '/api/pool/rooms' : '/api/pool/matchmaking', { method: 'POST', body: JSON.stringify({ entryBirr: paid ? Number(entryBirr || 0) : 0 }) });
       setMatch(response.match);
-      setMobileLandscapeView(true);
       await refresh();
     } catch (startError) { setError(startError.message || 'Could not create the Pool match.'); }
     finally { setBusy(false); }
   };
 
   const joinRoom = async (roomId) => {
+    enterPoolDisplay();
     setBusy(true); setError('');
     try {
       const response = await api(`/api/pool/matches/${encodeURIComponent(roomId)}/join`, { method: 'POST', body: '{}' });
       setMatch(response.match);
-      setMobileLandscapeView(true);
       await refresh();
     } catch (joinError) { setError(joinError.message || 'Could not join that Pool room.'); }
     finally { setBusy(false); }
@@ -216,12 +235,12 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
 
   const playAgain = async () => {
     if (!match?.matchId || match.status !== 'completed') return;
+    enterPoolDisplay();
     setRematchBusy(true); setError('');
     try {
       const response = await api(`/api/pool/matches/${encodeURIComponent(match.matchId)}/rematch`, { method: 'POST', body: '{}' });
       setMatch(response.match);
       if (response.match.status === 'active') {
-        setMobileLandscapeView(true);
         socketRef.current?.send(JSON.stringify({ type: 'subscribe', matchId: response.match.matchId }));
         setDismissedResultFor(match.matchId);
         await refresh();
@@ -238,6 +257,7 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
       await api(`/api/pool/matches/${encodeURIComponent(match.matchId)}/leave`, { method: 'POST', body: '{}' });
       socketRef.current?.send(JSON.stringify({ type: 'unsubscribe' }));
       setMatch(null);
+      restorePoolDisplay();
       clearRoomLink();
       await refresh();
     } catch (leaveError) { setError(leaveError.message); }
@@ -279,8 +299,8 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
       <div className="pool-match-toolbar"><div><span className="eyebrow">2-PLAYER ONLINE MATCH · {formatBirr(entry)} ENTRY EACH</span><h3>{match.status === 'active' ? (myTurn ? 'Your shot.' : `${match.players?.[match.currentPlayerIndex]?.name || 'Opponent'} is shooting.`) : match.message || (match.status === 'disputed' ? 'Table replay did not match.' : 'Match complete.')}</h3><p>Pot {formatBirr(pot)} · {feePercent}% fee · Winner {formatBirr(prize)}</p></div><div className="pool-toolbar-actions"><span className="pool-pot-pill"><Coins size={14} /> {formatBirr(snapshot.balance)}</span>{match.status === 'active' && <><button className="button button-soft" onClick={copyInvite}><Link2 size={15} /> Invite</button><button className="pool-leave-button" disabled={busy} onClick={leaveRoom}><ArrowLeft size={15} /> Leave table</button></>}</div></div>
       {match.status === 'active' && <div className={`pool-turn-banner ${myTurn ? 'your-turn' : ''}`}><span><i /> {match.pendingShot ? 'Confirming shot replay…' : myTurn ? 'Your turn to shoot' : 'Opponent’s turn'}</span>{match.pendingShot ? <strong>SHOT IN MOTION</strong> : <strong><Clock3 size={14} /> {String(Math.floor(turnLeft / 60)).padStart(2, '0')}:{String(turnLeft % 60).padStart(2, '0')}</strong>}<small>TURN {Number(match.turn || 1)}</small></div>}
       <div className="pool-players-row">{(match.players || []).map((player, index) => <div className={`pool-player-chip ${index === match.currentPlayerIndex && match.status === 'active' ? 'active' : ''}`} key={player.userId}><span>{index === 0 ? '●' : '○'}</span><div><strong>{player.name}{Number(player.userId) === userId ? ' · You' : ''}</strong><small>{index === match.currentPlayerIndex && match.status === 'active' ? 'At the table' : Number(player.userId) === Number(match.winnerId) ? 'Winner' : 'Player'}</small></div></div>)}</div>
-      <iframe ref={frameRef} key={`${match.matchId}-${ownSeat}`} className={`pool-game-frame${mobileLandscapeView ? ' pool-game-frame-landscape' : ''}`} src={`/pool-8ball.html?online=1&turn=${Number(snapshot.turnSeconds || config?.poolTurnSeconds || 180)}`} title="Online 8-ball Pool game" sandbox="allow-scripts allow-modals" allow="autoplay" onLoad={() => configureFrame(match)} />
-      {['completed', 'disputed'].includes(match.status) && <div className="pool-result-bar"><Trophy size={18} /><strong>{match.message}</strong><span>{match.status === 'disputed' ? 'Entry returned to both players.' : `Winner prize ${formatBirr(prize)}.`}</span>{match.status === 'completed' && <button className="button button-primary" disabled={rematchBusy || hasRequestedRematch} onClick={playAgain}>{hasRequestedRematch ? 'Waiting for opponent…' : 'Play again'}</button>}<button className="button button-soft" onClick={() => { setMatch(null); clearRoomLink(); refresh().catch(() => {}); }}>Pool lobby <ArrowRight size={15} /></button></div>}
+      <iframe ref={frameRef} key={`${match.matchId}-${ownSeat}`} className={`pool-game-frame${match.status === 'active' ? ' pool-game-frame-landscape' : ''}`} src={`/pool-8ball.html?online=1&turn=${Number(snapshot.turnSeconds || config?.poolTurnSeconds || 180)}`} title="Online 8-ball Pool game" sandbox="allow-scripts allow-modals" allow="autoplay" onLoad={() => configureFrame(match)} />
+      {['completed', 'disputed'].includes(match.status) && <div className="pool-result-bar"><Trophy size={18} /><strong>{match.message}</strong><span>{match.status === 'disputed' ? 'Entry returned to both players.' : `Winner prize ${formatBirr(prize)}.`}</span>{match.status === 'completed' && <button className="button button-primary" disabled={rematchBusy || hasRequestedRematch} onClick={playAgain}>{hasRequestedRematch ? 'Waiting for opponent…' : 'Play again'}</button>}<button className="button button-soft" onClick={() => { restorePoolDisplay(); setMatch(null); clearRoomLink(); refresh().catch(() => {}); }}>Pool lobby <ArrowRight size={15} /></button></div>}
     </section>}
     {!match && <>
       <section className="pool-wallet-strip"><div className="pool-wallet-icon"><ShieldCheck size={18} /></div><div><small>AVAILABLE BALANCE</small><strong>{formatBirr(snapshot.balance)}</strong>{snapshot.lockedStake > 0 && <span><LockKeyhole size={12} /> {formatBirr(snapshot.lockedStake)} held in live matches</span>}</div><div className="pool-wallet-actions"><button className="button button-lime" onClick={onOpenTopUp}><Plus size={15} /> Add funds</button><button className="button button-soft" onClick={() => refresh().catch((refreshError) => setError(refreshError.message))}><RefreshCw size={15} /> Refresh</button></div></section>
@@ -304,15 +324,5 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
         <button className="pool-result-close-text" onClick={() => setDismissedResultFor(match.matchId)}>Close</button>
       </section>
     </div>}
-    {match && mobileLandscapeView && <>
-      <div className="pool-landscape-prompt" role="status">
-        <div className="pool-rotate-illustration" aria-hidden="true"><Smartphone size={46} /><RotateCw size={24} /></div>
-        <span className="eyebrow">8-BALL POOL</span>
-        <h3>Turn your phone sideways</h3>
-        <p>The table opens in landscape. Rotate your phone to continue playing.</p>
-        <button className="button button-soft" onClick={() => setMobileLandscapeView(false)}>Continue in portrait</button>
-      </div>
-      <button className="pool-landscape-exit" aria-label="Exit full-screen table view" title="Exit table view" onClick={() => setMobileLandscapeView(false)}><X size={18} /></button>
-    </>}
   </div>;
 }

@@ -48,19 +48,25 @@ canvas{width:100%;height:auto;display:block;touch-action:none;cursor:crosshair;f
  header>div:first-child{display:none}
  .players{flex:1;min-width:0}
  .p{flex:1;min-width:0;padding:4px 8px}
- .chips{min-height:14px;overflow:hidden}
- .chip{flex:0 0 16px;width:16px;height:16px;font-size:8px;line-height:16px}
- #snd{flex:none;padding:5px 9px;font-size:12px}
- main{flex:1;min-height:0;max-width:none;width:100%;margin:5px auto;gap:8px;flex-wrap:nowrap;justify-content:initial}
- .side{flex:0 0 42px;width:42px;font-size:9px}
- #meter{width:24px;height:min(145px,48dvh)}
- #meter .trk{left:6px;right:auto;top:0;bottom:0;width:12px;height:auto}
+ .p b{font-size:11px;line-height:1.1}
+ .p small{font-size:8px;line-height:1.1}
+ .tmo{gap:3px;margin-top:1px;font-size:8px;line-height:1}
+ .tt{min-width:22px}
+ .dots i{width:6px;height:6px;margin-left:2px}
+ .tbar{height:2px;margin-top:2px}
+ .chips{min-height:12px;overflow:hidden}
+ .chip{flex:0 0 13px;width:13px;height:13px;font-size:7px;line-height:13px}
+ #snd{flex:none;padding:3px 7px;font-size:9px}
+ main{flex:1;min-height:0;max-width:none;width:100%;margin:2px auto;gap:4px;flex-wrap:nowrap;justify-content:initial}
+ .side{flex:0 0 32px;width:32px;gap:3px;font-size:8px;line-height:1.1}
+ #meter{width:20px;height:min(130px,42dvh)}
+ #meter .trk{left:4px;right:auto;top:0;bottom:0;width:12px;height:auto}
  #meter i{left:0;right:0;top:auto;bottom:0;width:auto;height:var(--p);background:linear-gradient(0deg,#5fbf6a,#f2c230,#e5483a)}
- #meter u{left:0;right:0;top:auto;bottom:var(--p);width:20px;height:20px;margin:0 auto -10px}
- .wrap{order:0;flex:1 1 auto;flex-basis:auto;min-width:0;min-height:0;width:auto;height:100%;max-height:100%;padding:6px;border-radius:12px;display:flex;align-items:center;justify-content:center}
+ #meter u{left:0;right:0;top:auto;bottom:var(--p);width:18px;height:18px;margin:0 auto -9px}
+ .wrap{order:0;flex:1 1 auto;flex-basis:auto;min-width:0;min-height:0;width:auto;height:100%;max-height:100%;padding:2px;border-radius:8px;display:flex;align-items:center;justify-content:center}
  canvas{width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain}
- #msg{font-size:11px}
- #spin{width:44px;height:44px;flex:none}
+ #msg{font-size:9px;padding:2px 7px}
+ #spin{width:36px;height:36px;flex:none}
  footer{display:none}
 }
 </style>
