@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Clock3, Coins, Copy, Frown, Gamepad2, History, Link2, LockKeyhole, PartyPopper, Plus, RefreshCw, ShieldCheck, Swords, Trophy, Users, Wifi, WifiOff, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Clock3, Coins, Copy, Frown, Gamepad2, History, Link2, LockKeyhole, PartyPopper, Plus, RefreshCw, RotateCw, ShieldCheck, Smartphone, Swords, Trophy, Users, Wifi, WifiOff, X } from 'lucide-react';
 import './pool.css';
 
 const formatBirr = (value) => `Br ${Number(value || 0).toLocaleString('en-US')}`;
@@ -108,6 +108,7 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
           serverClockRef.current = { epochSeconds: Number(next.serverNow || Date.now() / 1000), monotonicMs: performance.now() };
           socket.send(JSON.stringify({ type: 'subscribe', matchId: next.matchId }));
           setMatch(next);
+          setMobileLandscapeView(true);
           setRematchBusy(false);
           refresh().catch(() => {});
           return;
@@ -196,6 +197,7 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
     try {
       const response = await api(privateRoom ? '/api/pool/rooms' : '/api/pool/matchmaking', { method: 'POST', body: JSON.stringify({ entryBirr: paid ? Number(entryBirr || 0) : 0 }) });
       setMatch(response.match);
+      setMobileLandscapeView(true);
       await refresh();
     } catch (startError) { setError(startError.message || 'Could not create the Pool match.'); }
     finally { setBusy(false); }
@@ -206,6 +208,7 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
     try {
       const response = await api(`/api/pool/matches/${encodeURIComponent(roomId)}/join`, { method: 'POST', body: '{}' });
       setMatch(response.match);
+      setMobileLandscapeView(true);
       await refresh();
     } catch (joinError) { setError(joinError.message || 'Could not join that Pool room.'); }
     finally { setBusy(false); }
@@ -218,6 +221,7 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
       const response = await api(`/api/pool/matches/${encodeURIComponent(match.matchId)}/rematch`, { method: 'POST', body: '{}' });
       setMatch(response.match);
       if (response.match.status === 'active') {
+        setMobileLandscapeView(true);
         socketRef.current?.send(JSON.stringify({ type: 'subscribe', matchId: response.match.matchId }));
         setDismissedResultFor(match.matchId);
         await refresh();
@@ -300,6 +304,15 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
         <button className="pool-result-close-text" onClick={() => setDismissedResultFor(match.matchId)}>Close</button>
       </section>
     </div>}
-    {match && mobileLandscapeView && <button className="pool-landscape-exit" aria-label="Exit full-screen table view" title="Exit table view" onClick={() => setMobileLandscapeView(false)}><X size={18} /></button>}
+    {match && mobileLandscapeView && <>
+      <div className="pool-landscape-prompt" role="status">
+        <div className="pool-rotate-illustration" aria-hidden="true"><Smartphone size={46} /><RotateCw size={24} /></div>
+        <span className="eyebrow">8-BALL POOL</span>
+        <h3>Turn your phone sideways</h3>
+        <p>The table opens in landscape. Rotate your phone to continue playing.</p>
+        <button className="button button-soft" onClick={() => setMobileLandscapeView(false)}>Continue in portrait</button>
+      </div>
+      <button className="pool-landscape-exit" aria-label="Exit full-screen table view" title="Exit table view" onClick={() => setMobileLandscapeView(false)}><X size={18} /></button>
+    </>}
   </div>;
 }
