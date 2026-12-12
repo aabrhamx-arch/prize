@@ -69,3 +69,13 @@
 .pool-preview-table .cue-ball,.pool-preview-table .pool-ball{position:absolute;width:29px;height:29px;border-radius:50%;box-shadow:0 4px 7px #0008,inset -4px -5px 8px #0004,inset 4px 4px 8px #ffffffaa}
 .pool-preview-table .cue-ball{left:23%;top:34%;background:#f5f4e8}.pool-preview-table .pool-ball.eight{right:24%;top:25%;display:grid;place-items:center;background:#111;color:#fff;font-size:10px;font-weight:900}.pool-preview-table .pool-ball.stripe{left:43%;bottom:20%;display:grid;place-items:center;background:linear-gradient(#e9dfbf 25%,#e83b32 25% 75%,#e9dfbf 75%);color:#fff;font-size:10px}
 .pool-preview-table>b{position:absolute;right:9%;bottom:9%;color:#d9b763;font-size:9px;letter-spacing:.2em}
+/* Live Chess and Checkers tiles in the Arcade catalog */
+.boardgame-catalog-card .arcade-art{isolation:isolate}
+.boardgame-catalog-card .boardgame-preview{position:absolute;inset:17% 27%;z-index:1;display:grid;place-items:center;pointer-events:none}
+.boardgame-catalog-card .boardgame-preview-grid{width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);overflow:hidden;border:2px solid #c7ac6b;border-radius:4px;box-shadow:0 12px 20px #0007;transform:rotate(-5deg)}
+.boardgame-catalog-card .boardgame-preview-grid i{display:grid;place-items:center;background:#e3d2aa;color:#17283d;font-size:clamp(7px,1.3vw,15px);font-style:normal;line-height:1}
+.boardgame-catalog-card .boardgame-preview-grid i.dark-square{background:#614631;color:#f6f1e5}
+.boardgame-catalog-card .checkers-preview .boardgame-preview-grid{border-color:#d4944b}
+.boardgame-catalog-card .checkers-preview .boardgame-preview-grid i{background:#f1dfb5}
+.boardgame-catalog-card .checkers-preview .boardgame-preview-grid i.dark-square{background:#a94d28;color:#ffbe72}
+.boardgame-catalog-card .arcade-demo-badge,.boardgame-catalog-card .arcade-max-badge{z-index:2}

@@ -1,0 +1,86 @@
+.boardgame-page{display:flex;flex-direction:column;gap:20px;padding:8px 0 28px;color:#eaf3ff}
+.boardgame-page-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.boardgame-page-heading h2{margin:8px 0;font-size:clamp(30px,4vw,44px);letter-spacing:-.04em}
+.boardgame-page-heading p{margin:0;color:#9ab0c8;max-width:680px}
+.boardgame-live-pill{display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid #283847;border-radius:999px;color:#9fb5cb;background:#111a23;white-space:nowrap}
+.boardgame-live-pill i,.boardgame-history-dot{width:8px;height:8px;border-radius:50%;background:#8da0b1}
+.boardgame-live-pill.live i{background:#aff56a;box-shadow:0 0 12px #9de965}
+.boardgame-live-pill.offline i{background:#ff6577}
+.boardgame-live-pill .spin{animation:boardgame-spin 1s linear infinite}
+@keyframes boardgame-spin{to{transform:rotate(360deg)}}
+.boardgame-alert{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 16px;border:1px solid #62404a;border-radius:12px;background:#27171d;color:#ffc7ce}
+.boardgame-alert.success{border-color:#385b47;background:#14251e;color:#b8f38d}
+.boardgame-alert button,.boardgame-history-title button{border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;text-decoration:underline}
+.boardgame-lobby-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(320px,.8fr);gap:20px}
+.boardgame-lobby-card,.boardgame-match-card,.boardgame-wait-card,.boardgame-result-card{border:1px solid #243548;border-radius:22px;background:linear-gradient(145deg,#102a4a,#0a1729 78%);box-shadow:0 18px 42px #0003}
+.boardgame-lobby-card{padding:24px}
+.boardgame-card-title{display:flex;align-items:center;gap:13px}
+.boardgame-card-title>div{flex:1}
+.boardgame-card-title h3,.boardgame-match-top h3,.boardgame-wait-card h3,.boardgame-result-card h3{margin:4px 0 0;font-size:22px;letter-spacing:-.025em}
+.boardgame-icon{display:grid;place-items:center;width:48px;height:48px;border:1px solid #c99b3e;border-radius:15px;background:#c18d2a28;color:#ffca55}
+.boardgame-icon.open{border-color:#4b8cc4;background:#1a599428;color:#9bd1ff}
+.boardgame-lobby-card>p,.boardgame-wait-card>p,.boardgame-result-card>p{color:#a6bad0;line-height:1.6}
+.boardgame-entry-label{display:flex;align-items:center;justify-content:space-between;margin-top:23px;color:#98acc1;font-size:11px;font-weight:800;letter-spacing:.13em}
+.boardgame-balance-short{display:flex;align-items:center;gap:6px;color:#d1ebaa;font-size:12px;letter-spacing:0}
+.boardgame-entry-options{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:11px}
+.boardgame-entry-options button,.boardgame-custom-entry input{min-width:0;border:1px solid #263d56;border-radius:10px;background:#0a192c;color:#e9f3ff;padding:11px 9px;font:inherit;text-align:center}
+.boardgame-entry-options button{cursor:pointer}
+.boardgame-entry-options button.selected{border-color:#d6b149;background:#273448;color:#ffe180;box-shadow:inset 0 0 0 1px #d6b149}
+.boardgame-custom-entry{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:12px;color:#9db2c8;font-size:13px}
+.boardgame-custom-entry input{width:150px;text-align:right}
+.boardgame-prize-preview{display:grid;gap:8px;margin:16px 0;padding:14px;border-radius:13px;background:#071426;color:#9eb2c8;font-size:13px}
+.boardgame-prize-preview span{display:flex;justify-content:space-between;gap:10px}
+.boardgame-prize-preview strong{color:#e7f2ff}
+.boardgame-fund-link{display:inline-flex;align-items:center;gap:6px;margin-bottom:14px;border:0;background:none;color:#c4f275;cursor:pointer;font:inherit}
+.boardgame-action-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.boardgame-rules-note,.boardgame-match-footer>span{display:flex;align-items:center;gap:7px;margin-top:14px;color:#839ab1;font-size:12px;line-height:1.5}
+.boardgame-refresh{margin-left:auto;display:grid;place-items:center;width:36px;height:36px;border:1px solid #2b4055;border-radius:10px;background:#0a1a2e;color:#aec5da;cursor:pointer}
+.boardgame-empty{display:flex;align-items:center;flex-direction:column;gap:10px;padding:36px 18px;text-align:center;color:#9db1c6}
+.boardgame-empty-icon{display:grid;place-items:center;width:46px;height:46px;border:1px solid #345a81;border-radius:14px;color:#c3ec75;font-size:28px}
+.boardgame-empty strong{color:#e2edfa}
+.boardgame-empty span,.boardgame-history-empty{color:#8198b0;font-size:13px}
+.boardgame-history{margin-top:10px;padding-top:17px;border-top:1px solid #23374b}
+.boardgame-history-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.boardgame-room-list{display:grid;gap:9px;margin-top:18px}
+.boardgame-room-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #283d54;border-radius:12px;background:#09182a}
+.boardgame-room-row>div{display:grid;gap:4px}.boardgame-room-row strong{color:#f0f6ff}.boardgame-room-row span{color:#8299b1;font-size:12px}
+.boardgame-room-row .button-small{min-height:34px;padding:7px 11px}
+.boardgame-history-row{display:grid;grid-template-columns:12px 1fr auto auto;align-items:center;gap:9px;padding:10px 2px;color:#8fa5bb;font-size:13px}
+.boardgame-history-row strong{color:#d9e8f7}.boardgame-history-row b{color:#ff9fa6}.boardgame-history-row b.positive{color:#8feaab}
+.boardgame-history-dot.win{background:#8feaab}.boardgame-history-dot.loss{background:#ff7583}.boardgame-history-dot.draw{background:#ffd37b}
+.boardgame-history-empty{padding:10px 0}
+.boardgame-match-card{padding:20px;overflow:hidden}
+.boardgame-match-top{display:flex;justify-content:space-between;gap:16px;align-items:center}
+.boardgame-match-top p{margin:7px 0;color:#9bb2ca;font-size:13px}
+.boardgame-turn-timer{display:grid;grid-template-columns:auto auto;align-items:center;gap:0 8px;padding:11px 14px;border:1px solid #34485a;border-radius:14px;background:#071629;color:#c4ef80}
+.boardgame-turn-timer strong{font-size:22px;font-variant-numeric:tabular-nums}.boardgame-turn-timer small{grid-column:1/3;color:#849bb2;font-size:10px;text-align:center}
+.boardgame-player-strip{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.boardgame-player-chip{display:grid;grid-template-columns:34px 1fr;align-items:center;gap:2px 10px;padding:11px 13px;border:1px solid #293b4d;border-radius:13px;background:#101c29}
+.boardgame-player-chip.is-turn{border-color:#b6d76b;box-shadow:inset 0 0 0 1px #b6d76b55}
+.boardgame-player-chip>span{grid-row:span 2;display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:#253849;color:#f2cc73;font-size:22px}
+.boardgame-player-chip strong{overflow:hidden;color:#e6f0fb;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.boardgame-player-chip small{color:#8299b0;font-size:11px}
+.boardgame-frame-wrap{width:100%;overflow:hidden;border:1px solid #254b6e;border-radius:17px;background:#07111e}
+.boardgame-frame-wrap iframe{display:block;width:100%;height:min(76vh,900px);min-height:580px;border:0;background:#050d19}
+.boardgame-match-footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.boardgame-resign-button{display:inline-flex;align-items:center;gap:7px;padding:9px 11px;border:1px solid #673a43;border-radius:10px;background:#2a171c;color:#ffabb4;cursor:pointer;font:inherit;font-size:12px}
+.boardgame-wait-card,.boardgame-result-card{max-width:690px;margin:34px auto;padding:36px;text-align:center}
+.boardgame-wait-icon,.boardgame-result-icon{display:grid;place-items:center;width:64px;height:64px;margin:0 auto 16px;border:1px solid #b18f49;border-radius:21px;background:#ad813525;color:#f4cd71}
+.boardgame-wait-card .eyebrow,.boardgame-result-card .eyebrow{color:#cde88b}
+.boardgame-wait-details{display:grid;grid-template-columns:1fr auto;gap:11px;margin:23px auto;max-width:420px;padding:16px;border:1px solid #293e54;border-radius:14px;background:#071629;text-align:left;color:#9bb1c7;font-size:13px}
+.boardgame-wait-details strong,.boardgame-wait-details code{color:#eef6ff;font-size:14px;text-align:right}
+.boardgame-result-card.won .boardgame-result-icon{border-color:#91d677;color:#a9f080;background:#5fa83027}
+.boardgame-result-card.lost .boardgame-result-icon{border-color:#cb6b74;color:#ff9ba3;background:#bd3f4a27}
+.boardgame-result-card.draw .boardgame-result-icon{border-color:#8ca7bd;color:#c2d7eb;background:#7392a827}
+.boardgame-turn-rule{display:flex;align-items:center;gap:8px;color:#879db4;font-size:13px}
+.boardgame-page-bottom{display:flex;align-items:center;justify-content:space-between;padding-top:12px;border-top:1px solid #1e2b38;color:#6f879f;font-size:12px}
+.boardgame-page-bottom .button{padding:8px 12px}
+.boardgame-preview{position:absolute;inset:19% 24%;display:grid;place-items:center}
+.boardgame-preview-grid{width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);overflow:hidden;border:3px solid #c7ac6b;border-radius:5px;box-shadow:0 12px 20px #0007;transform:rotate(-4deg)}
+.boardgame-preview-grid i{display:grid;place-items:center;background:#e3d2aa;color:#17283d;font-size:clamp(7px,1.3vw,15px);font-style:normal;line-height:1}
+.boardgame-preview-grid i.dark-square{background:#614631;color:#f6f1e5}
+.checkers-preview .boardgame-preview-grid{border-color:#d4944b}
+.checkers-preview .boardgame-preview-grid i{background:#f1dfb5}
+.checkers-preview .boardgame-preview-grid i.dark-square{background:#a94d28;color:#ffbe72}
+@media(max-width:850px){.boardgame-lobby-grid{grid-template-columns:1fr}.boardgame-frame-wrap iframe{height:72vh;min-height:540px}}
+@media(max-width:600px){.boardgame-page{gap:15px}.boardgame-page-heading{align-items:flex-start;flex-direction:column}.boardgame-live-pill{align-self:flex-start}.boardgame-lobby-card{padding:18px}.boardgame-match-card{padding:12px}.boardgame-match-top{align-items:flex-start}.boardgame-match-top h3{font-size:19px}.boardgame-turn-timer{padding:8px;font-size:12px}.boardgame-turn-timer strong{font-size:18px}.boardgame-player-chip{padding:9px}.boardgame-frame-wrap{border-radius:12px}.boardgame-frame-wrap iframe{height:72vh;min-height:480px}.boardgame-match-footer{align-items:flex-start;flex-direction:column}.boardgame-wait-card,.boardgame-result-card{margin:6px 0;padding:25px 18px}.boardgame-action-row>.button{flex:1;justify-content:center}.boardgame-page-bottom{align-items:flex-start;gap:10px;flex-direction:column}}

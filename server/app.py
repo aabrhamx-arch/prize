@@ -31,11 +31,13 @@ if __package__:
     from .ludo import service as ludo_service
     from .ludo.realtime import Client as LudoClient, hub as ludo_hub
     from .pool import service as pool_service
+    from .boardgames import service as boardgame_service
 else:
     from arcade import ARCADE_GAMES, play_arcade_game
     from ludo import service as ludo_service
     from ludo.realtime import Client as LudoClient, hub as ludo_hub
     from pool import service as pool_service
+    from boardgames import service as boardgame_service
 
 try:
     import psycopg
@@ -82,6 +84,9 @@ LUDO_TURN_SECONDS = max(15, min(300, int(os.environ.get("LUDO_TURN_SECONDS", "18
 POOL_PAID_MATCHES = os.environ.get("POOL_PAID_MATCHES", "true").lower() == "true"
 POOL_FEE_PERCENT = int(os.environ.get("POOL_FEE_PERCENT", str(LUDO_FEE_PERCENT)))
 POOL_TURN_SECONDS = max(15, min(300, int(os.environ.get("POOL_TURN_SECONDS", str(LUDO_TURN_SECONDS)))))
+BOARD_GAMES_PAID_MATCHES = os.environ.get("BOARD_GAMES_PAID_MATCHES", "true").lower() == "true"
+BOARD_GAMES_FEE_PERCENT = int(os.environ.get("BOARD_GAMES_FEE_PERCENT", str(LUDO_FEE_PERCENT)))
+BOARD_GAMES_TURN_SECONDS = max(15, min(300, int(os.environ.get("BOARD_GAMES_TURN_SECONDS", "45"))))
 DATA_DIR = Path(os.environ.get("DATA_DIR", str(ROOT / "data")))
 if not DATA_DIR.is_absolute():
     DATA_DIR = ROOT / DATA_DIR
@@ -303,6 +308,7 @@ if connection.backend == "sqlite":
 connection.executescript(SCHEMA)
 connection.executescript((ROOT / "server" / "ludo" / "migrations" / "001_ludo.sql").read_text(encoding="utf-8"))
 connection.executescript((ROOT / "server" / "pool" / "migrations" / "001_pool.sql").read_text(encoding="utf-8"))
+connection.executescript((ROOT / "server" / "boardgames" / "migrations" / "001_boardgames.sql").read_text(encoding="utf-8"))
 if connection.backend == "postgres":
     connection.execute("ALTER TABLE ludo_matches ADD COLUMN IF NOT EXISTS finish_target INTEGER NOT NULL DEFAULT 4")
     deadline_column = connection.execute(
@@ -647,6 +653,9 @@ def api_config():
         poolPaidMatches=POOL_PAID_MATCHES,
         poolFeePercent=max(0, min(50, POOL_FEE_PERCENT)),
         poolTurnSeconds=POOL_TURN_SECONDS,
+        boardGamesPaidMatches=BOARD_GAMES_PAID_MATCHES,
+        boardGamesFeePercent=max(0, min(50, BOARD_GAMES_FEE_PERCENT)),
+        boardGamesTurnSeconds=BOARD_GAMES_TURN_SECONDS,
     )
 
 
@@ -879,6 +888,208 @@ def api_ludo_websocket(ws):
             ludo_hub.leave(room_id, client)
 
 
+@app.get("/api/boardgames/bootstrap")
+@auth_required
+@player_required
+def api_boardgames_bootstrap():
+    game_code = str(request.args.get("game") or "").strip().lower()
+    if game_code not in boardgame_service.GAMES:
+        return jsonify(error="Choose Chess or Checkers."), 400
+    connection = get_db()
+    user_id = g.current_user["id"]
+    wallet = connection.execute("SELECT balance FROM wallets WHERE user_id = ?", (user_id,)).fetchone()
+    locked = connection.execute("SELECT COALESCE(SUM(amount), 0) AS n FROM board_wallet_holds WHERE user_id = ? AND status = 'locked'", (user_id,)).fetchone()["n"]
+    return jsonify(
+        serverNow=time.time(), balance=int(wallet["balance"]), lockedStake=int(locked),
+        paidMatches=BOARD_GAMES_PAID_MATCHES,
+        feePercent=max(0, min(50, BOARD_GAMES_FEE_PERCENT)),
+        turnSeconds=BOARD_GAMES_TURN_SECONDS,
+        openRooms=boardgame_service.open_rooms(connection, user_id, game_code),
+        currentMatch=boardgame_service.current_match(connection, user_id, game_code),
+        history=boardgame_service.history(connection, user_id, game_code),
+    )
+
+
+@app.post("/api/boardgames/<game_code>/matchmaking")
+@auth_required
+@player_required
+def api_boardgames_matchmaking(game_code: str):
+    body = request_body()
+    entry_birr = int_in_range(body.get("entryBirr", 0), 0, 1_000_000)
+    if entry_birr is None:
+        return jsonify(error="Choose a valid entry amount."), 400
+    try:
+        match = boardgame_service.matchmaking(
+            get_db(), g.current_user, game_code, entry_birr, BOARD_GAMES_TURN_SECONDS,
+            max(0, min(50, BOARD_GAMES_FEE_PERCENT)), BOARD_GAMES_PAID_MATCHES,
+        )
+        return jsonify(match=match)
+    except boardgame_service.BoardGameError as error:
+        return jsonify(error=str(error)), 400
+
+
+@app.post("/api/boardgames/<game_code>/rooms")
+@auth_required
+@player_required
+def api_boardgames_create_room(game_code: str):
+    body = request_body()
+    entry_birr = int_in_range(body.get("entryBirr", 0), 0, 1_000_000)
+    if entry_birr is None:
+        return jsonify(error="Choose a valid entry amount."), 400
+    try:
+        match = boardgame_service.create_room(
+            get_db(), g.current_user, game_code, entry_birr, BOARD_GAMES_TURN_SECONDS,
+            max(0, min(50, BOARD_GAMES_FEE_PERCENT)), BOARD_GAMES_PAID_MATCHES,
+        )
+        return jsonify(match=match)
+    except boardgame_service.BoardGameError as error:
+        return jsonify(error=str(error)), 400
+
+
+@app.post("/api/boardgames/<game_code>/matches/<match_id>/join")
+@auth_required
+@player_required
+def api_boardgames_join_room(game_code: str, match_id: str):
+    try:
+        match = boardgame_service.join_room(
+            get_db(), g.current_user, match_id, game_code, BOARD_GAMES_TURN_SECONDS,
+            max(0, min(50, BOARD_GAMES_FEE_PERCENT)), BOARD_GAMES_PAID_MATCHES,
+        )
+        return jsonify(match=match)
+    except boardgame_service.BoardGameError as error:
+        return jsonify(error=str(error)), 400
+
+
+@app.get("/api/boardgames/matches/<match_id>")
+@auth_required
+@player_required
+def api_boardgames_get_match(match_id: str):
+    try:
+        return jsonify(match=boardgame_service.get_match(get_db(), match_id, g.current_user["id"]))
+    except boardgame_service.BoardGameError as error:
+        return jsonify(error=str(error)), 404
+
+
+@app.post("/api/boardgames/matches/<match_id>/leave")
+@auth_required
+@player_required
+def api_boardgames_leave_room(match_id: str):
+    try:
+        boardgame_service.leave_waiting_room(get_db(), g.current_user["id"], match_id)
+        return jsonify(ok=True)
+    except boardgame_service.BoardGameError as error:
+        return jsonify(error=str(error)), 400
+
+
+@sock.route("/api/boardgames/ws")
+def api_boardgames_websocket(ws):
+    origin = request.headers.get("Origin", "")
+    if not DEV_MODE and origin:
+        origin_host = urllib.parse.urlsplit(origin).hostname
+        if origin_host and origin_host != request.host.split(":", 1)[0]:
+            ws.close(reason="Origin is not allowed.")
+            return
+    client = LudoClient(ws)
+    room_id = None
+    user_id = None
+    try:
+        raw = ws.receive(timeout=10)
+        auth = json.loads(raw) if raw else {}
+        if auth.get("type") != "auth":
+            client.send({"type": "error", "error": "Authenticate this Telegram session first."})
+            ws.close(reason="Authentication required.")
+            return
+        telegram_user = verify_init_data(str(auth.get("initData") or ""))
+        connection = connect_db()
+        try:
+            if telegram_user and telegram_user.get("id"):
+                user = ensure_user(connection, telegram_user)
+                connection.commit()
+                user_id = int(user["id"])
+                staff = str(telegram_user["id"]) == OWNER_ID or connection.execute("SELECT 1 FROM partners WHERE user_id = ?", (user_id,)).fetchone()
+                if staff:
+                    client.send({"type": "error", "error": "Online board games are available to player accounts only."})
+                    ws.close(reason="Player account required.")
+                    return
+            elif DEV_MODE and auth.get("demoUserId"):
+                demo_id = str(auth["demoUserId"])
+                demo = {"id": demo_id, "first_name": f"Player {demo_id[-3:]}", "username": f"demo_{demo_id[-3:]}"}
+                user = ensure_user(connection, demo)
+                connection.commit()
+                user_id = int(user["id"])
+                if demo_id == OWNER_ID or connection.execute("SELECT 1 FROM partners WHERE user_id = ?", (user_id,)).fetchone():
+                    client.send({"type": "error", "error": "Online board games are available to player accounts only."})
+                    ws.close(reason="Player account required.")
+                    return
+            else:
+                client.send({"type": "error", "error": "Open Chess or Checkers from your verified Telegram account."})
+                ws.close(reason="Invalid Telegram login.")
+                return
+        finally:
+            connection.close()
+        client.send({"type": "authenticated"})
+        while True:
+            raw = ws.receive(timeout=10)
+            if not raw:
+                continue
+            try:
+                message = json.loads(raw)
+            except (TypeError, json.JSONDecodeError):
+                client.send({"type": "error", "error": "That game message is not valid JSON."})
+                continue
+            if message.get("type") == "subscribe":
+                requested = str(message.get("matchId") or "")[:80]
+                connection = connect_db()
+                try:
+                    match = boardgame_service.get_match(connection, requested, user_id)
+                except boardgame_service.BoardGameError as error:
+                    client.send({"type": "error", "error": str(error)})
+                    continue
+                finally:
+                    connection.close()
+                if room_id:
+                    ludo_hub.leave(f"board:{room_id}", client)
+                room_id = requested
+                ludo_hub.join(f"board:{room_id}", client)
+                client.send({"type": "state", "match": match})
+            elif message.get("type") == "move" and room_id:
+                connection = connect_db()
+                try:
+                    boardgame_service.submit_move(connection, room_id, user_id, message.get("action") or {}, BOARD_GAMES_TURN_SECONDS)
+                except (boardgame_service.BoardGameError, ValueError) as error:
+                    client.send({"type": "error", "error": str(error)})
+                finally:
+                    connection.close()
+            elif message.get("type") == "resign" and room_id:
+                connection = connect_db()
+                try:
+                    boardgame_service.resign(connection, room_id, user_id)
+                except (boardgame_service.BoardGameError, ValueError) as error:
+                    client.send({"type": "error", "error": str(error)})
+                finally:
+                    connection.close()
+            elif message.get("type") == "timeout" and room_id:
+                boardgame_service.expire_due_turns(connect_db, BOARD_GAMES_TURN_SECONDS, room_id)
+                connection = connect_db()
+                try:
+                    client.send({"type": "state", "match": boardgame_service.get_match(connection, room_id, user_id)})
+                except boardgame_service.BoardGameError as error:
+                    client.send({"type": "error", "error": str(error)})
+                finally:
+                    connection.close()
+            elif message.get("type") == "unsubscribe":
+                if room_id:
+                    ludo_hub.leave(f"board:{room_id}", client)
+                    room_id = None
+            else:
+                client.send({"type": "error", "error": "Join a game room before sending a move."})
+    except Exception as error:
+        app.logger.debug("Board game WebSocket closed: %s", error)
+    finally:
+        if room_id:
+            ludo_hub.leave(f"board:{room_id}", client)
+
+
 @app.get("/api/pool/bootstrap")
 @auth_required
 @player_required
@@ -1103,6 +1314,15 @@ def _run_pool_turn_timeouts():
             pool_service.expire_due_turns(connect_db, POOL_TURN_SECONDS)
         except Exception:
             app.logger.exception("Could not process expired Pool turns")
+
+
+def _run_boardgame_turn_timeouts():
+    while True:
+        time.sleep(1)
+        try:
+            boardgame_service.expire_due_turns(connect_db, BOARD_GAMES_TURN_SECONDS)
+        except Exception:
+            app.logger.exception("Could not process expired Chess/Checkers turns")
 
 
 @app.post("/api/games/<int:game_id>/join")
@@ -1690,11 +1910,26 @@ def pool_webapp_url(web_url: str, room_id: str = "") -> str:
     return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
 
 
+def boardgame_webapp_url(web_url: str, game_code: str, room_id: str = "") -> str:
+    if game_code not in boardgame_service.GAMES:
+        game_code = "chess"
+    parsed = urllib.parse.urlsplit(web_url)
+    query = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=True))
+    query["game"] = game_code
+    if room_id:
+        query["room"] = room_id
+    else:
+        query.pop("room", None)
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
+
+
 def bot_keyboard(web_url: str) -> dict:
     return {
         "keyboard": [
             [{"text": "🎲 Play Ludo", "web_app": {"url": ludo_webapp_url(web_url)}}],
             [{"text": "🎱 Play 8-ball Pool", "web_app": {"url": pool_webapp_url(web_url)}}],
+            [{"text": "♟ Play Chess", "web_app": {"url": boardgame_webapp_url(web_url, "chess")}}],
+            [{"text": "⛀ Play Checkers", "web_app": {"url": boardgame_webapp_url(web_url, "checkers")}}],
             [{"text": "🎟 Open AB Prize", "web_app": {"url": web_url}}],
             [{"text": "📲 Share / update my contact", "request_contact": True}],
         ],
@@ -1754,6 +1989,18 @@ def handle_bot_update(update: dict, web_url: str) -> None:
             telegram_call(
                 "sendMessage",
                 {"chat_id": chat_id, "text": "Your friend invited you to an 8-ball Pool table. Open the Mini App to take your seat.", "reply_markup": {"inline_keyboard": [[{"text": "🎱 Join Pool room", "web_app": {"url": target}}]]}},
+            )
+            return
+        if payload.startswith("chess_") or payload.startswith("checkers_"):
+            game_code, room_id = payload.split("_", 1)
+            if game_code not in boardgame_service.GAMES:
+                game_code, room_id = "chess", ""
+            target = boardgame_webapp_url(web_url, game_code, room_id if room_id and len(room_id) <= 40 else "")
+            label = "♟ Join Chess room" if game_code == "chess" else "⛀ Join Checkers room"
+            game_title = "Chess" if game_code == "chess" else "Checkers"
+            telegram_call(
+                "sendMessage",
+                {"chat_id": chat_id, "text": f"Your friend invited you to an online {game_title} match. Open the Mini App to join.", "reply_markup": {"inline_keyboard": [[{"text": label, "web_app": {"url": target}}]]}},
             )
             return
         if payload.startswith("ludo_"):
@@ -1824,6 +2071,7 @@ def handle_bot_update(update: dict, web_url: str) -> None:
 
 threading.Thread(target=_run_ludo_turn_timeouts, name="ludo-turn-timeouts", daemon=True).start()
 threading.Thread(target=_run_pool_turn_timeouts, name="pool-turn-timeouts", daemon=True).start()
+threading.Thread(target=_run_boardgame_turn_timeouts, name="boardgame-turn-timeouts", daemon=True).start()
 start_bot()
 
 
