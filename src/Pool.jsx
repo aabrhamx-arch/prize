@@ -16,6 +16,7 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
   const [busy, setBusy] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
   const [dismissedResultFor, setDismissedResultFor] = useState('');
+  const [mobileLandscapeView, setMobileLandscapeView] = useState(true);
   const [error, setError] = useState('');
   const [clockNow, setClockNow] = useState(() => performance.now());
   const serverClockRef = useRef({ epochSeconds: Date.now() / 1000, monotonicMs: performance.now() });
@@ -274,7 +275,7 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
       <div className="pool-match-toolbar"><div><span className="eyebrow">2-PLAYER ONLINE MATCH · {formatBirr(entry)} ENTRY EACH</span><h3>{match.status === 'active' ? (myTurn ? 'Your shot.' : `${match.players?.[match.currentPlayerIndex]?.name || 'Opponent'} is shooting.`) : match.message || (match.status === 'disputed' ? 'Table replay did not match.' : 'Match complete.')}</h3><p>Pot {formatBirr(pot)} · {feePercent}% fee · Winner {formatBirr(prize)}</p></div><div className="pool-toolbar-actions"><span className="pool-pot-pill"><Coins size={14} /> {formatBirr(snapshot.balance)}</span>{match.status === 'active' && <><button className="button button-soft" onClick={copyInvite}><Link2 size={15} /> Invite</button><button className="pool-leave-button" disabled={busy} onClick={leaveRoom}><ArrowLeft size={15} /> Leave table</button></>}</div></div>
       {match.status === 'active' && <div className={`pool-turn-banner ${myTurn ? 'your-turn' : ''}`}><span><i /> {match.pendingShot ? 'Confirming shot replay…' : myTurn ? 'Your turn to shoot' : 'Opponent’s turn'}</span>{match.pendingShot ? <strong>SHOT IN MOTION</strong> : <strong><Clock3 size={14} /> {String(Math.floor(turnLeft / 60)).padStart(2, '0')}:{String(turnLeft % 60).padStart(2, '0')}</strong>}<small>TURN {Number(match.turn || 1)}</small></div>}
       <div className="pool-players-row">{(match.players || []).map((player, index) => <div className={`pool-player-chip ${index === match.currentPlayerIndex && match.status === 'active' ? 'active' : ''}`} key={player.userId}><span>{index === 0 ? '●' : '○'}</span><div><strong>{player.name}{Number(player.userId) === userId ? ' · You' : ''}</strong><small>{index === match.currentPlayerIndex && match.status === 'active' ? 'At the table' : Number(player.userId) === Number(match.winnerId) ? 'Winner' : 'Player'}</small></div></div>)}</div>
-      <iframe ref={frameRef} key={`${match.matchId}-${ownSeat}`} className="pool-game-frame" src={`/pool-8ball.html?online=1&turn=${Number(snapshot.turnSeconds || config?.poolTurnSeconds || 180)}`} title="Online 8-ball Pool game" sandbox="allow-scripts allow-modals" allow="autoplay" onLoad={() => configureFrame(match)} />
+      <iframe ref={frameRef} key={`${match.matchId}-${ownSeat}`} className={`pool-game-frame${mobileLandscapeView ? ' pool-game-frame-landscape' : ''}`} src={`/pool-8ball.html?online=1&turn=${Number(snapshot.turnSeconds || config?.poolTurnSeconds || 180)}`} title="Online 8-ball Pool game" sandbox="allow-scripts allow-modals" allow="autoplay" onLoad={() => configureFrame(match)} />
       {['completed', 'disputed'].includes(match.status) && <div className="pool-result-bar"><Trophy size={18} /><strong>{match.message}</strong><span>{match.status === 'disputed' ? 'Entry returned to both players.' : `Winner prize ${formatBirr(prize)}.`}</span>{match.status === 'completed' && <button className="button button-primary" disabled={rematchBusy || hasRequestedRematch} onClick={playAgain}>{hasRequestedRematch ? 'Waiting for opponent…' : 'Play again'}</button>}<button className="button button-soft" onClick={() => { setMatch(null); clearRoomLink(); refresh().catch(() => {}); }}>Pool lobby <ArrowRight size={15} /></button></div>}
     </section>}
     {!match && <>
@@ -299,5 +300,6 @@ export default function PoolPage({ api, profile, config, initData, devUser, star
         <button className="pool-result-close-text" onClick={() => setDismissedResultFor(match.matchId)}>Close</button>
       </section>
     </div>}
+    {match && mobileLandscapeView && <button className="pool-landscape-exit" aria-label="Exit full-screen table view" title="Exit table view" onClick={() => setMobileLandscapeView(false)}><X size={18} /></button>}
   </div>;
 }
