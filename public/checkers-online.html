@@ -11,7 +11,11 @@
   body { margin:0; padding:16px; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; align-items:center; gap:14px; }
   #frame { width:min(96vw, 520px); padding:2.5%; background:linear-gradient(135deg,#d9a24f,#b0702a 55%,#cf9440);
     box-shadow:0 10px 24px rgba(0,0,0,.35), inset 0 0 0 2px rgba(255,230,170,.45); }
-  #board { border:2px solid #f6ecd2; }
+  #board { border:2px solid #f6ecd2; transition:transform .28s ease; }
+  #board.flipped { transform:rotate(180deg); }
+  #board.flipped .piece { transform:rotate(180deg); }
+  #board.flipped .piece.king.Red, #board.flipped .piece.king.Black { transform:translateY(-3px) rotate(180deg); }
+  #board.flipped .piece.sel, #board.flipped .piece.king.sel { transform:translateY(-5px) scale(1.04) rotate(180deg); }
   .row { display:flex; }
   .square { flex:1; aspect-ratio:1; cursor:pointer; display:flex; align-items:center; justify-content:center; }
   .light { background:#f4e2b4 repeating-linear-gradient(90deg, rgba(160,120,60,.12) 0 1px, transparent 1px 7px); }
@@ -50,10 +54,13 @@
   body.online #msg { min-height:1.2em; }
   html, body { height:100%; }
   body.online { height:100%; min-height:0; overflow:hidden; padding:6px; justify-content:flex-start; gap:6px; }
-  body.online #frame { width:min(94vw,760px,calc(100vh - 210px)); flex:none; padding:2%; }
-  body.online #info { width:min(94vw,760px,calc(100vh - 210px)); gap:4px 10px; padding:6px 9px; font-size:11px; flex:none; }
+  body.online #frame { width:min(94vw,760px,calc(100vh - 250px)); flex:none; padding:2%; }
+  body.online #info { width:min(94vw,760px,calc(100vh - 250px)); gap:4px 10px; padding:6px 9px; font-size:11px; flex:none; }
   body.online #msg { min-height:1em; font-size:12px; line-height:1.15; }
-  @supports (height:100dvh) { body.online #frame, body.online #info { width:min(94vw,760px,calc(100dvh - 210px)); } }
+  body.online #btns { display:flex; gap:6px; }
+  body.online #btns #new, body.online #btns #snd { display:none; }
+  body.online #flip { padding:5px 12px; font-size:12px; }
+  @supports (height:100dvh) { body.online #frame, body.online #info { width:min(94vw,760px,calc(100dvh - 250px)); } }
 </style>
 </head>
 <body>
@@ -67,7 +74,7 @@
     <div>Orange timeouts: <b id="sBlack">0</b>/3</div>
   </div>
   <div id="msg"></div>
-  <div id="btns"><button id="new">New Game</button><button id="snd">🔊 Sound on</button></div>
+  <div id="btns"><button id="new">New Game</button><button id="snd">🔊 Sound on</button><button id="flip" type="button" aria-pressed="false">↻ Flip board</button></div>
 
 <script>
 (function () {
@@ -380,10 +387,14 @@
     muted = !muted; this.textContent = muted ? "🔇 Sound off" : "🔊 Sound on";
     if (!muted) play("move", 0, 1, 1);
   };
+  document.getElementById("flip").onclick = function () {
+    var flipped = document.getElementById("board").classList.toggle("flipped");
+    this.setAttribute("aria-pressed", flipped ? "true" : "false");
+    this.textContent = flipped ? "↻ Flip back" : "↻ Flip board";
+  };
   document.getElementById("new").onclick = function () { if (!animating) newGame(); };
   newGame();
   if (online) {
-    document.getElementById("btns").style.display = "none";
     parent.postMessage({ type: "boardgame-ready" }, location.origin);
   }
 })();
