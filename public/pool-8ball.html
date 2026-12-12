@@ -110,7 +110,7 @@ function rack(keep){
   balls=[{n:0,x:HEAD,y:H/2,vx:0,vy:0,in:false,m:rot0()}];
   const order=[1,9,2,10,8,3,11,4,12,5,13,6,14,7,15],sx=L+(Rt-L)*.74;let k=0;
   for(let c=0;c<5;c++)for(let r=0;r<=c;r++)balls.push({n:order[k++],x:sx+c*R*1.75,y:H/2+(r-c/2)*R*2.02,vx:0,vy:0,in:false,m:rot0()});
-  cur=0;groups=[null,null];moving=false;over=false;broke=false;placing=false;drag=false;slide=false;pull=0;if(!keep)miss=[0,0];setMsg('Player 1 breaks. Hold and slide on the table to aim, then pull the power slider and release.');hud();startTurn()}
+  cur=0;groups=[null,null];moving=false;over=false;broke=false;placing=false;drag=false;slide=false;pull=0;if(!keep)miss=[0,0];setMsg('Player 1 breaks. Drag on the table to aim; drag the power track down and release to shoot.');hud();startTurn()}
 function clearOne(e){const t=e.querySelector('.tt'),m=e.querySelector('.tbar em');t.textContent='';t.classList.remove('low');m.style.width='0';m.classList.remove('low')}
 function clearTimer(){clearOne(document.getElementById('p0'));clearOne(document.getElementById('p1'))}
 function startTurn(){turnStart=performance.now();shownSec=-1}
@@ -136,14 +136,13 @@ C.addEventListener('pointermove',e=>{if(onlineMode&&!onlineCanShoot)return;const
 C.addEventListener('pointerdown',e=>{if(moving||over||(onlineMode&&!onlineCanShoot))return;const p=pos(e);C.setPointerCapture(e.pointerId);if(placing&&Math.hypot(p.x-cue().x,p.y-cue().y)<32){drag=true;return}aimP={a0:aim,p0:ang(p)}});
 const endTbl=()=>{drag=false;aimP=null};C.addEventListener('pointerup',endTbl);C.addEventListener('pointercancel',endTbl);
 /* power slider: drag the knob back, release to shoot */
-const MT=document.getElementById('meter'),horiz=()=>innerWidth<=700;
+const MT=document.getElementById('meter'),horiz=()=>innerWidth<=700;let slideMoved=false,slideOrigin=0;
 function setPow(e){const r=MT.getBoundingClientRect(),t=horiz()?(e.clientX-r.left-10)/(r.width-20):(e.clientY-r.top-10)/(r.height-20);pull=Math.max(0,Math.min(1,t))*220}
-MT.addEventListener('pointerdown',e=>{if(moving||over||(onlineMode&&!onlineCanShoot))return;const r=MT.getBoundingClientRect(),len=horiz()?r.width-20:r.height-20,kn=10+pull/220*len,pt=horiz()?e.clientX-r.left:e.clientY-r.top;
-  if(Math.abs(pt-kn)>30)return;MT.setPointerCapture(e.pointerId);slide=true;MT.classList.add('on');setPow(e)});
-MT.addEventListener('pointermove',e=>{if(slide)setPow(e)});
+MT.addEventListener('pointerdown',e=>{if(moving||over||(onlineMode&&!onlineCanShoot))return;e.preventDefault();MT.setPointerCapture(e.pointerId);slide=true;slideMoved=false;slideOrigin=horiz()?e.clientX:e.clientY;MT.classList.add('on');setPow(e)});
+MT.addEventListener('pointermove',e=>{if(slide){if(Math.abs((horiz()?e.clientX:e.clientY)-slideOrigin)>4)slideMoved=true;setPow(e);e.preventDefault()}});
 function beginShot(action,sequence=0){const c=cue(),ux=Math.cos(action.angle),uy=Math.sin(action.angle),pw=Number(action.power);aim=action.angle;spin=action.spin||0;sideSp=action.sideSpin||0;if(action.cueX!=null&&action.cueY!=null){c.x=action.cueX;c.y=action.cueY}placing=false;c.vx=ux*pw;c.vy=uy*pw;moving=true;shot={potted:[],scratch:false,first:null,ux,uy,pw,sy:spin};c.w=-sideSp*pw*.08;c.wy=spin;c.cs=0;c.cs0=sideSp*KAP;c.act=false;setMsg('');cueHit(pw);turnStart=null;clearTimer();spin=sideSp=0;SP.firstChild.style.left=SP.firstChild.style.top='50%';onlineSequence=sequence||onlineSequence;onlineAwaiting=false;onlineCanShoot=false}
 function endSlide(go){if(!slide)return;slide=false;MT.classList.remove('on');const c=cue();
-  if(go&&pull>5&&!moving&&(!onlineMode||onlineCanShoot)){const pw=pull/220*11,action={angle:aim,power:pw,spin,sideSpin:sideSp,cueX:c.x,cueY:c.y};if(onlineMode){onlineAwaiting=true;onlineCanShoot=false;parent.postMessage({type:'pool-shot-request',action},'*')}else beginShot(action)}pull=0}
+  if(go&&slideMoved&&pull>5&&!moving&&(!onlineMode||onlineCanShoot)){const pw=pull/220*11,action={angle:aim,power:pw,spin,sideSpin:sideSp,cueX:c.x,cueY:c.y};if(onlineMode){onlineAwaiting=true;onlineCanShoot=false;parent.postMessage({type:'pool-shot-request',action},'*')}else beginShot(action)}pull=0;slideMoved=false}
 MT.addEventListener('pointerup',()=>endSlide(true));MT.addEventListener('pointercancel',()=>endSlide(false));
 const SP=document.getElementById('spin');
 function setSpin(e){const r=SP.getBoundingClientRect(),LIM=.82;let dx=(e.clientX-r.left)/r.width*2-1,dy=(e.clientY-r.top)/r.height*2-1;const l=Math.hypot(dx,dy);
