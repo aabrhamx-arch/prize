@@ -959,6 +959,17 @@ def api_pool_leave_room(match_id: str):
         return jsonify(error=str(error)), 400
 
 
+@app.post("/api/pool/matches/<match_id>/rematch")
+@auth_required
+@player_required
+def api_pool_rematch(match_id: str):
+    try:
+        match = pool_service.request_rematch(get_db(), match_id, g.current_user["id"], POOL_TURN_SECONDS)
+        return jsonify(match=match)
+    except pool_service.PoolError as error:
+        return jsonify(error=str(error)), 400
+
+
 @sock.route("/api/pool/ws")
 def api_pool_websocket(ws):
     origin = request.headers.get("Origin", "")

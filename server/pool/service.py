@@ -235,6 +235,65 @@ def get_match(connection, match_id, user_id):
     return _decorate(row)
 
 
+def request_rematch(connection, match_id, user_id, turn_seconds):
+    """Queue both previous players and atomically start their next table."""
+    new_match = None
+    with _transaction(connection):
+        original = connection.execute("SELECT * FROM pool_matches WHERE id = ? FOR UPDATE", (match_id,)).fetchone()
+        if not original or original["status"] != "completed":
+            raise PoolError("This match is not ready for a rematch.")
+        players = _participants(connection, match_id)
+        if len(players) != 2 or not any(int(player["user_id"]) == int(user_id) for player in players):
+            raise PoolError("Only players from this match can request a rematch.")
+        state = json.loads(original["state_json"] or "{}")
+        rematch = state.get("rematch") or {"readyUserIds": [], "phase": "waiting", "matchId": None}
+        if rematch.get("matchId"):
+            row = connection.execute("SELECT * FROM pool_matches WHERE id = ?", (rematch["matchId"],)).fetchone()
+            if row:
+                new_match = _decorate(row)
+            else:
+                raise PoolError("The rematch table could not be found.")
+        else:
+            ready_ids = {int(value) for value in rematch.get("readyUserIds", [])}
+            ready_ids.add(int(user_id))
+            rematch = {"readyUserIds": sorted(ready_ids), "phase": "waiting", "matchId": None}
+            if len(ready_ids) == 2:
+                for player in players:
+                    current = _find_current(connection, int(player["user_id"]))
+                    if current:
+                        raise PoolError("Both players must leave any other Pool table before starting a rematch.")
+                next_id = secrets.token_urlsafe(9)
+                next_state = {"phase": "waiting", "players": [], "turnSeconds": turn_seconds, "rematchOf": str(match_id)}
+                connection.execute(
+                    "INSERT INTO pool_matches (id, status, is_public, entry_birr, fee_percent, state_json) VALUES (?, 'waiting', 0, ?, ?, ?)",
+                    (next_id, int(original["entry_birr"]), int(original["fee_percent"]), json.dumps(next_state, separators=(",", ":"))),
+                )
+                for player in players:
+                    connection.execute(
+                        "INSERT INTO pool_players (match_id, user_id, seat_index) VALUES (?, ?, ?)",
+                        (next_id, int(player["user_id"]), int(player["seat_index"])),
+                    )
+                next_row = connection.execute("SELECT * FROM pool_matches WHERE id = ?", (next_id,)).fetchone()
+                next_state = _start_match(connection, next_row, players, turn_seconds)
+                next_state["rematchOf"] = str(match_id)
+                _save(connection, next_id, "active", next_state, time.time() + turn_seconds)
+                new_match = _decorate(connection.execute("SELECT * FROM pool_matches WHERE id = ?", (next_id,)).fetchone(), next_state)
+                rematch = {"readyUserIds": sorted(ready_ids), "phase": "active", "matchId": next_id}
+                _event(connection, match_id, None, "rematch_started", {"matchId": next_id})
+            else:
+                _event(connection, match_id, int(user_id), "rematch_ready", {"readyUserIds": sorted(ready_ids)})
+            state["rematch"] = rematch
+            connection.execute(
+                "UPDATE pool_matches SET state_json = ?, updated_at = CAST(CURRENT_TIMESTAMP AS TEXT) WHERE id = ?",
+                (json.dumps(state, separators=(",", ":")), match_id),
+            )
+        original_result = _decorate(connection.execute("SELECT * FROM pool_matches WHERE id = ?", (match_id,)).fetchone(), state)
+    _broadcast(original_result)
+    if new_match:
+        hub.broadcast(f"pool:{match_id}", {"type": "rematch-started", "match": new_match})
+    return new_match or original_result
+
+
 def _canonical_table(raw):
     if not isinstance(raw, dict):
         raise PoolError("The table state was not valid.")
