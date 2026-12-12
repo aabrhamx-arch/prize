@@ -61,7 +61,7 @@
 .boardgame-player-chip strong{overflow:hidden;color:#e6f0fb;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .boardgame-player-chip small{color:#8299b0;font-size:11px}
 .boardgame-frame-wrap{width:100%;overflow:hidden;border:1px solid #254b6e;border-radius:17px;background:#07111e}
-.boardgame-frame-wrap iframe{display:block;width:100%;height:min(76vh,900px);min-height:580px;border:0;background:#050d19}
+.boardgame-frame-wrap iframe{display:block;width:100%;height:min(84vh,900px);min-height:560px;border:0;background:#050d19}
 .boardgame-match-footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .boardgame-resign-button{display:inline-flex;align-items:center;gap:7px;padding:9px 11px;border:1px solid #673a43;border-radius:10px;background:#2a171c;color:#ffabb4;cursor:pointer;font:inherit;font-size:12px}
 .boardgame-wait-card,.boardgame-result-card{max-width:690px;margin:34px auto;padding:36px;text-align:center}

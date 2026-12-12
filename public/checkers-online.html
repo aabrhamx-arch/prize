@@ -48,6 +48,12 @@
   body.online #frame { width:min(94vw,760px); }
   body.online #info { width:min(94vw,760px); gap:8px 16px; padding:8px 12px; font-size:13px; }
   body.online #msg { min-height:1.2em; }
+  html, body { height:100%; }
+  body.online { height:100%; min-height:0; overflow:hidden; padding:6px; justify-content:flex-start; gap:6px; }
+  body.online #frame { width:min(94vw,760px,calc(100vh - 210px)); flex:none; padding:2%; }
+  body.online #info { width:min(94vw,760px,calc(100vh - 210px)); gap:4px 10px; padding:6px 9px; font-size:11px; flex:none; }
+  body.online #msg { min-height:1em; font-size:12px; line-height:1.15; }
+  @supports (height:100dvh) { body.online #frame, body.online #info { width:min(94vw,760px,calc(100dvh - 210px)); } }
 </style>
 </head>
 <body>
