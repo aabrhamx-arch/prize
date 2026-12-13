@@ -9,7 +9,6 @@ import './style.css';
 
 const tg = window.Telegram?.WebApp;
 const ArcadePage = lazy(() => import('./Arcade.jsx'));
-const PoolPage = lazy(() => import('./Pool.jsx'));
 const BoardGamePage = lazy(() => import('./BoardGame.jsx'));
 const LudoOnlinePage = lazy(() => import('./LudoOnline.jsx'));
 tg?.ready?.();
@@ -23,7 +22,7 @@ function App() {
   const [devUser, setDevUser] = useState(localStorage.getItem('ab-demo-user-id') || '123456789');
   const [page, setPage] = useState(() => {
     const game = new URLSearchParams(location.search).get('game');
-    return game === 'pool' ? 'pool' : game === 'ludo-online' ? 'ludo-online' : ['chess', 'checkers'].includes(game) ? game : 'home';
+    return game === 'ludo-online' ? 'ludo-online' : ['chess', 'checkers'].includes(game) ? game : 'home';
   });
   const [filter, setFilter] = useState('All draws');
   const [data, setData] = useState({ profile: null, games: [], activity: [], isAdmin: false });
@@ -52,8 +51,7 @@ function App() {
 
   useEffect(() => {
     const url = new URL(location.href);
-    if (page === 'pool') { if (url.searchParams.get('game') !== 'pool') url.searchParams.delete('room'); url.searchParams.set('game', 'pool'); }
-    else if (page === 'ludo-online') { if (url.searchParams.get('game') !== 'ludo-online') url.searchParams.delete('room'); url.searchParams.set('game', 'ludo-online'); }
+    if (page === 'ludo-online') { if (url.searchParams.get('game') !== 'ludo-online') url.searchParams.delete('room'); url.searchParams.set('game', 'ludo-online'); }
     else if (page === 'chess' || page === 'checkers') { if (url.searchParams.get('game') !== page) url.searchParams.delete('room'); url.searchParams.set('game', page); }
     else { url.searchParams.delete('game'); url.searchParams.delete('room'); }
     history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
@@ -187,7 +185,7 @@ function App() {
   };
   const isStaff = Boolean(data.isAdmin || data.isPartner);
   const botLink = config?.botUsername ? `https://t.me/${config.botUsername}?start=contact` : '';
-  const sectionTitle = { home: 'Your next moment', games: 'Draws', arcade: 'Arcade', pool: '8-ball Pool', 'ludo-online': 'Online Ludo', chess: 'Online Chess', checkers: 'Online Checkers', wallet: 'Your wallet', history: 'Activity', invite: 'Bring your people', settings: 'Settings', admin: 'Owner studio', partners: 'Partners', partner: 'Partner desk' }[page];
+  const sectionTitle = { home: 'Your next moment', games: 'Draws', arcade: 'Arcade', 'ludo-online': 'Online Ludo', chess: 'Online Chess', checkers: 'Online Checkers', wallet: 'Your wallet', history: 'Activity', invite: 'Bring your people', settings: 'Settings', admin: 'Owner studio', partners: 'Partners', partner: 'Partner desk' }[page];
 
   const renderGameCard = (game, featured = false) => {
     const progress = Math.min(100, game.player_count / game.max_players * 100);
@@ -211,7 +209,6 @@ function App() {
           <NavItem icon={<Ticket size={18} />} label="Open draws" badge={openGames.length} active={page === 'games'} onClick={() => { setPage('games'); setMobileNav(false); }} />
           <NavItem icon={<Zap size={18} />} label="Arcade" active={page === 'arcade'} onClick={openArcade} />
           <NavItem icon={<span aria-hidden="true">🎲</span>} label="Ludo" active={page === 'ludo-online'} onClick={() => { setPage('ludo-online'); setMobileNav(false); }} />
-          <NavItem icon={<span aria-hidden="true">🎱</span>} label="8-ball Pool" active={page === 'pool'} onClick={() => { setPage('pool'); setMobileNav(false); }} />
           <NavItem icon={<span aria-hidden="true">♟</span>} label="Chess" active={page === 'chess'} onClick={() => { setPage('chess'); setMobileNav(false); }} />
           <NavItem icon={<span aria-hidden="true">⛀</span>} label="Checkers" active={page === 'checkers'} onClick={() => { setPage('checkers'); setMobileNav(false); }} />
           <NavItem icon={<Wallet size={18} />} label="My wallet" active={page === 'wallet'} onClick={() => { setPage('wallet'); setMobileNav(false); }} />
@@ -254,9 +251,8 @@ function App() {
 
         {page === 'games' && <><PageIntro eyebrow="THE LINEUP" title="Pick a draw" description="Every entry goes into one shared pool. One player takes home 80% when all places are filled." action={<button className="button button-primary" onClick={() => loadData(true)}><RefreshCw size={15} /> Refresh</button>} /><div className="filter-row">{['All draws', 'Open now', 'Completed'].map((item) => <button className={`filter-chip ${filter === item ? 'active' : ''}`} onClick={() => setFilter(item)} key={item}>{item}{item === 'Open now' && <span>{openGames.length}</span>}</button>)}</div>{games.length ? <div className="game-grid game-grid-wide">{games.map((game, i) => renderGameCard(game, i === 0))}</div> : <div className="empty-card"><div className="empty-icon"><Ticket size={20} /></div><div><strong>No draws in this view</strong><span>Try a different filter or check back later.</span></div></div>}</>}
 
-        {page === 'arcade' && <Suspense fallback={<div className="loading-panel">Opening the arcade…</div>}><ArcadePage arcadeData={arcadeData} busy={busy} onPlay={playArcade} onRefill={refillArcade} onOpenPool={() => setPage('pool')} onOpenLudo={() => setPage('ludo-online')} onOpenChess={() => setPage('chess')} onOpenCheckers={() => setPage('checkers')} /></Suspense>}
+        {page === 'arcade' && <Suspense fallback={<div className="loading-panel">Opening the arcade…</div>}><ArcadePage arcadeData={arcadeData} busy={busy} onPlay={playArcade} onRefill={refillArcade} onOpenLudo={() => setPage('ludo-online')} onOpenChess={() => setPage('chess')} onOpenCheckers={() => setPage('checkers')} /></Suspense>}
 
-        {page === 'pool' && !isStaff && <Suspense fallback={<div className="loading-panel">Opening your Pool table…</div>}><PoolPage api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onBack={() => setPage('arcade')} /></Suspense>}
         {page === 'ludo-online' && !isStaff && <Suspense fallback={<div className="loading-panel">Opening your Ludo table…</div>}><LudoOnlinePage api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onBack={() => setPage('arcade')} /></Suspense>}
 
         {(page === 'chess' || page === 'checkers') && !isStaff && <Suspense fallback={<div className="loading-panel">Opening your game room…</div>}><BoardGamePage gameCode={page} api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onBack={() => setPage('arcade')} /></Suspense>}
