@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowDownLeft, ArrowLeft, ArrowRight, CircleHelp, RefreshCw, Search, ShieldCheck, Sparkles, Ticket, Trophy, Wallet, X, Zap } from 'lucide-react';
+import './pool-online.css';
 
 const number = new Intl.NumberFormat('en-US');
 const credits = (value) => `${number.format(Number(value || 0))} credits`;
@@ -48,7 +49,7 @@ function BoardGameCard({ gameCode, onClick, listView = false }) {
   </button>;
 }
 
-export default function ArcadePage({ arcadeData, busy, onPlay, onRefill, onOpenLudo, onOpenChess, onOpenCheckers }) {
+export default function ArcadePage({ arcadeData, busy, onPlay, onRefill, onOpenLudo, onOpenPool, onOpenChess, onOpenCheckers }) {
   const [activeGame, setActiveGame] = useState(null);
   const [category, setCategory] = useState('All games');
   const [sort, setSort] = useState('popular');
@@ -114,6 +115,7 @@ export default function ArcadePage({ arcadeData, busy, onPlay, onRefill, onOpenL
   const library = apiGames.map((game) => CATALOG.find((item) => item.id === game.id) || game);
   const filtered = library.filter((game) => (category === 'All games' || game.category === category) && `${game.name} ${game.category} ${game.description}`.toLowerCase().includes(search.toLowerCase()));
   const ordered = [...filtered].sort((a, b) => sort === 'popular' ? a.rank - b.rank : a.name.localeCompare(b.name));
+  const showPool = (category === 'All games' || category === 'Board games') && '8-ball pool billiards cue'.includes(search.trim().toLowerCase());
   const showLudo = (category === 'All games' || category === 'Board games') && 'ludo classic dice board game'.includes(search.trim().toLowerCase());
   const showChess = (category === 'All games' || category === 'Board games') && 'chess online chess strategy board game'.includes(search.trim().toLowerCase());
   const showCheckers = (category === 'All games' || category === 'Board games') && 'checkers draughts online checkers board game'.includes(search.trim().toLowerCase());
@@ -122,14 +124,19 @@ export default function ArcadePage({ arcadeData, busy, onPlay, onRefill, onOpenL
   return <div className="arcade-catalog-page">
     <div className="arcade-page-head"><div><span className="eyebrow">AB PRIZE · ARCADE</span><h2>Find your next game</h2><p>Quick rounds, live-style rooms and server-run demos. Your play balance is separate from Birr.</p></div><button className="button button-soft arcade-refill" disabled={busy || !arcadeData.refillAvailable} onClick={onRefill}><RefreshCw size={14} /> {refillLabel}</button></div>
     <section className="arcade-balance-strip"><span className="arcade-wallet-orb"><Sparkles size={17} /></span><div><small>DEMO BALANCE</small><strong>{credits(balance)}</strong></div><span className="arcade-wallet-note">Free play only · not Birr · not withdrawable</span><div className="arcade-balance-divider" /><div className="arcade-balance-last"><small>LAST ROUND</small><strong>{lastNet === null ? '—' : `${lastNet > 0 ? '+' : ''}${credits(lastNet)}`}</strong></div></section>
-     <div className="arcade-discovery-bar"><nav className="arcade-categories" aria-label="Game categories">{CATEGORIES.map((item) => <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}<small>{item === 'All games' ? library.length + 3 : library.filter((game) => game.category === item).length + (item === 'Board games' ? 3 : 0)}</small></button>)}</nav><label className="arcade-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a game…" /><kbd>/</kbd></label></div>
-     <div className="arcade-sort-row"><span>{ordered.length + Number(showLudo) + Number(showChess) + Number(showCheckers)} games</span><div className="arcade-sort-buttons"><button className={sort === 'popular' ? 'active' : ''} onClick={() => setSort('popular')}>By popularity</button><button className={sort === 'alpha' ? 'active' : ''} onClick={() => setSort('alpha')}>Alphabetically</button><i /><button className={`arcade-view-toggle ${!listView ? 'active' : ''}`} onClick={() => setListView(false)} aria-label="Grid view">▦</button><button className={`arcade-view-toggle ${listView ? 'active' : ''}`} onClick={() => setListView(true)} aria-label="List view">☷</button></div></div>
+     <div className="arcade-discovery-bar"><nav className="arcade-categories" aria-label="Game categories">{CATEGORIES.map((item) => <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}<small>{item === 'All games' ? library.length + 4 : library.filter((game) => game.category === item).length + (item === 'Board games' ? 4 : 0)}</small></button>)}</nav><label className="arcade-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a game…" /><kbd>/</kbd></label></div>
+     <div className="arcade-sort-row"><span>{ordered.length + Number(showPool) + Number(showLudo) + Number(showChess) + Number(showCheckers)} games</span><div className="arcade-sort-buttons"><button className={sort === 'popular' ? 'active' : ''} onClick={() => setSort('popular')}>By popularity</button><button className={sort === 'alpha' ? 'active' : ''} onClick={() => setSort('alpha')}>Alphabetically</button><i /><button className={`arcade-view-toggle ${!listView ? 'active' : ''}`} onClick={() => setListView(false)} aria-label="Grid view">▦</button><button className={`arcade-view-toggle ${listView ? 'active' : ''}`} onClick={() => setListView(true)} aria-label="List view">☷</button></div></div>
     {ordered.length ? <div className={`arcade-catalog-grid ${listView ? 'list-view' : ''}`}>
+      {showPool && <button className={`arcade-catalog-card pool-online-catalog-card ${listView ? 'list-view' : ''}`} onClick={onOpenPool}>
+        <div className="arcade-art green"><div className="pool-online-preview"><div className="pool-online-preview-table"><i className="cue" /><i className="eight">8</i><i className="stripe">●</i></div></div><span className="arcade-demo-badge">ONLINE</span><span className="arcade-max-badge">2 PLAYERS</span><span className="arcade-art-count">02</span></div>
+        <div className="arcade-card-copy"><div><strong>8-ball Pool</strong><span>Online table · classic game</span></div><span className="arcade-card-launch"><ArrowRight size={15} /></span></div>
+      </button>}
       {showLudo && <BoardGameCard gameCode="ludo-online" onClick={onOpenLudo} listView={listView} />}
       {showChess && <BoardGameCard gameCode="chess" onClick={onOpenChess} listView={listView} />}
       {showCheckers && <BoardGameCard gameCode="checkers" onClick={onOpenCheckers} listView={listView} />}
       {ordered.map((game, index) => <GameCard key={game.id} game={game} index={index + 1} onOpen={openGame} listView={listView} />)}
-    </div> : (showLudo || showChess || showCheckers) ? <div className="arcade-catalog-grid">
+    </div> : (showPool || showLudo || showChess || showCheckers) ? <div className="arcade-catalog-grid">
+      {showPool && <button className="arcade-catalog-card pool-online-catalog-card" onClick={onOpenPool}><div className="arcade-art green"><div className="pool-online-preview"><div className="pool-online-preview-table"><i className="cue" /><i className="eight">8</i><i className="stripe">●</i></div></div><span className="arcade-demo-badge">ONLINE</span><span className="arcade-max-badge">2 PLAYERS</span></div><div className="arcade-card-copy"><div><strong>8-ball Pool</strong><span>Online table · classic game</span></div><span className="arcade-card-launch"><ArrowRight size={15} /></span></div></button>}
       {showLudo && <BoardGameCard gameCode="ludo-online" onClick={onOpenLudo} />}
       {showChess && <BoardGameCard gameCode="chess" onClick={onOpenChess} />}
       {showCheckers && <BoardGameCard gameCode="checkers" onClick={onOpenCheckers} />}

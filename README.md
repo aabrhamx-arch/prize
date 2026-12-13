@@ -53,6 +53,12 @@ The supplied `ludo-classic (5).html` board is served at `public/ludo-online.html
 
 Configure this system with `ONLINE_LUDO_PAID_MATCHES`, `ONLINE_LUDO_FEE_PERCENT`, and `ONLINE_LUDO_TURN_SECONDS`. Its persistent match, player, wallet-hold and event tables use the separate `ludo_online_*` namespace. The prior Ludo routes and game service are not used.
 
+## Online 8-ball Pool
+
+The supplied `8-ball-pool (3).html` game is served from `public/pool-online.html` with its canvas table, cue aiming, power and spin controls, ball animation, and sound. AB Prize wraps it in a fresh online system: quick matchmaking, private Telegram invite rooms, open-room joining, reconnect after refresh, match history, and a two-player wallet stake. Each shot is checked and simulated by the Python server; only the server settles the winner payout and service fee. The server gives each shot a deadline and forfeits a match after three timed-out turns by default.
+
+Configure it with `POOL_ONLINE_PAID_MATCHES`, `POOL_ONLINE_FEE_PERCENT`, `POOL_ONLINE_TURN_SECONDS`, and `POOL_ONLINE_TIMEOUT_LIMIT`. Its matches, players, wallet holds, events, and service-fee ledger use the independent `pool_online_*` tables. This is a new integration and does not restore the retired Pool service or routes.
+
 ## Deploy on Render
 
 Use Render's **Python** runtime. Set the build command to:
