@@ -85,7 +85,7 @@ def _broadcast(match, event_type="state"):
 
 def _participants(connection, match_id):
     return connection.execute(
-        "SELECT p.user_id, p.seat_index, p.ranking, u.first_name AS name, u.username FROM pool_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
+        "SELECT p.user_id, p.seat_index, p.ranking, u.first_name AS name, u.username, u.photo_url FROM pool_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
         (match_id,),
     ).fetchall()
 
@@ -99,7 +99,7 @@ def _start_match(connection, match, players, turn_seconds):
     now = time.time()
     state = {
         "phase": "active", "turn": 1, "turnSeconds": turn_seconds,
-        "players": [{"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or ""} for p in players],
+        "players": [{"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or "", "photoUrl": p["photo_url"] or ""} for p in players],
         "currentPlayerIndex": 0, "table": _initial_table(), "pendingShot": None,
     }
     for player in players:
@@ -136,7 +136,7 @@ def _join_match(connection, match, user, turn_seconds, fee_percent, paid_matches
     players = _participants(connection, match_id)
     if len(players) == 1:
         prior = json.loads(match["state_json"] or "{}")
-        state = {"phase": "waiting", "players": [{"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or ""} for p in players], "turnSeconds": turn_seconds, "searchDeadline": prior.get("searchDeadline") or time.time() + 120}
+        state = {"phase": "waiting", "players": [{"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or "", "photoUrl": p["photo_url"] or ""} for p in players], "turnSeconds": turn_seconds, "searchDeadline": prior.get("searchDeadline") or time.time() + 120}
         _save(connection, match_id, "waiting", state, None)
     else:
         state = _start_match(connection, match, players, turn_seconds)
@@ -509,7 +509,7 @@ def leave_room(connection, user_id, match_id):
             else:
                 connection.execute("UPDATE pool_players SET seat_index = 0 WHERE match_id = ? AND user_id = ?", (match_id, remaining[0]["user_id"]))
                 state["phase"] = "waiting"
-                state["players"] = [{"userId": int(remaining[0]["user_id"]), "seat": 0, "name": remaining[0]["name"], "username": remaining[0]["username"] or ""}]
+                state["players"] = [{"userId": int(remaining[0]["user_id"]), "seat": 0, "name": remaining[0]["name"], "username": remaining[0]["username"] or "", "photoUrl": remaining[0]["photo_url"] or ""}]
                 state["searchDeadline"] = time.time() + 120
                 _save(connection, match_id, "waiting", state, None)
             _event(connection, match_id, user_id, "player_left", {"userId": int(user_id)})

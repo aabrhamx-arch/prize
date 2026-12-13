@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS users (
   telegram_id TEXT NOT NULL UNIQUE,
   first_name TEXT NOT NULL DEFAULT 'Player',
   username TEXT,
+  photo_url TEXT NOT NULL DEFAULT '',
   phone TEXT,
   payout_method TEXT NOT NULL DEFAULT '',
   payout_account TEXT NOT NULL DEFAULT '',
@@ -350,7 +351,11 @@ connection.executescript((ROOT / "server" / "ludo_online" / "migrations" / "001_
 close_retired_ludo_matches(connection)
 if connection.backend == "postgres":
     connection.execute("ALTER TABLE topups ADD COLUMN IF NOT EXISTS proof_data BYTEA")
+    connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_url TEXT NOT NULL DEFAULT ''")
 else:
+    user_columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)").fetchall()}
+    if "photo_url" not in user_columns:
+        connection.execute("ALTER TABLE users ADD COLUMN photo_url TEXT NOT NULL DEFAULT ''")
     topup_columns = {row["name"] for row in connection.execute("PRAGMA table_info(topups)").fetchall()}
     if "proof_data" not in topup_columns:
         connection.execute("ALTER TABLE topups ADD COLUMN proof_data BLOB")
@@ -426,8 +431,18 @@ def random_code() -> str:
     return secrets.token_hex(5)
 
 
+def telegram_photo_url(telegram_user: dict) -> str:
+    """Keep only an HTTPS profile image from Telegram's verified WebApp user payload."""
+    photo_url = str(telegram_user.get("photo_url") or "").strip()
+    parsed = urllib.parse.urlparse(photo_url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        return ""
+    return photo_url[:2000]
+
+
 def ensure_user(connection: DatabaseConnection, telegram_user: dict, referred_by: str = ""):
     telegram_id = str(telegram_user.get("id", ""))
+    photo_url = telegram_photo_url(telegram_user)
     user = connection.execute("SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)).fetchone()
     if user is None:
         code = random_code()
@@ -436,8 +451,8 @@ def ensure_user(connection: DatabaseConnection, telegram_user: dict, referred_by
         referrer = connection.execute("SELECT referral_code FROM users WHERE referral_code = ?", (referred_by,)).fetchone() if referred_by else None
         referral_code = referrer["referral_code"] if referrer else None
         cursor = connection.execute(
-            "INSERT INTO users (telegram_id, first_name, username, referral_code, referred_by) VALUES (?, ?, ?, ?, ?) RETURNING id",
-            (telegram_id, str(telegram_user.get("first_name") or "Player")[:80], telegram_user.get("username") or None, code, referral_code),
+            "INSERT INTO users (telegram_id, first_name, username, photo_url, referral_code, referred_by) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+            (telegram_id, str(telegram_user.get("first_name") or "Player")[:80], telegram_user.get("username") or None, photo_url, code, referral_code),
         )
         user_id = cursor.fetchone()["id"]
         connection.execute("INSERT INTO wallets (user_id, balance) VALUES (?, 0)", (user_id,))
@@ -452,10 +467,10 @@ def ensure_user(connection: DatabaseConnection, telegram_user: dict, referred_by
                 (user_id,),
             )
         user = connection.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    elif (telegram_user.get("first_name") and user["first_name"] != telegram_user["first_name"]) or user["username"] != (telegram_user.get("username") or None):
+    elif (telegram_user.get("first_name") and user["first_name"] != telegram_user["first_name"]) or user["username"] != (telegram_user.get("username") or None) or (photo_url and user["photo_url"] != photo_url):
         connection.execute(
-            "UPDATE users SET first_name = ?, username = ? WHERE id = ?",
-            (str(telegram_user.get("first_name") or user["first_name"])[:80], telegram_user.get("username") or None, user["id"]),
+            "UPDATE users SET first_name = ?, username = ?, photo_url = CASE WHEN ? != '' THEN ? ELSE photo_url END WHERE id = ?",
+            (str(telegram_user.get("first_name") or user["first_name"])[:80], telegram_user.get("username") or None, photo_url, photo_url, user["id"]),
         )
         user = connection.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
     return user
@@ -554,7 +569,7 @@ def player_required(handler):
 
 def user_summary(user_id: int) -> dict | None:
     row = get_db().execute(
-        """SELECT u.id, u.telegram_id, u.first_name, u.username, u.phone, u.payout_method, u.payout_account,
+        """SELECT u.id, u.telegram_id, u.first_name, u.username, u.photo_url, u.phone, u.payout_method, u.payout_account,
         u.referral_code, u.created_at, w.balance,
         ((SELECT COUNT(*) FROM game_entries ge WHERE ge.user_id = u.id) +
          (SELECT COUNT(*) FROM pool_players pp WHERE pp.user_id = u.id) +

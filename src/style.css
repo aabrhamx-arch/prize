@@ -78,3 +78,6 @@
 .boardgame-catalog-card .checkers-preview .boardgame-preview-grid i{background:#f1dfb5}
 .boardgame-catalog-card .checkers-preview .boardgame-preview-grid i.dark-square{background:#a94d28;color:#ffbe72}
 .boardgame-catalog-card .arcade-demo-badge,.boardgame-catalog-card .arcade-max-badge{z-index:2}
+/* Telegram profile images for account and game player cards. */
+.avatar.avatar-photo{position:relative;overflow:hidden}
+.avatar.avatar-photo>img{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;object-fit:cover}

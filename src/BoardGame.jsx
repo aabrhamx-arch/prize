@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Clock3, Copy, Crown, DoorOpen, Flag, Link2, LoaderCircle, Plus, RefreshCw, ShieldCheck, Swords, Trophy, Users, Wallet, Wifi, WifiOff } from 'lucide-react';
 import './boardgames.css';
+import PlayerAvatar from './PlayerAvatar.jsx';
 
 const money = (value) => `Br ${Number(value || 0).toLocaleString('en-US')}`;
 const TITLE = { chess: 'Chess', checkers: 'Checkers' };
@@ -266,7 +267,7 @@ export default function BoardGamePage({ gameCode, api, profile, config, initData
 
     {isActive && <section className="boardgame-match-card">
       <div className="boardgame-match-top"><div><span className="eyebrow">LIVE {title.toUpperCase()} · 2 PLAYERS</span><h3>{turnName} to move</h3><p>{money(pot)} pot · {match.feePercent}% service fee · {money(prize)} to winner</p></div><div className="boardgame-turn-timer"><Clock3 size={16} /><strong>{remaining ?? 0}s</strong><small>for this turn</small></div></div>
-      <div className="boardgame-player-strip">{(match.players || []).map((player, index) => <div className={`boardgame-player-chip ${index === match.currentPlayerIndex ? 'is-turn' : ''}`} key={player.userId}><span>{index === 0 ? (gameCode === 'chess' ? '♔' : 'Cream') : (gameCode === 'chess' ? '♚' : 'Orange')}</span><strong>{Number(player.userId) === userId ? `${player.name} · You` : player.name}</strong><small>{gameCode === 'chess' ? (index === 0 ? 'White' : 'Black') : (index === 0 ? 'Cream' : 'Orange')}{match.missedTurns?.[index] ? ` · ${match.missedTurns[index]}/3 missed turns` : ''}</small></div>)}</div>
+      <div className="boardgame-player-strip">{(match.players || []).map((player, index) => <div className={`boardgame-player-chip ${index === match.currentPlayerIndex ? 'is-turn' : ''}`} key={player.userId}><PlayerAvatar name={player.name} photoUrl={player.photoUrl} className="boardgame-player-avatar" /><strong>{Number(player.userId) === userId ? `${player.name} · You` : player.name}</strong><small>{match.missedTurns?.[index] ? `${match.missedTurns[index]}/3 missed turns` : Number(player.userId) === userId ? 'You' : 'Opponent'}</small></div>)}</div>
       <div className="boardgame-frame-wrap"><iframe ref={frameRef} title={`${title} game board`} src={`/${gameCode}-online.html?online=1`} onLoad={() => syncFrame(match)} allow="fullscreen" /></div>
       <div className="boardgame-match-footer"><span><ShieldCheck size={14} /> Moves are checked by the game server.</span><button className="boardgame-resign-button" onClick={() => { if (socketRef.current?.readyState === WebSocket.OPEN) socketRef.current.send(JSON.stringify({ type: 'resign' })); }}> <Flag size={14} /> Resign match</button></div>
     </section>}

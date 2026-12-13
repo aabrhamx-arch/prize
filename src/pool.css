@@ -20,3 +20,5 @@
 /* On portrait phones, rotate the landscape game viewport to fill the screen automatically. */
 @media(max-width:700px) and (orientation:portrait){.pool-game-frame-landscape{position:fixed;top:50%;left:50%;z-index:10000;display:block;width:100dvh;height:100dvw;min-height:0;max-width:none;border:0;border-radius:0;background:#080e17;transform:translate(-50%,-50%) rotate(90deg);transform-origin:center center}}
 @media(max-width:900px) and (orientation:landscape) and (max-height:520px){.pool-game-frame-landscape{position:fixed;inset:0;z-index:10000;width:100dvw;height:100dvh;min-height:0;max-width:none;border:0;border-radius:0;background:#080e17;transform:none}}
+/* Telegram avatars in player cards. */
+.pool-player-chip>.pool-player-avatar{width:42px;height:42px;border-color:#ffffff30;font-size:12px}

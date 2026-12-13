@@ -96,7 +96,7 @@ def _broadcast(match, event_type="state"):
 
 def _participants(connection, match_id):
     return connection.execute(
-        "SELECT p.user_id, p.seat_index, p.ranking, u.first_name AS name, u.username FROM board_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
+        "SELECT p.user_id, p.seat_index, p.ranking, u.first_name AS name, u.username, u.photo_url FROM board_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
         (match_id,),
     ).fetchall()
 
@@ -122,7 +122,7 @@ def _start_match(connection, match, players, turn_seconds):
     state = _initial_state(match["game_code"], turn_seconds)
     state.update({
         "phase": "active", "players": [
-            {"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or ""}
+            {"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or "", "photoUrl": p["photo_url"] or ""}
             for p in players
         ],
     })
@@ -160,7 +160,7 @@ def _join_match(connection, match, user, turn_seconds, fee_percent, paid_matches
     if len(players) == 1:
         prior = json.loads(match["state_json"] or "{}")
         state = _initial_state(match["game_code"], turn_seconds, 120 if match["is_public"] else None)
-        state["players"] = [{"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or ""} for p in players]
+        state["players"] = [{"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or "", "photoUrl": p["photo_url"] or ""} for p in players]
         if prior.get("searchDeadline"):
             state["searchDeadline"] = prior["searchDeadline"]
         _save(connection, match_id, "waiting", state, None)
@@ -498,7 +498,7 @@ def leave_waiting_room(connection, user_id, match_id):
             _save(connection, match_id, "cancelled", state, None)
         else:
             state = json.loads(row["state_json"] or "{}")
-            state["players"] = [{"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or ""} for p in remaining]
+            state["players"] = [{"userId": int(p["user_id"]), "seat": int(p["seat_index"]), "name": p["name"], "username": p["username"] or "", "photoUrl": p["photo_url"] or ""} for p in remaining]
             _save(connection, match_id, "waiting", state, None)
             result = _decorate(connection.execute("SELECT * FROM board_matches WHERE id = ?", (match_id,)).fetchone(), state)
     if result:

@@ -91,7 +91,7 @@ def _broadcast(match, event_type="state"):
 
 def _participants(connection, match_id):
     return connection.execute(
-        "SELECT p.user_id, p.seat_index, p.ranking, u.first_name AS name, u.username FROM ludo_online_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
+        "SELECT p.user_id, p.seat_index, p.ranking, u.first_name AS name, u.username, u.photo_url FROM ludo_online_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.seat_index",
         (match_id,),
     ).fetchall()
 
@@ -102,7 +102,7 @@ def _prepare_players(state, participants):
     state["players"] = [
         {"userId": int(person["user_id"]), "seat": int(person["seat_index"]),
          "color": colors[int(person["seat_index"])], "name": person["name"],
-         "username": person["username"] or "", "out": False}
+         "username": person["username"] or "", "photoUrl": person["photo_url"] or "", "out": False}
         for person in participants
     ]
     if len(missed) < len(colors):
