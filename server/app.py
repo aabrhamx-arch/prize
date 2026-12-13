@@ -28,14 +28,12 @@ import boto3
 
 if __package__:
     from .arcade import ARCADE_GAMES, play_arcade_game
-    from .ludo import service as ludo_service
-    from .ludo.realtime import Client as LudoClient, hub as ludo_hub
+    from .realtime import Client as RealtimeClient, hub as realtime_hub
     from .pool import service as pool_service
     from .boardgames import service as boardgame_service
 else:
     from arcade import ARCADE_GAMES, play_arcade_game
-    from ludo import service as ludo_service
-    from ludo.realtime import Client as LudoClient, hub as ludo_hub
+    from realtime import Client as RealtimeClient, hub as realtime_hub
     from pool import service as pool_service
     from boardgames import service as boardgame_service
 
@@ -78,14 +76,11 @@ DEV_MODE = os.environ.get(
 ).lower() == "true"
 REFERRAL_MIN_ENTRY_BIRR = 100
 REFERRAL_REWARD_PERCENT = 5
-LUDO_PAID_MATCHES = os.environ.get("LUDO_PAID_MATCHES", "true").lower() == "true"
-LUDO_FEE_PERCENT = int(os.environ.get("LUDO_FEE_PERCENT", "10"))
-LUDO_TURN_SECONDS = max(15, min(300, int(os.environ.get("LUDO_TURN_SECONDS", "180"))))
 POOL_PAID_MATCHES = os.environ.get("POOL_PAID_MATCHES", "true").lower() == "true"
-POOL_FEE_PERCENT = int(os.environ.get("POOL_FEE_PERCENT", str(LUDO_FEE_PERCENT)))
-POOL_TURN_SECONDS = max(15, min(300, int(os.environ.get("POOL_TURN_SECONDS", str(LUDO_TURN_SECONDS)))))
+POOL_FEE_PERCENT = int(os.environ.get("POOL_FEE_PERCENT", "10"))
+POOL_TURN_SECONDS = max(15, min(300, int(os.environ.get("POOL_TURN_SECONDS", "180"))))
 BOARD_GAMES_PAID_MATCHES = os.environ.get("BOARD_GAMES_PAID_MATCHES", "true").lower() == "true"
-BOARD_GAMES_FEE_PERCENT = int(os.environ.get("BOARD_GAMES_FEE_PERCENT", str(LUDO_FEE_PERCENT)))
+BOARD_GAMES_FEE_PERCENT = int(os.environ.get("BOARD_GAMES_FEE_PERCENT", "10"))
 BOARD_GAMES_TURN_SECONDS = max(15, min(300, int(os.environ.get("BOARD_GAMES_TURN_SECONDS", "45"))))
 DATA_DIR = Path(os.environ.get("DATA_DIR", str(ROOT / "data")))
 if not DATA_DIR.is_absolute():
@@ -302,31 +297,54 @@ def is_duplicate_reference_error(error: Exception) -> bool:
     return isinstance(error, sqlite3.IntegrityError) and "topups_reference_unique" in str(error)
 
 
+def close_retired_ludo_matches(connection: DatabaseConnection) -> None:
+    """Cancel unfinished legacy Ludo rooms and refund locked entries once."""
+    if connection.backend == "postgres":
+        available = connection.execute(
+            "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('ludo_matches', 'ludo_wallet_holds')"
+        ).fetchone()["n"] == 2
+    else:
+        available = connection.execute(
+            "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('ludo_matches', 'ludo_wallet_holds')"
+        ).fetchone()["n"] == 2
+    if not available:
+        return
+
+    matches = connection.execute(
+        "SELECT id FROM ludo_matches WHERE status IN ('waiting', 'active') FOR UPDATE"
+    ).fetchall()
+    for match in matches:
+        holds = connection.execute(
+            "SELECT user_id, amount FROM ludo_wallet_holds WHERE match_id = ? AND status = 'locked' FOR UPDATE",
+            (match["id"],),
+        ).fetchall()
+        for hold in holds:
+            amount = int(hold["amount"])
+            connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (amount, hold["user_id"]))
+            connection.execute(
+                "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'ludo_refund', ?)",
+                (hold["user_id"], amount, f"Ludo match cancelled · {match['id']}"),
+            )
+            connection.execute(
+                "UPDATE ludo_wallet_holds SET status = 'released' WHERE match_id = ? AND user_id = ? AND status = 'locked'",
+                (match["id"], hold["user_id"]),
+            )
+        connection.execute(
+            "UPDATE ludo_matches SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP, completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP) WHERE id = ?",
+            (match["id"],),
+        )
+
+
 connection = connect_db()
 if connection.backend == "sqlite":
     connection.execute("PRAGMA journal_mode = WAL")
 connection.executescript(SCHEMA)
-connection.executescript((ROOT / "server" / "ludo" / "migrations" / "001_ludo.sql").read_text(encoding="utf-8"))
 connection.executescript((ROOT / "server" / "pool" / "migrations" / "001_pool.sql").read_text(encoding="utf-8"))
 connection.executescript((ROOT / "server" / "boardgames" / "migrations" / "001_boardgames.sql").read_text(encoding="utf-8"))
+close_retired_ludo_matches(connection)
 if connection.backend == "postgres":
-    connection.execute("ALTER TABLE ludo_matches ADD COLUMN IF NOT EXISTS finish_target INTEGER NOT NULL DEFAULT 4")
-    deadline_column = connection.execute(
-        "SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ludo_matches' AND column_name = 'turn_deadline'"
-    ).fetchone()
-    if deadline_column and deadline_column["data_type"] == "real":
-        connection.execute("ALTER TABLE ludo_matches ALTER COLUMN turn_deadline TYPE DOUBLE PRECISION USING turn_deadline::DOUBLE PRECISION")
-    connection.execute(
-        "UPDATE ludo_matches SET turn_deadline = COALESCE(NULLIF(state_json::jsonb ->> 'turnDeadline', '')::DOUBLE PRECISION, EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) + COALESCE(NULLIF(state_json::jsonb ->> 'turnSeconds', '')::DOUBLE PRECISION, 180)) WHERE status = 'active'"
-    )
-    connection.execute(
-        "UPDATE ludo_matches SET state_json = jsonb_set(state_json::jsonb, '{turnDeadline}', to_jsonb(turn_deadline::DOUBLE PRECISION), true)::TEXT WHERE status = 'active'"
-    )
     connection.execute("ALTER TABLE topups ADD COLUMN IF NOT EXISTS proof_data BYTEA")
 else:
-    match_columns = {row["name"] for row in connection.execute("PRAGMA table_info(ludo_matches)").fetchall()}
-    if "finish_target" not in match_columns:
-        connection.execute("ALTER TABLE ludo_matches ADD COLUMN finish_target INTEGER NOT NULL DEFAULT 4 CHECK(finish_target IN (1, 2, 4))")
     topup_columns = {row["name"] for row in connection.execute("PRAGMA table_info(topups)").fetchall()}
     if "proof_data" not in topup_columns:
         connection.execute("ALTER TABLE topups ADD COLUMN proof_data BLOB")
@@ -647,9 +665,6 @@ def api_config():
         minWithdrawal=int(os.environ.get("MIN_WITHDRAWAL_BIRR", "20")),
         referralMinEntryBirr=REFERRAL_MIN_ENTRY_BIRR,
         referralRewardPercent=REFERRAL_REWARD_PERCENT,
-        ludoPaidMatches=LUDO_PAID_MATCHES,
-        ludoFeePercent=max(0, min(50, LUDO_FEE_PERCENT)),
-        ludoTurnSeconds=LUDO_TURN_SECONDS,
         poolPaidMatches=POOL_PAID_MATCHES,
         poolFeePercent=max(0, min(50, POOL_FEE_PERCENT)),
         poolTurnSeconds=POOL_TURN_SECONDS,
@@ -672,220 +687,6 @@ def api_bootstrap():
         isPartner=bool(g.partner_permission),
         partnerPermission=g.partner_permission,
     )
-
-
-@app.get("/api/ludo/bootstrap")
-@auth_required
-@player_required
-def api_ludo_bootstrap():
-    connection = get_db()
-    user_id = g.current_user["id"]
-    wallet = connection.execute("SELECT balance FROM wallets WHERE user_id = ?", (user_id,)).fetchone()
-    locked = connection.execute("SELECT COALESCE(SUM(amount), 0) AS n FROM ludo_wallet_holds WHERE user_id = ? AND status = 'locked'", (user_id,)).fetchone()["n"]
-    return jsonify(
-        serverNow=time.time(),
-        balance=int(wallet["balance"]),
-        lockedStake=int(locked),
-        paidMatches=LUDO_PAID_MATCHES,
-        feePercent=max(0, min(50, LUDO_FEE_PERCENT)),
-        turnSeconds=LUDO_TURN_SECONDS,
-        openRooms=ludo_service.open_rooms(connection, user_id),
-        currentMatch=ludo_service.current_match(connection, user_id),
-        history=ludo_service.match_history(connection, user_id),
-        recentWins=ludo_service.recent_wins(connection, user_id),
-    )
-
-
-@app.post("/api/ludo/matchmaking")
-@auth_required
-@player_required
-def api_ludo_matchmaking():
-    body = request_body()
-    seat_count = int_in_range(body.get("players", 4), 2, 4)
-    entry_birr = int_in_range(body.get("entryBirr", 0), 0, 1_000_000)
-    finish_target = int_in_range(body.get("finishTarget", 2), 1, 2)
-    if seat_count not in (2, 4) or entry_birr is None or finish_target not in (1, 2):
-        return jsonify(error="Choose a two or four player match, one- or two-pin finish, and valid entry amount."), 400
-    try:
-        match = ludo_service.matchmaking(
-            get_db(), g.current_user, seat_count, entry_birr, LUDO_TURN_SECONDS,
-            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES, finish_target,
-        )
-        return jsonify(match=match)
-    except ludo_service.LudoError as error:
-        return jsonify(error=str(error)), 400
-
-
-@app.post("/api/ludo/rooms")
-@auth_required
-@player_required
-def api_ludo_create_room():
-    body = request_body()
-    seat_count = int_in_range(body.get("players", 4), 2, 4)
-    entry_birr = int_in_range(body.get("entryBirr", 0), 0, 1_000_000)
-    finish_target = int_in_range(body.get("finishTarget", 2), 1, 2)
-    if seat_count not in (2, 4) or entry_birr is None or finish_target not in (1, 2):
-        return jsonify(error="Choose a two or four player room, one- or two-pin finish, and valid entry amount."), 400
-    try:
-        match = ludo_service.create_room(
-            get_db(), g.current_user, seat_count, entry_birr, LUDO_TURN_SECONDS,
-            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES, finish_target,
-        )
-        return jsonify(match=match)
-    except ludo_service.LudoError as error:
-        return jsonify(error=str(error)), 400
-
-
-@app.post("/api/ludo/matches/<match_id>/join")
-@auth_required
-@player_required
-def api_ludo_join_room(match_id: str):
-    try:
-        match = ludo_service.join_room(
-            get_db(), g.current_user, match_id, LUDO_TURN_SECONDS,
-            max(0, min(50, LUDO_FEE_PERCENT)), LUDO_PAID_MATCHES,
-        )
-        return jsonify(match=match)
-    except ludo_service.LudoError as error:
-        return jsonify(error=str(error)), 400
-
-
-@app.get("/api/ludo/matches/<match_id>")
-@auth_required
-@player_required
-def api_ludo_get_match(match_id: str):
-    try:
-        return jsonify(match=ludo_service.get_match(get_db(), match_id, g.current_user["id"]))
-    except ludo_service.LudoError as error:
-        return jsonify(error=str(error)), 404
-
-
-@app.post("/api/ludo/matches/<match_id>/leave")
-@auth_required
-@player_required
-def api_ludo_leave_room(match_id: str):
-    try:
-        ludo_service.leave_waiting_room(get_db(), g.current_user["id"], match_id, LUDO_TURN_SECONDS)
-        return jsonify(ok=True)
-    except ludo_service.LudoError as error:
-        return jsonify(error=str(error)), 400
-
-
-@sock.route("/api/ludo/ws")
-def api_ludo_websocket(ws):
-    origin = request.headers.get("Origin", "")
-    if not DEV_MODE and origin:
-        origin_host = urllib.parse.urlsplit(origin).hostname
-        if origin_host and origin_host != request.host.split(":", 1)[0]:
-            ws.close(reason="Origin is not allowed.")
-            return
-    client = LudoClient(ws)
-    room_id = None
-    user_id = None
-    try:
-        raw = ws.receive(timeout=10)
-        auth = json.loads(raw) if raw else {}
-        if auth.get("type") != "auth":
-            client.send({"type": "error", "error": "Authenticate this Telegram session first."})
-            ws.close(reason="Authentication required.")
-            return
-        telegram_user = verify_init_data(str(auth.get("initData") or ""))
-        if telegram_user and telegram_user.get("id"):
-            connection = connect_db()
-            try:
-                user = ensure_user(connection, telegram_user)
-                connection.commit()
-                user_id = int(user["id"])
-                staff = str(telegram_user["id"]) == OWNER_ID or connection.execute("SELECT 1 FROM partners WHERE user_id = ?", (user_id,)).fetchone()
-                if staff:
-                    client.send({"type": "error", "error": "Ludo is available to player accounts only."})
-                    ws.close(reason="Player account required.")
-                    return
-            finally:
-                connection.close()
-        elif DEV_MODE and auth.get("demoUserId"):
-            demo_id = str(auth["demoUserId"])
-            demo = {"id": demo_id, "first_name": f"Player {demo_id[-3:]}", "username": f"demo_{demo_id[-3:]}"}
-            connection = connect_db()
-            try:
-                user = ensure_user(connection, demo)
-                connection.commit()
-                user_id = int(user["id"])
-                if demo_id == OWNER_ID or connection.execute("SELECT 1 FROM partners WHERE user_id = ?", (user_id,)).fetchone():
-                    client.send({"type": "error", "error": "Ludo is available to player accounts only."})
-                    ws.close(reason="Player account required.")
-                    return
-            finally:
-                connection.close()
-        else:
-            client.send({"type": "error", "error": "Open Ludo from your verified Telegram account."})
-            ws.close(reason="Invalid Telegram login.")
-            return
-        client.send({"type": "authenticated"})
-        while True:
-            raw = ws.receive(timeout=10)
-            if not raw:
-                continue
-            try:
-                message = json.loads(raw)
-            except (TypeError, json.JSONDecodeError):
-                client.send({"type": "error", "error": "That game message is not valid JSON."})
-                continue
-            message_type = message.get("type")
-            if message_type == "subscribe":
-                requested = str(message.get("matchId") or "")[:80]
-                connection = connect_db()
-                try:
-                    match = ludo_service.get_match(connection, requested, user_id)
-                except ludo_service.LudoError as error:
-                    client.send({"type": "error", "error": str(error)})
-                    continue
-                finally:
-                    connection.close()
-                if room_id:
-                    ludo_hub.leave(room_id, client)
-                room_id = requested
-                ludo_hub.join(room_id, client)
-                client.send({"type": "state", "match": match})
-            elif message_type == "unsubscribe":
-                if room_id:
-                    ludo_hub.leave(room_id, client)
-                    room_id = None
-            elif message_type == "timeout" and room_id:
-                connection = None
-                try:
-                    ludo_service.expire_due_turns(connect_db, LUDO_TURN_SECONDS, room_id)
-                    connection = connect_db()
-                    current_match = ludo_service.get_match(connection, room_id, user_id)
-                    client.send({"type": "state", "match": current_match})
-                except (ludo_service.LudoError, ValueError) as error:
-                    client.send({"type": "error", "error": str(error)})
-                except Exception:
-                    app.logger.exception("Could not process a client-requested Ludo timeout")
-                    client.send({"type": "error", "error": "The server could not advance this turn yet."})
-                finally:
-                    if connection is not None:
-                        connection.close()
-            elif message_type == "action" and room_id:
-                connection = connect_db()
-                try:
-                    match = ludo_service.apply_action(connection, room_id, user_id, message.get("action") or {}, LUDO_TURN_SECONDS)
-                except (ludo_service.LudoError, ValueError) as error:
-                    client.send({"type": "error", "error": str(error)})
-                    try:
-                        current_match = ludo_service.get_match(connection, room_id, user_id)
-                        client.send({"type": "state", "match": current_match})
-                    except ludo_service.LudoError:
-                        pass
-                finally:
-                    connection.close()
-            else:
-                client.send({"type": "error", "error": "Join a match before sending a game action."})
-    except Exception as error:
-        app.logger.debug("Ludo WebSocket closed: %s", error)
-    finally:
-        if room_id:
-            ludo_hub.leave(room_id, client)
 
 
 @app.get("/api/boardgames/bootstrap")
@@ -989,7 +790,7 @@ def api_boardgames_websocket(ws):
         if origin_host and origin_host != request.host.split(":", 1)[0]:
             ws.close(reason="Origin is not allowed.")
             return
-    client = LudoClient(ws)
+    client = RealtimeClient(ws)
     room_id = None
     user_id = None
     try:
@@ -1048,9 +849,9 @@ def api_boardgames_websocket(ws):
                 finally:
                     connection.close()
                 if room_id:
-                    ludo_hub.leave(f"board:{room_id}", client)
+                    realtime_hub.leave(f"board:{room_id}", client)
                 room_id = requested
-                ludo_hub.join(f"board:{room_id}", client)
+                realtime_hub.join(f"board:{room_id}", client)
                 client.send({"type": "state", "match": match})
             elif message.get("type") == "move" and room_id:
                 connection = connect_db()
@@ -1079,7 +880,7 @@ def api_boardgames_websocket(ws):
                     connection.close()
             elif message.get("type") == "unsubscribe":
                 if room_id:
-                    ludo_hub.leave(f"board:{room_id}", client)
+                    realtime_hub.leave(f"board:{room_id}", client)
                     room_id = None
             else:
                 client.send({"type": "error", "error": "Join a game room before sending a move."})
@@ -1087,7 +888,7 @@ def api_boardgames_websocket(ws):
         app.logger.debug("Board game WebSocket closed: %s", error)
     finally:
         if room_id:
-            ludo_hub.leave(f"board:{room_id}", client)
+            realtime_hub.leave(f"board:{room_id}", client)
 
 
 @app.get("/api/pool/bootstrap")
@@ -1189,7 +990,7 @@ def api_pool_websocket(ws):
         if origin_host and origin_host != request.host.split(":", 1)[0]:
             ws.close(reason="Origin is not allowed.")
             return
-    client = LudoClient(ws)
+    client = RealtimeClient(ws)
     room_id = None
     user_id = None
     try:
@@ -1253,16 +1054,16 @@ def api_pool_websocket(ws):
                 finally:
                     connection.close()
                 if room_id:
-                    ludo_hub.leave(f"pool:{room_id}", client)
+                    realtime_hub.leave(f"pool:{room_id}", client)
                 room_id = requested
-                ludo_hub.join(f"pool:{room_id}", client)
+                realtime_hub.join(f"pool:{room_id}", client)
                 client.send({"type": "state", "match": match})
                 pending = match.get("pendingShot")
                 if pending:
                     client.send({"type": "shot", "match": match})
             elif message_type == "unsubscribe":
                 if room_id:
-                    ludo_hub.leave(f"pool:{room_id}", client)
+                    realtime_hub.leave(f"pool:{room_id}", client)
                     room_id = None
             elif message_type == "shot" and room_id:
                 connection = connect_db()
@@ -1295,16 +1096,7 @@ def api_pool_websocket(ws):
         app.logger.debug("Pool WebSocket closed: %s", error)
     finally:
         if room_id:
-            ludo_hub.leave(f"pool:{room_id}", client)
-
-
-def _run_ludo_turn_timeouts():
-    while True:
-        time.sleep(1)
-        try:
-            ludo_service.expire_due_turns(connect_db, LUDO_TURN_SECONDS)
-        except Exception:
-            app.logger.exception("Could not process expired Ludo turns")
+            realtime_hub.leave(f"pool:{room_id}", client)
 
 
 def _run_pool_turn_timeouts():
@@ -1888,17 +1680,6 @@ def frontend_files(filename: str):
     return "Frontend build is missing. Build the Vite app with npm run build.", 503
 
 
-def ludo_webapp_url(web_url: str, room_id: str = "") -> str:
-    parsed = urllib.parse.urlsplit(web_url)
-    query = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=True))
-    query["game"] = "ludo"
-    if room_id:
-        query["room"] = room_id
-    else:
-        query.pop("room", None)
-    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
-
-
 def pool_webapp_url(web_url: str, room_id: str = "") -> str:
     parsed = urllib.parse.urlsplit(web_url)
     query = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=True))
@@ -1926,7 +1707,6 @@ def boardgame_webapp_url(web_url: str, game_code: str, room_id: str = "") -> str
 def bot_keyboard(web_url: str) -> dict:
     return {
         "keyboard": [
-            [{"text": "🎲 Play Ludo", "web_app": {"url": ludo_webapp_url(web_url)}}],
             [{"text": "🎱 Play 8-ball Pool", "web_app": {"url": pool_webapp_url(web_url)}}],
             [{"text": "♟ Play Chess", "web_app": {"url": boardgame_webapp_url(web_url, "chess")}}],
             [{"text": "⛀ Play Checkers", "web_app": {"url": boardgame_webapp_url(web_url, "checkers")}}],
@@ -2003,18 +1783,6 @@ def handle_bot_update(update: dict, web_url: str) -> None:
                 {"chat_id": chat_id, "text": f"Your friend invited you to an online {game_title} match. Open the Mini App to join.", "reply_markup": {"inline_keyboard": [[{"text": label, "web_app": {"url": target}}]]}},
             )
             return
-        if payload.startswith("ludo_"):
-            room_id = payload[5:]
-            target = ludo_webapp_url(web_url, room_id) if room_id and len(room_id) <= 40 else ludo_webapp_url(web_url)
-            telegram_call(
-                "sendMessage",
-                {
-                    "chat_id": chat_id,
-                    "text": "Your friend invited you to a Ludo table. Open the Mini App to take your seat.",
-                    "reply_markup": {"inline_keyboard": [[{"text": "🎲 Join Ludo room", "web_app": {"url": target}}]]},
-                },
-            )
-            return
         if payload.startswith("ref_"):
             parsed = urllib.parse.urlsplit(web_url)
             query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
@@ -2030,16 +1798,6 @@ def handle_bot_update(update: dict, web_url: str) -> None:
         telegram_call(
             "sendMessage",
             {"chat_id": chat_id, "text": "Tap below to share your Telegram phone number. To keep your account secure, Telegram only sends the contact attached to your account.", "reply_markup": keyboard},
-        )
-        return
-    if text.startswith("/ludo"):
-        telegram_call(
-            "sendMessage",
-            {
-                "chat_id": chat_id,
-                "text": "Open the AB Prize Mini App to find or join a Ludo match.",
-                "reply_markup": {"inline_keyboard": [[{"text": "🎲 Play Ludo", "web_app": {"url": ludo_webapp_url(web_url)}}]]},
-            },
         )
         return
     if text.startswith("/pool"):
@@ -2069,7 +1827,6 @@ def handle_bot_update(update: dict, web_url: str) -> None:
         )
 
 
-threading.Thread(target=_run_ludo_turn_timeouts, name="ludo-turn-timeouts", daemon=True).start()
 threading.Thread(target=_run_pool_turn_timeouts, name="pool-turn-timeouts", daemon=True).start()
 threading.Thread(target=_run_boardgame_turn_timeouts, name="boardgame-turn-timeouts", daemon=True).start()
 start_bot()

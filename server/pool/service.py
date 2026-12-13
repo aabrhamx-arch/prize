@@ -14,9 +14,9 @@ import time
 from contextlib import contextmanager
 
 try:
-    from ..ludo.realtime import hub
+    from ..realtime import hub
 except ImportError:  # Support `python server/app.py` local startup.
-    from ludo.realtime import hub
+    from realtime import hub
 
 
 class PoolError(ValueError):

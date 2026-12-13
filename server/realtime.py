@@ -1,4 +1,4 @@
-"""In-process WebSocket fan-out for the single-worker AB Prize deployment."""
+"""In-process WebSocket fan-out shared by online game services."""
 
 from __future__ import annotations
 
