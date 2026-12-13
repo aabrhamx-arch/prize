@@ -49,6 +49,12 @@ The player navigation includes eight quick-play demos: Crash, Bingo 75, Bingo 90
 
 The supplied 8-ball Pool HTML is available as a two-player online table, with quick matchmaking, private Telegram invite rooms, open-room joining, wallet entry holds, a configurable service fee, and a 3-minute server deadline for each shot. The server authorizes the shooter and deadline. Both players replay each shot and must report the same settled table before the match advances; a mismatch or missing confirmation returns both entries. The winner receives the pot after the configured fee. Pool settings use `POOL_PAID_MATCHES`, `POOL_FEE_PERCENT`, and `POOL_TURN_SECONDS`.
 
+## Online Ludo
+
+The supplied `ludo-classic (5).html` board is served at `public/ludo-online.html` and is also kept playable in standalone mode. In the AB Prize app it runs through a separate online Ludo system: two- or four-player quick matchmaking, private invite rooms, open-room joining, and the source game's 1/2/4-token finish target. The Python server controls the die, validates token moves and safe-square captures, locks each entry when the table fills, and pays the winner after the service fee. Each turn has a 45-second server deadline; the server makes one automatic roll and move at timeout, and a player is removed after three timeouts. A refreshed page reconnects to the persisted match.
+
+Configure this system with `ONLINE_LUDO_PAID_MATCHES`, `ONLINE_LUDO_FEE_PERCENT`, and `ONLINE_LUDO_TURN_SECONDS`. Its persistent match, player, wallet-hold and event tables use the separate `ludo_online_*` namespace. The prior Ludo routes and game service are not used.
+
 ## Deploy on Render
 
 Use Render's **Python** runtime. Set the build command to:
