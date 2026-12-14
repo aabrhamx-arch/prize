@@ -1815,11 +1815,11 @@ def api_admin():
     topups = connection.execute(
         """SELECT t.id, t.user_id, t.amount, t.proof_filename, t.reference, t.status, t.created_at,
         t.reviewed_at, t.reviewed_by, u.first_name, u.telegram_id, u.phone FROM topups t JOIN users u ON u.id = t.user_id
-        ORDER BY CASE t.status WHEN 'pending' THEN 0 ELSE 1 END, t.id DESC LIMIT 100"""
+        ORDER BY CASE t.status WHEN 'pending' THEN 0 ELSE 1 END, t.id DESC"""
     ).fetchall()
     withdrawals = connection.execute(
         """SELECT x.*, u.first_name, u.telegram_id, u.phone FROM withdrawals x JOIN users u ON u.id = x.user_id
-        ORDER BY CASE x.status WHEN 'pending' THEN 0 ELSE 1 END, x.id DESC LIMIT 100"""
+        ORDER BY CASE x.status WHEN 'pending' THEN 0 ELSE 1 END, x.id DESC"""
     ).fetchall()
     partners = connection.execute(
         """SELECT p.user_id, p.permission, p.created_at, u.first_name, u.username, u.telegram_id

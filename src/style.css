@@ -145,3 +145,24 @@
 .draw-wheel-players>div{display:flex;flex-wrap:wrap;gap:5px;max-height:72px;overflow:auto}
 .draw-wheel-players small{padding:4px 7px;border:1px solid #ffffff16;border-radius:99px;background:#ffffff08;color:#cdd8d2;font-size:8px}
 @media(max-width:600px){.owner-partners-section{padding:11px}.draw-wheel-backdrop{padding:8px}.draw-wheel-dialog{padding:14px;border-radius:15px;gap:10px}.draw-wheel-stage{width:min(82vw,390px)}.draw-wheel-heading h2{font-size:17px}.draw-wheel-result>strong{font-size:20px}}
+
+
+/* Dedicated Owner area pages */
+.owner-workspace-nav .nav-item{font-size:11px;gap:10px;padding:10px 9px;min-height:37px}
+.owner-stat-link{width:100%;border:1px solid var(--line);color:var(--text);text-align:left;cursor:pointer}
+.owner-stat-link:hover{border-color:#89c3ff55;background:#89c3ff0c}
+.owner-stat-link>div{flex:1;min-width:0}
+.owner-stat-link>svg:last-child{color:#82939b;flex:0 0 14px}
+.owner-shortcut-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin-top:18px}
+.owner-shortcut{position:relative;min-height:120px;padding:14px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(145deg,#141e28,#10161e);display:grid;grid-template-columns:30px 1fr 15px;grid-template-rows:30px auto 1fr;column-gap:9px;align-items:center;text-align:left;transition:transform .18s,border-color .18s}
+.owner-shortcut:hover{transform:translateY(-2px);border-color:#c9f36a55}
+.owner-shortcut>span{width:29px;height:29px;border-radius:8px;display:grid;place-items:center;background:#89c3ff14;color:#a8d4ff;grid-row:1}
+.owner-shortcut>strong{font:600 12px var(--font-head);color:#e8efeb;grid-column:2;grid-row:1}
+.owner-shortcut>small{grid-column:2/4;grid-row:2/4;align-self:start;padding-top:8px;font-size:9px;line-height:1.5;color:#8f9da1}
+.owner-shortcut>svg{grid-column:3;grid-row:1;color:#7c8990}
+.owner-review-columns{align-items:start}
+.owner-draw-archive{margin-top:17px}
+.owner-draw-archive .table-scroll{max-height:620px;overflow:auto}
+.owner-draw-archive table{min-width:640px}
+@media(max-width:900px){.owner-shortcut-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.owner-shortcut-grid{grid-template-columns:1fr}.owner-shortcut{min-height:92px}.owner-review-columns{grid-template-columns:1fr}.owner-workspace-nav .nav-item{font-size:12px}}
