@@ -76,6 +76,10 @@
   font-size: 25px;
 }
 
+.pool-mobile-toolbar {
+  display: none;
+}
+
 .pool-online-catalog-card .arcade-art {
   isolation: isolate;
   background:
@@ -198,5 +202,192 @@
 
   .pool-online-result-amount {
     margin: 14px 0 18px;
+  }
+}
+
+@media (max-width: 600px) {
+  body.pool-mobile-active,
+  body.pool-mobile-active #root {
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body.pool-mobile-active .sidebar,
+  body.pool-mobile-active .nav-scrim,
+  body.pool-mobile-active .main-panel > .topbar,
+  body.pool-mobile-active .main-panel > .main-footer {
+    display: none !important;
+  }
+
+  body.pool-mobile-active .app-shell,
+  body.pool-mobile-active .main-panel {
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  body.pool-mobile-active .main-panel > .content-wrap {
+    display: flex;
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+    overflow: hidden;
+  }
+
+  body.pool-mobile-active .pool-online-page {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    height: 100%;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  body.pool-mobile-active .pool-online-page > .boardgame-page-heading,
+  body.pool-mobile-active .pool-online-page > .boardgame-alert,
+  body.pool-mobile-active .pool-online-match > .boardgame-match-top,
+  body.pool-mobile-active .pool-online-match > .pool-online-game-message,
+  body.pool-mobile-active .pool-online-match > .pool-online-rules,
+  body.pool-mobile-active .pool-online-match > .boardgame-match-footer,
+  body.pool-mobile-active .pool-online-page > .boardgame-turn-rule,
+  body.pool-mobile-active .pool-online-page > .boardgame-page-bottom {
+    display: none !important;
+  }
+
+  body.pool-mobile-active .pool-online-match {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 5px 7px 7px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: linear-gradient(180deg, #0b1620, #08101a);
+  }
+
+  body.pool-mobile-active .pool-mobile-toolbar {
+    display: flex;
+    flex: 0 0 38px;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  body.pool-mobile-active .pool-mobile-toolbar > button {
+    display: grid;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    place-items: center;
+    border: 1px solid #283b4a;
+    border-radius: 9px;
+    color: #dce8f3;
+    background: #111d29;
+  }
+
+  body.pool-mobile-active .pool-mobile-turn-copy {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+  }
+
+  body.pool-mobile-active .pool-mobile-turn-copy strong {
+    overflow: hidden;
+    color: #f0f6f4;
+    font-size: 12px;
+    line-height: 1.1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  body.pool-mobile-active .pool-mobile-turn-copy small {
+    overflow: hidden;
+    color: #9caeaf;
+    font-size: 9px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  body.pool-mobile-active .pool-mobile-clock {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 7px;
+    border: 1px solid rgba(190, 235, 119, .23);
+    border-radius: 8px;
+    color: #c9f36a;
+    background: #16231c;
+    font-size: 11px;
+  }
+
+  body.pool-mobile-active .pool-mobile-clock.low {
+    border-color: #aa4948;
+    color: #ffaaa4;
+    background: #2b171c;
+  }
+
+  body.pool-mobile-active .pool-online-player-strip {
+    flex: 0 0 49px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 5px;
+    min-height: 0;
+    margin: 0;
+  }
+
+  body.pool-mobile-active .pool-online-player-strip .boardgame-player-chip {
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 2px 6px;
+    min-width: 0;
+    padding: 4px 6px;
+    border-radius: 9px;
+  }
+
+  body.pool-mobile-active .pool-online-player-strip .boardgame-player-chip > .boardgame-player-avatar {
+    grid-row: span 2;
+    width: 25px;
+    height: 25px;
+    font-size: 9px;
+  }
+
+  body.pool-mobile-active .pool-online-player-strip .boardgame-player-chip strong {
+    font-size: 10px;
+    line-height: 1.05;
+  }
+
+  body.pool-mobile-active .pool-online-player-strip .boardgame-player-chip small {
+    overflow: hidden;
+    font-size: 7px;
+    line-height: 1.05;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  body.pool-mobile-active .pool-online-frame-wrap {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    border: 0;
+    border-radius: 10px;
+    box-shadow: none;
+  }
+
+  body.pool-mobile-active .pool-online-frame-wrap iframe {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
   }
 }

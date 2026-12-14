@@ -41,6 +41,99 @@ canvas{width:100%;height:auto;display:block;touch-action:none;cursor:crosshair;f
 #msg{position:absolute;top:2.5%;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.65);color:#fff;padding:3px 12px;border-radius:14px;font-size:13px;white-space:nowrap}
 @media (max-width:700px){main{flex-wrap:wrap;justify-content:center}.wrap{flex-basis:100%;order:-1}#meter{width:220px;height:36px}#meter .trk{left:0;right:0;top:11px;bottom:auto;height:14px;width:auto}#meter i{right:auto;bottom:0;width:var(--p);height:auto;background:linear-gradient(90deg,#5fbf6a,#f2c230,#e5483a)}#meter u{top:0;bottom:0;left:var(--p);right:auto;width:20px;height:auto;margin:0 0 0 -10px}}
 </style>
+<style>
+html.pool-online-embed,
+body.pool-online-embed {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+body.pool-online-embed {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+body.pool-online-embed > header,
+body.pool-online-embed > footer { display: none !important; }
+body.pool-online-embed > main {
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 8px;
+}
+body.pool-online-embed > main > .wrap {
+  min-height: 0;
+}
+body.pool-online-embed canvas {
+  max-height: 100%;
+  object-fit: contain;
+}
+body.pool-online-embed #msg {
+  max-width: 94%;
+  overflow: hidden;
+  font-size: clamp(9px, 2.5vw, 13px);
+  text-overflow: ellipsis;
+}
+@media (max-width: 700px) {
+  body.pool-online-embed > main {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 5px;
+  }
+  body.pool-online-embed > main > .wrap {
+    order: 0;
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 0;
+    padding: 4px;
+    border-radius: 9px;
+  }
+  body.pool-online-embed > main > .side:first-child { order: 1; }
+  body.pool-online-embed > main > .side:last-child { order: 2; }
+  body.pool-online-embed > main > .side {
+    display: flex;
+    flex: 0 0 34px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 34px;
+    font-size: 9px;
+  }
+  body.pool-online-embed #meter {
+    width: min(58vw, 240px);
+    height: 28px;
+  }
+  body.pool-online-embed #meter .trk { top: 8px; height: 12px; }
+  body.pool-online-embed #meter u { width: 18px; height: 18px; }
+  body.pool-online-embed #spin {
+    width: 30px;
+    height: 30px;
+  }
+  body.pool-online-embed #spin i {
+    width: 8px;
+    height: 8px;
+  }
+  body.pool-online-embed canvas {
+    width: 100%;
+    height: auto;
+    max-height: 100%;
+  }
+  body.pool-online-embed #msg {
+    top: 1.5%;
+    padding: 2px 7px;
+    font-size: 9px;
+  }
+}
+</style>
 </head>
 <body>
 <header>
@@ -246,6 +339,10 @@ rack();loop();
 (() => {
   const online = new URLSearchParams(location.search).get('online') === '1';
   if (!online) return;
+  if (new URLSearchParams(location.search).get('embed') === '1') {
+    document.body.classList.add('pool-online-embed');
+    document.documentElement.classList.add('pool-online-embed');
+  }
   let seat = 0, canShoot = false, pendingIntent = null, names = ['Player 1', 'Player 2'];
   document.getElementById('new').style.display = 'none';
   const localHud = hud;

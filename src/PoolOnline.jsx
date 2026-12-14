@@ -259,17 +259,29 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
   const prize = pot - fee;
   const timeoutLimit = snapshot?.timeoutLimit || config?.poolOnlineTimeoutLimit || 3;
 
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 600px)');
+    const updateFullscreen = () => document.body.classList.toggle('pool-mobile-active', Boolean(isActive && mobile.matches));
+    updateFullscreen();
+    mobile.addEventListener?.('change', updateFullscreen);
+    return () => {
+      mobile.removeEventListener?.('change', updateFullscreen);
+      document.body.classList.remove('pool-mobile-active');
+    };
+  }, [isActive]);
+
   return <div className="boardgame-page pool-online-page">
     <div className="boardgame-page-heading"><div><span className="eyebrow">AB PRIZE · LIVE POOL</span><h2>8-ball Pool</h2><p>Play a live two-player match, invite a friend, or join an open table. Each shot is checked by the server.</p></div><div className={`boardgame-live-pill ${socketState}`}><i />{socketState === 'live' ? <><Wifi size={14} /> Connected</> : socketState === 'offline' ? <><WifiOff size={14} /> Reconnecting</> : <><LoaderCircle size={14} className="spin" /> Connecting</>}</div></div>
 
     {error && <div className={`boardgame-alert ${error.includes('copied') ? 'success' : ''}`}><span>{error}</span><button onClick={() => setError('')}>Dismiss</button></div>}
 
     {isActive && <section className="boardgame-match-card pool-online-match">
+      <div className="pool-mobile-toolbar"><button onClick={onBack} aria-label="Back to lobby"><ArrowLeft size={17} /></button><div className="pool-mobile-turn-copy"><strong>{turnName}{match.currentPlayerIndex === playerSeat ? ' · You' : ''}</strong><small>{money(prize)} prize · {match.groups?.[playerSeat] === 's' ? 'Solids 1–7' : match.groups?.[playerSeat] === 't' ? 'Stripes 9–15' : 'Open table'}</small></div><div className={`pool-mobile-clock ${remaining <= 10 ? 'low' : ''}`}><Clock3 size={14} /><strong>{remaining ?? 0}s</strong></div><button onClick={resign} aria-label="Resign match"><Flag size={15} /></button></div>
       <div className="boardgame-match-top"><div><span className="eyebrow">LIVE 8-BALL POOL · 2 PLAYERS</span><h3>{turnName}{match.currentPlayerIndex === playerSeat ? ' · your shot' : ' to shoot'}</h3><p>{money(pot)} pot · {match.feePercent}% service fee · {money(prize)} to winner</p></div><div className={`boardgame-turn-timer ${remaining <= 10 ? 'low' : ''}`}><Clock3 size={16} /><strong>{remaining ?? 0}s</strong><small>for this shot</small></div></div>
-      <div className="boardgame-player-strip">{(match.players || []).map((player, index) => <div className={`boardgame-player-chip ${index === match.currentPlayerIndex ? 'is-turn' : ''}`} key={player.userId}><PlayerAvatar name={player.name} photoUrl={player.photoUrl} className="boardgame-player-avatar" /><strong>{Number(player.userId) === userId ? `${player.name} · You` : player.name}</strong><small>{playerSeat === index ? 'You' : 'Opponent'} · {match.groups?.[index] === 's' ? 'Solids' : match.groups?.[index] === 't' ? 'Stripes' : 'Open table'} · {match.missedTurns?.[index] || 0}/{timeoutLimit} timeouts</small></div>)}</div>
+      <div className="boardgame-player-strip pool-online-player-strip">{(match.players || []).map((player, index) => <div className={`boardgame-player-chip ${index === match.currentPlayerIndex ? 'is-turn' : ''}`} key={player.userId}><PlayerAvatar name={player.name} photoUrl={player.photoUrl} className="boardgame-player-avatar" /><strong>{Number(player.userId) === userId ? `${player.name} · You` : player.name}</strong><small>{match.groups?.[index] === 's' ? 'Solids 1–7' : match.groups?.[index] === 't' ? 'Stripes 9–15' : 'Open table'} · {match.missedTurns?.[index] || 0}/{timeoutLimit} timeouts</small></div>)}</div>
       {match.message && <div className="pool-online-game-message">{match.message}</div>}
       <div className="pool-online-rules"><strong>Shot rules</strong><span>Hit your group first and pocket only your group. A scratch or opponent ball hit passes the turn; after a scratch, the incoming player places the cue ball anywhere. At zero, the shot locks and the turn passes.</span></div>
-      <div className="pool-online-frame-wrap"><iframe ref={frameRef} title="Online 8-ball Pool table" src="/pool-online.html?online=1" onLoad={() => syncFrame(match)} allow="autoplay" /></div>
+      <div className="pool-online-frame-wrap"><iframe ref={frameRef} title="Online 8-ball Pool table" src="/pool-online.html?online=1&embed=1" onLoad={() => syncFrame(match)} allow="autoplay" /></div>
       <div className="boardgame-match-footer"><span><ShieldCheck size={14} /> Shot physics and match result are checked by the server.</span><button className="boardgame-resign-button" onClick={resign}><Flag size={14} /> Resign match</button></div>
     </section>}
 
