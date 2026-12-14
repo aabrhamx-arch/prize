@@ -72,3 +72,47 @@
 /* Telegram profile images for account and game player cards. */
 .avatar.avatar-photo{position:relative;overflow:hidden}
 .avatar.avatar-photo>img{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;object-fit:cover}
+
+
+/* Owner financial history and owner-controlled draw spins */
+.state-pill.state-ready{color:#f3d184;background:#f3d18412;border:1px solid #f3d1842a}
+.waiting-draw{color:#f3d184!important}
+.finance-history-card,.owner-ready-draws{margin-top:16px}
+.finance-summary-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:16px 0 12px}
+.finance-summary-grid>div{min-width:0;border:1px solid var(--line);border-radius:10px;background:#0c131b;padding:12px 13px;display:grid;gap:7px}
+.finance-summary-grid small{font-size:8px;letter-spacing:.1em;font-weight:700;color:#85929a}
+.finance-summary-grid strong{font:600 16px var(--font-head);color:#e5eee9;white-space:nowrap}
+.finance-summary-grid .finance-outflow,.finance-outflow{color:#f09a9e!important}
+.finance-summary-grid .finance-net{color:var(--lime)}
+.finance-source-list{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 14px}
+.finance-source-list>div{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:999px;background:#ffffff04;padding:6px 10px;color:#9aa7ac;font-size:9px}
+.finance-source-list strong{color:#d8e4df;font-size:9px}
+.finance-table-scroll{max-height:430px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.finance-table{min-width:720px;width:100%;border-collapse:collapse}
+.finance-table th{position:sticky;top:0;z-index:1;background:#141c25;color:#87969c;font-size:8px;letter-spacing:.09em;text-align:left;padding:10px 11px;border-bottom:1px solid var(--line)}
+.finance-table td{padding:10px 11px;border-bottom:1px solid var(--line);font-size:9px;color:#c4cfce;vertical-align:top}
+.finance-table tr:last-child td{border-bottom:0}
+.finance-table td:first-child{min-width:140px;color:#87949a;font-size:8px}
+.finance-table td:nth-child(3){min-width:210px}
+.finance-table td:nth-child(3) strong,.finance-table td:nth-child(3) small{display:block}
+.finance-table td:nth-child(3) strong{font-size:9px;color:#e1e9e5}
+.finance-table td:nth-child(3) small{margin-top:4px;color:#849198;font-size:8px;line-height:1.4}
+.finance-inflow{color:var(--lime)!important;font-weight:700;white-space:nowrap}
+.finance-status{display:inline-block;border-radius:99px;padding:4px 7px;background:#ffffff0b;color:#b6c2c2;font-size:7px;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}
+.finance-status.approved,.finance-status.paid,.finance-status.posted,.finance-status.collected{background:#c9f36a12;color:#c9f36a}
+.finance-status.pending{background:#f3d18412;color:#f3d184}
+.finance-status.rejected,.finance-status.declined{background:#f08e9312;color:#f08e93}
+.finance-load-more{margin:13px auto 0;display:flex}
+.owner-ready-draws>.admin-empty{justify-content:flex-start;text-align:left;line-height:1.5}
+.ready-draw-list{display:grid;gap:9px}
+.ready-draw-row{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #f3d18424;border-radius:11px;background:linear-gradient(110deg,#f3d18409,#0c131b 55%)}
+.ready-draw-icon{height:36px;width:36px;flex:0 0 36px;border-radius:10px;display:grid;place-items:center;color:#f3d184;background:#f3d18412}
+.ready-draw-info{display:grid;gap:4px;flex:1;min-width:0}
+.ready-draw-info>strong{font-size:12px;color:#edf2ef}
+.ready-draw-info>span,.ready-draw-info>small{font-size:9px;color:#9ba8aa}
+.ready-draw-info>small{color:var(--lime)}
+.ready-spin-button{background:linear-gradient(135deg,#d2f58d,#a9d55c);color:#17210f;flex:0 0 auto}
+.spin-icon{animation:owner-spin .8s linear infinite}
+@keyframes owner-spin{to{transform:rotate(360deg)}}
+@media(max-width:900px){.finance-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.finance-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.finance-summary-grid>div:last-child{grid-column:auto}.ready-draw-row{align-items:flex-start;flex-wrap:wrap}.ready-draw-info{width:calc(100% - 50px);flex:1}.ready-spin-button{width:100%;margin-left:48px}.finance-table-scroll{max-height:360px}}

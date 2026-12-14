@@ -624,7 +624,7 @@ def game_list(user_id: int) -> list[dict]:
         (SELECT COUNT(*) FROM game_entries e WHERE e.game_id = gm.id) AS player_count,
         EXISTS(SELECT 1 FROM game_entries e WHERE e.game_id = gm.id AND e.user_id = ?) AS joined
         FROM games gm LEFT JOIN users winner ON winner.id = gm.winner_user_id
-        ORDER BY CASE gm.status WHEN 'open' THEN 0 ELSE 1 END, gm.id DESC""",
+        ORDER BY CASE gm.status WHEN 'open' THEN 0 WHEN 'ready' THEN 1 ELSE 2 END, gm.id DESC""",
         (user_id,),
     ).fetchall()
     return [dict(row) for row in rows]
@@ -1427,27 +1427,57 @@ def api_join_game(game_id: int):
                     )
 
             new_count = count + 1
-            completed = new_count == game["max_players"]
-            if completed:
-                entries = connection.execute("SELECT user_id FROM game_entries WHERE game_id = ? ORDER BY id", (game_id,)).fetchall()
-                winner_id = secrets.choice([row["user_id"] for row in entries])
-                prize = game["entry_birr"] * game["max_players"] * (100 - game["fee_percent"]) // 100
-                retained_fee = game["entry_birr"] * game["max_players"] - prize
-                connection.execute(
-                    "UPDATE games SET status = 'completed', winner_user_id = ?, prize_birr = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
-                    (winner_id, prize, game_id),
-                )
-                connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (prize, winner_id))
-                connection.execute(
-                    "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'prize', ?)",
-                    (winner_id, prize, f"Won {game['title']}"),
-                )
-                connection.execute("UPDATE treasury SET balance = balance + ? WHERE id = 1", (retained_fee,))
+            draw_ready = new_count == game["max_players"]
+            if draw_ready:
+                connection.execute("UPDATE games SET status = 'ready' WHERE id = ?", (game_id,))
+        return jsonify(ok=True, drawReady=draw_ready, profile=user_summary(user_id), games=game_list(user_id), activity=activity(user_id))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+
+
+@app.post("/api/admin/games/<int:game_id>/draw")
+@auth_required
+@admin_required
+def api_admin_draw_game(game_id: int):
+    if not 1 <= game_id <= 2_000_000_000:
+        return jsonify(error="Invalid draw."), 400
+    try:
+        with transaction() as connection:
+            game = connection.execute("SELECT * FROM games WHERE id = ? FOR UPDATE", (game_id,)).fetchone()
+            if not game or game["status"] != "ready":
+                raise ValueError("This draw is not full and waiting for an owner spin.")
+            entries = connection.execute(
+                "SELECT user_id FROM game_entries WHERE game_id = ? ORDER BY id", (game_id,)
+            ).fetchall()
+            if len(entries) != int(game["max_players"]):
+                raise ValueError("The draw must be full before the owner can spin.")
+            winner_id = secrets.choice([int(row["user_id"]) for row in entries])
+            prize = int(game["entry_birr"]) * int(game["max_players"]) * (100 - int(game["fee_percent"])) // 100
+            service_fee = int(game["entry_birr"]) * int(game["max_players"]) - prize
+            connection.execute(
+                "UPDATE games SET status = 'completed', winner_user_id = ?, prize_birr = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (winner_id, prize, game_id),
+            )
+            connection.execute("UPDATE wallets SET balance = balance + ? WHERE user_id = ?", (prize, winner_id))
+            connection.execute(
+                "INSERT INTO ledger (user_id, amount, kind, description) VALUES (?, ?, 'prize', ?)",
+                (winner_id, prize, f"Won {game['title']}"),
+            )
+            if service_fee:
+                connection.execute("UPDATE treasury SET balance = balance + ? WHERE id = 1", (service_fee,))
                 connection.execute(
                     "INSERT INTO treasury_ledger (game_id, amount, description) VALUES (?, ?, ?)",
-                    (game_id, retained_fee, f"{game['title']} pool fee"),
+                    (game_id, service_fee, f"{game['title']} pool fee"),
                 )
-        return jsonify(ok=True, completed=completed, profile=user_summary(user_id), games=game_list(user_id), activity=activity(user_id))
+            next_round = connection.execute(
+                "INSERT INTO games (title, description, entry_birr, max_players, fee_percent) VALUES (?, ?, ?, ?, ?) RETURNING id",
+                (game["title"], game["description"], game["entry_birr"], game["max_players"], game["fee_percent"]),
+            ).fetchone()
+            winner = connection.execute("SELECT first_name FROM users WHERE id = ?", (winner_id,)).fetchone()
+        return jsonify(
+            ok=True, winnerName=winner["first_name"], prizeBirr=prize, serviceFeeBirr=service_fee,
+            nextGameId=int(next_round["id"]),
+        )
     except ValueError as error:
         return jsonify(error=str(error)), 400
 
@@ -1678,6 +1708,95 @@ def api_arcade_refill():
     return jsonify(ok=True, arcade=arcade_snapshot(user_id))
 
 
+def _admin_finance_data(connection, limit=100, offset=0):
+    fee_sources = [dict(row) for row in connection.execute(
+        """SELECT 'Prize draws' AS source, COALESCE(SUM(amount), 0) AS amount FROM treasury_ledger WHERE amount > 0
+        UNION ALL SELECT 'Classic Pool' AS source, COALESCE(SUM(amount), 0) AS amount FROM pool_treasury_ledger
+        UNION ALL SELECT 'Online Pool' AS source, COALESCE(SUM(amount), 0) AS amount FROM pool_online_treasury_ledger
+        UNION ALL SELECT 'Chess and Checkers' AS source, COALESCE(SUM(amount), 0) AS amount FROM board_treasury_ledger
+        UNION ALL SELECT 'Online Ludo' AS source, COALESCE(SUM(amount), 0) AS amount FROM ludo_online_treasury_ledger"""
+    ).fetchall()]
+    gross_fees = sum(int(row["amount"] or 0) for row in fee_sources)
+    commissions = int(connection.execute(
+        "SELECT COALESCE(SUM(reward_birr), 0) AS n FROM referral_rewards"
+    ).fetchone()["n"] or 0)
+    summary = {
+        "grossServiceFees": gross_fees,
+        "referralCommissions": commissions,
+        "netServiceFees": gross_fees - commissions,
+        "approvedTopups": int(connection.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS n FROM topups WHERE status = 'approved'"
+        ).fetchone()["n"] or 0),
+        "paidWithdrawals": int(connection.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS n FROM withdrawals WHERE status = 'approved'"
+        ).fetchone()["n"] or 0),
+        "feeSources": fee_sources,
+    }
+    events_sql = """SELECT event_key, created_at, player, category, amount, status, details FROM (
+        SELECT 'wallet:' || CAST(l.id AS TEXT) AS event_key, l.created_at, u.first_name AS player,
+            'Wallet · ' || l.kind AS category, l.amount, 'posted' AS status, l.description AS details
+        FROM ledger l JOIN users u ON u.id = l.user_id
+        UNION ALL
+        SELECT 'topup:' || CAST(t.id AS TEXT), t.created_at, u.first_name, 'Top-up request', t.amount,
+            t.status, 'Ref ' || COALESCE(NULLIF(t.reference, ''), 'not provided') || ' · #' || CAST(t.id AS TEXT)
+        FROM topups t JOIN users u ON u.id = t.user_id
+        UNION ALL
+        SELECT 'withdrawal:' || CAST(w.id AS TEXT), w.created_at, u.first_name, 'Withdrawal request', -w.amount,
+            w.status, w.method || ' · ' || w.account || ' · #' || CAST(w.id AS TEXT)
+        FROM withdrawals w JOIN users u ON u.id = w.user_id
+        UNION ALL
+        SELECT 'fee:draw:' || CAST(f.id AS TEXT), f.created_at, 'AB Prize', 'Service fee · Prize draw', f.amount,
+            'collected', g.title || ' · draw #' || CAST(g.id AS TEXT)
+        FROM treasury_ledger f JOIN games g ON g.id = f.game_id WHERE f.amount > 0
+        UNION ALL
+        SELECT 'fee:pool:' || CAST(f.id AS TEXT), f.created_at, 'AB Prize', 'Service fee · Classic Pool', f.amount,
+            'collected', f.description || ' · match ' || f.match_id
+        FROM pool_treasury_ledger f WHERE f.amount > 0
+        UNION ALL
+        SELECT 'fee:pool-online:' || CAST(f.id AS TEXT), f.created_at, 'AB Prize', 'Service fee · Online Pool', f.amount,
+            'collected', f.description || ' · match ' || f.match_id
+        FROM pool_online_treasury_ledger f WHERE f.amount > 0
+        UNION ALL
+        SELECT 'fee:board:' || CAST(f.id AS TEXT), f.created_at, 'AB Prize', 'Service fee · ' || m.game_code, f.amount,
+            'collected', f.description || ' · match ' || f.match_id
+        FROM board_treasury_ledger f JOIN board_matches m ON m.id = f.match_id WHERE f.amount > 0
+        UNION ALL
+        SELECT 'fee:ludo:' || CAST(f.id AS TEXT), f.created_at, 'AB Prize', 'Service fee · Online Ludo', f.amount,
+            'collected', f.description || ' · match ' || f.match_id
+        FROM ludo_online_treasury_ledger f WHERE f.amount > 0
+        UNION ALL
+        SELECT 'commission:' || CAST(r.id AS TEXT), r.created_at, inviter.first_name, 'Referral commission', -r.reward_birr,
+            'paid', 'Invited ' || invited.first_name || ' · ' || g.title || ' · qualifying entry Br ' || CAST(r.qualifying_entry_birr AS TEXT)
+        FROM referral_rewards r
+        JOIN users inviter ON inviter.id = r.inviter_user_id
+        JOIN users invited ON invited.id = r.invited_user_id
+        JOIN games g ON g.id = r.game_id
+    ) AS finance_events"""
+    total = int(connection.execute(f"SELECT COUNT(*) AS n FROM ({events_sql}) AS all_finance_events").fetchone()["n"] or 0)
+    rows = connection.execute(
+        f"{events_sql} ORDER BY created_at DESC, event_key DESC LIMIT ? OFFSET ?",
+        (limit, offset),
+    ).fetchall()
+    events = [dict(row) for row in rows]
+    return {
+        "summary": summary,
+        "events": events,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "hasMore": offset + len(events) < total,
+    }
+
+
+@app.get("/api/admin/finance")
+@auth_required
+@admin_required
+def api_admin_finance():
+    limit = int_in_range(request.args.get("limit", "100"), 1, 100) or 100
+    offset = int_in_range(request.args.get("offset", "0"), 0, 10_000_000)
+    return jsonify(_admin_finance_data(get_db(), limit, offset if offset is not None else 0))
+
+
 @app.get("/api/admin")
 @auth_required
 @admin_required
@@ -1704,16 +1823,17 @@ def api_admin():
     ).fetchall()
     stats = {
         "users": connection.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"],
-        "activeGames": connection.execute("SELECT COUNT(*) AS n FROM games WHERE status = 'open'").fetchone()["n"],
+        "activeGames": connection.execute("SELECT COUNT(*) AS n FROM games WHERE status IN ('open', 'ready')").fetchone()["n"],
         "pendingTopups": connection.execute("SELECT COUNT(*) AS n FROM topups WHERE status = 'pending'").fetchone()["n"],
         "pendingWithdrawals": connection.execute("SELECT COUNT(*) AS n FROM withdrawals WHERE status = 'pending'").fetchone()["n"],
         "feeRevenue": connection.execute(
             "SELECT COALESCE((SELECT SUM(amount) FROM treasury_ledger),0) + COALESCE((SELECT SUM(amount) FROM pool_treasury_ledger),0) + COALESCE((SELECT SUM(amount) FROM pool_online_treasury_ledger),0) + COALESCE((SELECT SUM(amount) FROM board_treasury_ledger),0) + COALESCE((SELECT SUM(amount) FROM ludo_online_treasury_ledger),0) AS n"
         ).fetchone()["n"],
     }
+    finance = _admin_finance_data(connection)
     return jsonify(users=[dict(row) for row in users], topups=[dict(row) for row in topups],
                    withdrawals=[dict(row) for row in withdrawals], partners=[dict(row) for row in partners],
-                   stats=stats, games=game_list(-1))
+                   stats=stats, games=game_list(-1), finance=finance)
 
 
 @app.get("/api/partner")
