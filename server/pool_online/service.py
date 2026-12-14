@@ -65,7 +65,8 @@ def _initial_state(turn_seconds, search_seconds=None):
         "searchDeadline": now + search_seconds if search_seconds else None,
         "currentPlayerIndex": 0, "missedTurns": [0, 0], "turn": 0,
         "balls": _rack(), "groups": [None, None], "broke": False,
-        "placing": False, "winnerIndex": None, "result": None, "message": "",
+        "placing": False, "pocketedBySeat": [[], []],
+        "winnerIndex": None, "result": None, "message": "",
     }
 
 
@@ -622,6 +623,13 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
             ]
             if opponent_potted:
                 legal = False
+        pocketed_by_seat = state.get("pocketedBySeat")
+        if not isinstance(pocketed_by_seat, list) or len(pocketed_by_seat) != 2:
+            pocketed_by_seat = [[], []]
+            state["pocketedBySeat"] = pocketed_by_seat
+        for number in shot["potted"]:
+            if number not in pocketed_by_seat[seat]:
+                pocketed_by_seat[seat].append(number)
         state["lastShot"] = {
             "seat": seat, "potted": shot["potted"], "scratch": shot["scratch"],
             "firstBall": shot["first"], "legal": legal,
@@ -634,6 +642,7 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
         if was_break and 8 in shot["potted"]:
             state["balls"] = _rack()
             state["groups"] = [None, None]
+            state["pocketedBySeat"] = [[], []]
             state["broke"] = False
             state["placing"] = False
             state["currentPlayerIndex"] = seat

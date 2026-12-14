@@ -3,6 +3,61 @@
   --pool-wood: #704323;
 }
 
+.pool-online-pocketed-tray {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+  min-height: 17px;
+}
+
+.pool-online-pocketed-label {
+  margin-right: 3px;
+  color: #8299b0;
+  font-size: 9px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.pool-online-pocketed-ball {
+  display: inline-grid;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .55);
+  border-radius: 50%;
+  color: #111722;
+  background: var(--pool-ball-color, #ddd);
+  box-shadow: inset -2px -2px 3px rgba(0, 0, 0, .3), 0 1px 2px rgba(0, 0, 0, .45);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.pool-online-pocketed-ball.stripe {
+  background: linear-gradient(180deg, #fff 0 22%, var(--pool-ball-color) 22% 78%, #fff 78% 100%);
+}
+
+.pool-online-pocketed-ball.eight {
+  color: #fff;
+  border-color: #cbd0d5;
+}
+
+.pool-online-pocketed-empty {
+  color: #657b8f;
+  font-size: 12px;
+}
+
+.pool-online-scratch-label {
+  margin-left: auto;
+  color: #ffaaa4;
+  font-size: 9px;
+  font-weight: 700;
+}
+
 .pool-online-match {
   overflow: hidden;
 }
@@ -350,14 +405,16 @@
 
   body.pool-mobile-active .pool-online-player-strip .boardgame-player-chip {
     grid-template-columns: 26px minmax(0, 1fr);
-    gap: 2px 6px;
+    grid-template-rows: auto auto auto;
+    align-content: center;
+    gap: 1px 6px;
     min-width: 0;
     padding: 4px 6px;
     border-radius: 9px;
   }
 
   body.pool-mobile-active .pool-online-player-strip .boardgame-player-chip > .boardgame-player-avatar {
-    grid-row: span 2;
+    grid-row: span 3;
     width: 25px;
     height: 25px;
     font-size: 9px;
@@ -374,6 +431,31 @@
     line-height: 1.05;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  body.pool-mobile-active .pool-online-pocketed-tray {
+    gap: 2px;
+    min-height: 12px;
+    overflow: hidden;
+    flex-wrap: nowrap;
+  }
+
+  body.pool-mobile-active .pool-online-pocketed-label {
+    flex: 0 0 auto;
+    margin-right: 1px;
+    font-size: 6px;
+  }
+
+  body.pool-mobile-active .pool-online-pocketed-ball {
+    width: 12px;
+    height: 12px;
+    flex-basis: 12px;
+    font-size: 7px;
+  }
+
+  body.pool-mobile-active .pool-online-pocketed-empty,
+  body.pool-mobile-active .pool-online-scratch-label {
+    font-size: 7px;
   }
 
   body.pool-mobile-active .pool-online-frame-wrap {

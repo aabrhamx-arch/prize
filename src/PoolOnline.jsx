@@ -417,7 +417,19 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
     {isActive && <section className="boardgame-match-card pool-online-match">
       <div className="pool-mobile-toolbar"><button onClick={onBack} aria-label="Back to lobby"><ArrowLeft size={17} /></button><div className="pool-mobile-turn-copy"><strong>{turnName}{match.currentPlayerIndex === playerSeat ? ' · You' : ''}</strong><small>{money(prize)} prize · {match.groups?.[playerSeat] === 's' ? 'Solids 1–7' : match.groups?.[playerSeat] === 't' ? 'Stripes 9–15' : 'Open table'}</small></div><div className={`pool-mobile-clock ${remaining <= 10 ? 'low' : ''}`}><Clock3 size={14} /><strong>{remaining ?? 0}s</strong></div><button onClick={resign} aria-label="Resign match"><Flag size={15} /></button></div>
       <div className="boardgame-match-top"><div><span className="eyebrow">LIVE 8-BALL POOL · 2 PLAYERS</span><h3>{turnName}{match.currentPlayerIndex === playerSeat ? ' · your shot' : ' to shoot'}</h3><p>{money(pot)} pot · {match.feePercent}% service fee · {money(prize)} to winner</p></div><div className={`boardgame-turn-timer ${remaining <= 10 ? 'low' : ''}`}><Clock3 size={16} /><strong>{remaining ?? 0}s</strong><small>for this shot</small></div></div>
-      <div className="boardgame-player-strip pool-online-player-strip">{(match.players || []).map((player, index) => <div className={`boardgame-player-chip ${index === match.currentPlayerIndex ? 'is-turn' : ''}`} key={player.userId}><PlayerAvatar name={player.name} photoUrl={player.photoUrl} className="boardgame-player-avatar" /><strong>{Number(player.userId) === userId ? `${player.name} · You` : player.name}</strong><small>{match.groups?.[index] === 's' ? 'Solids 1–7' : match.groups?.[index] === 't' ? 'Stripes 9–15' : 'Open table'} · {match.missedTurns?.[index] || 0}/{timeoutLimit} timeouts</small></div>)}</div>
+      <div className="boardgame-player-strip pool-online-player-strip">{(match.players || []).map((player, index) => {
+        const pocketed = Array.isArray(match.pocketedBySeat?.[index]) ? match.pocketedBySeat[index] : [];
+        return <div className={`boardgame-player-chip ${index === match.currentPlayerIndex ? 'is-turn' : ''}`} key={player.userId}>
+          <PlayerAvatar name={player.name} photoUrl={player.photoUrl} className="boardgame-player-avatar" />
+          <strong>{Number(player.userId) === userId ? `${player.name} · You` : player.name}</strong>
+          <small>{match.groups?.[index] === 's' ? 'Solids 1–7' : match.groups?.[index] === 't' ? 'Stripes 9–15' : 'Open table'} · {match.missedTurns?.[index] || 0}/{timeoutLimit} timeouts</small>
+          <div className="pool-online-pocketed-tray" aria-label={`Balls pocketed by ${player.name}`}>
+            <span className="pool-online-pocketed-label">Potted</span>
+            {pocketed.length ? pocketed.map((number) => <span key={number} className={`pool-online-pocketed-ball ${number === 8 ? 'eight' : ''} ${number > 8 && number < 16 ? 'stripe' : ''}`} style={{ '--pool-ball-color': number === 8 ? '#111318' : ['#fff', '#f1c232', '#2962b8', '#d44843', '#783fa2', '#ef8532', '#31975d', '#8b352e'][number % 8] }} title={`Ball ${number}`}>{number}</span>) : <span className="pool-online-pocketed-empty">—</span>}
+            {match.lastShot?.seat === index && match.lastShot?.scratch ? <span className="pool-online-scratch-label">Scratch</span> : null}
+          </div>
+        </div>;
+      })}</div>
       {match.message && <div className="pool-online-game-message">{match.message}</div>}
       <div className="pool-online-rules"><strong>Shot rules</strong><span>Hit your group first and pocket only your group. A scratch or opponent ball hit passes the turn; after a scratch, the incoming player places the cue ball anywhere. At zero, the shot locks and the turn passes.</span></div>
       <div className="pool-online-frame-wrap"><iframe ref={frameRef} title="Online 8-ball Pool table" src="/pool-online.html?online=1&embed=1" onLoad={() => syncFrame(match)} allow="autoplay" /></div>
