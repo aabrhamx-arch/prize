@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowDownLeft, ArrowLeft, ArrowRight, CircleHelp, RefreshCw, Search, ShieldCheck, Sparkles, Ticket, Trophy, Wallet, X, Zap } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeft, ArrowRight, CircleHelp, Clock3, RefreshCw, Search, ShieldCheck, Sparkles, Ticket, Trophy, Wallet, X, Zap } from 'lucide-react';
 import './pool-online.css';
 
 const number = new Intl.NumberFormat('en-US');
 const credits = (value) => `${number.format(Number(value || 0))} credits`;
 
 const CATALOG = [
-  { id: 'crash', name: 'Crash', category: 'Fast games', description: 'Ride the rising multiplier. Set an auto cash-out target.', icon: 'crash', color: 'lime', max: 'UP TO ×10', rank: 1 },
+  { id: 'crash', name: 'Skyline Crash', category: 'Fast games', description: 'Watch the live flight climb and cash out before the crash.', icon: 'crash', color: 'lime', max: 'UP TO ×1,000', rank: 1 },
   { id: 'slots', name: 'Lucky Slots', category: 'Fast games', description: 'Spin three reels and line up matching symbols.', icon: 'slots', color: 'violet', max: 'UP TO ×12', rank: 2 },
   { id: 'mines', name: 'Mines', category: 'Risk games', description: 'Choose your tiles, set the risk, and avoid the mines.', icon: 'mines', color: 'lime', max: 'UP TO ×100', rank: 3 },
   { id: 'dice', name: 'Lucky Dice', category: 'Fast games', description: 'Pick a face. One roll decides the round.', icon: 'dice', color: 'blue', max: '×5.7', rank: 4 },
@@ -30,7 +30,7 @@ function GameArt({ game }) {
 
 function GameCard({ game, index, onOpen, listView }) {
   return <button className={`arcade-catalog-card ${listView ? 'list-view' : ''}`} onClick={() => onOpen(game)}>
-    <div className={`arcade-art ${game.color}`}><GameArt game={game} /><span className="arcade-demo-badge">DEMO</span><span className="arcade-max-badge">MAX {game.max.replace('UP TO ', '')}</span><span className="arcade-art-count">{String(index + 1).padStart(2, '0')}</span></div>
+    <div className={`arcade-art ${game.color}`}><GameArt game={game} /><span className="arcade-demo-badge">{game.id === 'crash' ? 'LIVE · BIRR' : 'DEMO'}</span><span className="arcade-max-badge">MAX {game.max.replace('UP TO ', '')}</span><span className="arcade-art-count">{String(index + 1).padStart(2, '0')}</span></div>
     <div className="arcade-card-copy"><div><strong>{game.name}</strong><span>{game.category}</span></div><span className="arcade-card-launch"><ArrowRight size={15} /></span></div>
   </button>;
 }
@@ -49,7 +49,7 @@ function BoardGameCard({ gameCode, onClick, listView = false }) {
   </button>;
 }
 
-export default function ArcadePage({ arcadeData, busy, onPlay, onRefill, onOpenLudo, onOpenPool, onOpenChess, onOpenCheckers }) {
+export default function ArcadePage({ arcadeData, busy, api, profile, gameSettings, onBalanceChange, onPlay, onRefill, onOpenLudo, onOpenPool, onOpenChess, onOpenCheckers }) {
   const [activeGame, setActiveGame] = useState(null);
   const [category, setCategory] = useState('All games');
   const [sort, setSort] = useState('popular');
@@ -89,6 +89,10 @@ export default function ArcadePage({ arcadeData, busy, onPlay, onRefill, onOpenL
     return () => window.clearTimeout(timer);
   }, [activeGame, round, animating]);
 
+  useEffect(() => {
+    if (activeGame && activeGame.id !== 'crash' && gameSettings?.[activeGame.id] === false) { setActiveGame(null); setRound(null); setAnimating(false); }
+  }, [activeGame, gameSettings]);
+
   if (!arcadeData) return <><div className="arcade-page-head"><span className="eyebrow">FREE-PLAY ARCADE</span><h2>Pick your next game</h2><p>Loading your games and demo credits…</p></div><div className="loading-panel">Preparing your arcade…</div></>;
 
   const openGame = (game) => {
@@ -109,22 +113,24 @@ export default function ArcadePage({ arcadeData, busy, onPlay, onRefill, onOpenL
     } catch (_) { setAnimating(false); }
   };
 
+  if (activeGame?.id === 'crash') return <SkylineCrashRoom api={api} balance={profile?.balance || 0} disabled={gameSettings?.crash === false} onBalanceChange={onBalanceChange} onBack={() => setActiveGame(null)} />;
   if (activeGame) return <ArcadeRoom game={activeGame} balance={balance} history={history} stake={stake} setStake={setStake} options={options} setOptions={setOptions} safeCells={safeCells} setSafeCells={setSafeCells} round={round} animating={animating || busy} shownCrashX100={shownCrashX100} onPlay={startRound} onBack={() => { setActiveGame(null); setRound(null); setAnimating(false); }} />;
 
   const apiGames = arcadeData.games || CATALOG;
-  const library = apiGames.map((game) => CATALOG.find((item) => item.id === game.id) || game);
+  const library = apiGames.filter((game) => gameSettings?.[game.id] !== false).map((game) => CATALOG.find((item) => item.id === game.id) || game);
+  const availableBoardGameCount = ['pool-online', 'ludo-online', 'chess', 'checkers'].filter((key) => gameSettings?.[key] !== false).length;
   const filtered = library.filter((game) => (category === 'All games' || game.category === category) && `${game.name} ${game.category} ${game.description}`.toLowerCase().includes(search.toLowerCase()));
   const ordered = [...filtered].sort((a, b) => sort === 'popular' ? a.rank - b.rank : a.name.localeCompare(b.name));
-  const showPool = (category === 'All games' || category === 'Board games') && '8-ball pool billiards cue'.includes(search.trim().toLowerCase());
-  const showLudo = (category === 'All games' || category === 'Board games') && 'ludo classic dice board game'.includes(search.trim().toLowerCase());
-  const showChess = (category === 'All games' || category === 'Board games') && 'chess online chess strategy board game'.includes(search.trim().toLowerCase());
-  const showCheckers = (category === 'All games' || category === 'Board games') && 'checkers draughts online checkers board game'.includes(search.trim().toLowerCase());
+  const showPool = gameSettings?.['pool-online'] !== false && (category === 'All games' || category === 'Board games') && '8-ball pool billiards cue'.includes(search.trim().toLowerCase());
+  const showLudo = gameSettings?.['ludo-online'] !== false && (category === 'All games' || category === 'Board games') && 'ludo classic dice board game'.includes(search.trim().toLowerCase());
+  const showChess = gameSettings?.chess !== false && (category === 'All games' || category === 'Board games') && 'chess online chess strategy board game'.includes(search.trim().toLowerCase());
+  const showCheckers = gameSettings?.checkers !== false && (category === 'All games' || category === 'Board games') && 'checkers draughts online checkers board game'.includes(search.trim().toLowerCase());
   const lastNet = history.length ? history[0].payout - history[0].stake : null;
 
   return <div className="arcade-catalog-page">
-    <div className="arcade-page-head"><div><span className="eyebrow">AB PRIZE · ARCADE</span><h2>Find your next game</h2><p>Quick rounds, live-style rooms and server-run demos. Your play balance is separate from Birr.</p></div><button className="button button-soft arcade-refill" disabled={busy || !arcadeData.refillAvailable} onClick={onRefill}><RefreshCw size={14} /> {refillLabel}</button></div>
+    <div className="arcade-page-head"><div><span className="eyebrow">AB PRIZE · ARCADE</span><h2>Find your next game</h2><p>Skyline Crash uses your AB Prize wallet. The other arcade games use free demo credits.</p></div><button className="button button-soft arcade-refill" disabled={busy || !arcadeData.refillAvailable} onClick={onRefill}><RefreshCw size={14} /> {refillLabel}</button></div>
     <section className="arcade-balance-strip"><span className="arcade-wallet-orb"><Sparkles size={17} /></span><div><small>DEMO BALANCE</small><strong>{credits(balance)}</strong></div><span className="arcade-wallet-note">Free play only · not Birr · not withdrawable</span><div className="arcade-balance-divider" /><div className="arcade-balance-last"><small>LAST ROUND</small><strong>{lastNet === null ? '—' : `${lastNet > 0 ? '+' : ''}${credits(lastNet)}`}</strong></div></section>
-     <div className="arcade-discovery-bar"><nav className="arcade-categories" aria-label="Game categories">{CATEGORIES.map((item) => <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}<small>{item === 'All games' ? library.length + 4 : library.filter((game) => game.category === item).length + (item === 'Board games' ? 4 : 0)}</small></button>)}</nav><label className="arcade-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a game…" /><kbd>/</kbd></label></div>
+     <div className="arcade-discovery-bar"><nav className="arcade-categories" aria-label="Game categories">{CATEGORIES.map((item) => <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}<small>{item === 'All games' ? library.length + availableBoardGameCount : library.filter((game) => game.category === item).length + (item === 'Board games' ? availableBoardGameCount : 0)}</small></button>)}</nav><label className="arcade-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a game…" /><kbd>/</kbd></label></div>
      <div className="arcade-sort-row"><span>{ordered.length + Number(showPool) + Number(showLudo) + Number(showChess) + Number(showCheckers)} games</span><div className="arcade-sort-buttons"><button className={sort === 'popular' ? 'active' : ''} onClick={() => setSort('popular')}>By popularity</button><button className={sort === 'alpha' ? 'active' : ''} onClick={() => setSort('alpha')}>Alphabetically</button><i /><button className={`arcade-view-toggle ${!listView ? 'active' : ''}`} onClick={() => setListView(false)} aria-label="Grid view">▦</button><button className={`arcade-view-toggle ${listView ? 'active' : ''}`} onClick={() => setListView(true)} aria-label="List view">☷</button></div></div>
     {ordered.length ? <div className={`arcade-catalog-grid ${listView ? 'list-view' : ''}`}>
       {showPool && <button className={`arcade-catalog-card pool-online-catalog-card ${listView ? 'list-view' : ''}`} onClick={onOpenPool}>
@@ -144,6 +150,111 @@ export default function ArcadePage({ arcadeData, busy, onPlay, onRefill, onOpenL
     <section className="arcade-history-card"><div className="arcade-section-title"><div><span className="eyebrow">YOUR RECENT PLAYS</span><h3>Round history</h3></div><span>DEMO CREDITS</span></div>{history.length ? <div className="arcade-history-table"><div className="arcade-history-head"><span>GAME</span><span>TIME</span><span>BET</span><span>PAYOUT</span><span>NET</span></div>{history.slice(0, 7).map((item) => { const game = CATALOG.find((entry) => entry.id === item.gameType); const net = item.payout - item.stake; return <div className="arcade-history-table-row" key={item.id}><strong>{game?.name || item.gameType}</strong><span>{new Date(`${item.createdAt}Z`).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span>{credits(item.stake)}</span><span>{credits(item.payout)}</span><b className={net >= 0 ? 'positive' : ''}>{net > 0 ? '+' : ''}{credits(net)}</b></div>; })}</div> : <div className="arcade-empty-history"><Sparkles size={18} /><span>Play a demo round to start your history.</span></div>}</section>
   </div>;
 }
+
+function SkylineCrashRoom({ api, balance, disabled, onBalanceChange, onBack }) {
+  const [live, setLive] = useState(null);
+  const [stake, setStake] = useState('25');
+  const [autoTarget, setAutoTarget] = useState('');
+  const [tick, setTick] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const receivedAt = React.useRef(0);
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      try {
+        const next = await api('/api/crash/state');
+        if (!alive) return;
+        receivedAt.current = performance.now();
+        setLive(next);
+        onBalanceChange?.(next.balance);
+      } catch (_) { if (alive && !live) setError('Connecting to the shared Crash flight…'); }
+    };
+    poll();
+    const timer = window.setInterval(poll, 450);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [api, onBalanceChange]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick(performance.now()), 50);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (disabled && live && (!live.myBet || live.myBet.status !== 'active')) onBack();
+  }, [disabled, live, onBack]);
+
+  const round = live?.round;
+  const serverNow = live ? live.serverNow + Math.max(0, tick - receivedAt.current) / 1000 : 0;
+  const elapsed = round && (round.status === 'flying' || round.status === 'crashed') ? Math.max(0, Math.min(serverNow, round.status === 'crashed' ? round.crashAt : serverNow) - round.flightStartedAt) : 0;
+  const liveX100 = round?.status === 'crashed' ? round.crashX100 : Math.max(100, Math.min(100000, Math.floor(Math.exp(0.06 * elapsed) * 100)));
+  const isBetting = round?.status === 'betting' && round.flightStartedAt > serverNow;
+  const isFlying = round?.status === 'flying' && round.crashAt > serverNow;
+  const secondsToFly = isBetting ? Math.max(0, round.flightStartedAt - serverNow) : 0;
+  const myBet = live?.myBet;
+  const canStake = Number(stake) >= 5 && Number(stake) <= 5000 && Number(stake) <= Number(live?.balance ?? balance);
+  const canPlace = canStake && isBetting && !myBet && !sending;
+  const shownMultiplier = (liveX100 / 100).toFixed(2);
+  const chart = crashChartPath(elapsed, liveX100);
+
+  const act = async (path, body = {}) => {
+    setSending(true); setError('');
+    try {
+      const result = await api(path, { method: 'POST', body: JSON.stringify(body) });
+      receivedAt.current = performance.now(); setLive(result); onBalanceChange?.(result.balance);
+    } catch (problem) { setError(problem.message || 'That action could not be completed.'); }
+    finally { setSending(false); }
+  };
+  const placeBet = () => act('/api/crash/bet', { stake: Number(stake), autoCashoutX100: autoTarget ? Math.round(Number(autoTarget) * 100) : null });
+  const cashOut = () => act('/api/crash/cashout');
+  const buttonLabel = myBet?.status === 'cashed' ? `Cashed out · Br ${number.format(myBet.payout)}`
+    : myBet?.status === 'lost' ? `Crashed · Br ${number.format(myBet.stake)} lost`
+      : myBet?.status === 'active' && isFlying ? `Cash out · Br ${number.format(Math.floor(myBet.stake * liveX100 / 100))}`
+        : myBet?.status === 'active' ? 'Bet placed for this round'
+          : isBetting ? 'Place bet'
+            : 'Next round';
+  const onButton = myBet?.status === 'active' && isFlying ? cashOut : placeBet;
+  const betDisabled = sending || !(myBet?.status === 'active' && isFlying) && !canPlace;
+
+  return <div className="skyline-crash-room">
+    <div className="arcade-room-top"><button className="arcade-back-link" onClick={onBack}><ArrowLeft size={15} /> All games</button><span><i className="arcade-live-dot" /> ALWAYS LIVE</span><b>SKYLINE CRASH</b></div>
+    <div className="arcade-room-heading"><div><span className="eyebrow">AB PRIZE / LIVE FLIGHT</span><h2>Skyline Crash</h2><p>Shared server rounds keep running with or without players.</p></div><span className="arcade-room-balance"><Wallet size={15} /> Br {number.format(Number(live?.balance ?? balance))}</span></div>
+    <div className="skyline-flight-layout">
+      <section className={`skyline-flight-card ${round?.status === 'crashed' ? 'crashed' : ''}`}>
+        <div className="skyline-flight-top"><span><i className="arcade-live-dot" /> {isFlying ? 'FLIGHT LIVE' : isBetting ? 'NEXT FLIGHT' : 'ROUND RESULT'}</span><b>ROUND #{round?.id || '—'}</b></div>
+        <div className="skyline-chart-wrap"><div className="skyline-chart-grid" /><svg className="skyline-chart" viewBox="0 0 860 330" preserveAspectRatio="none" aria-label="Live multiplier chart"><defs><linearGradient id="crash-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#ffb02e" stopOpacity=".34" /><stop offset="1" stopColor="#ffb02e" stopOpacity="0" /></linearGradient></defs><path d={`${chart} L 860 330 L 0 330 Z`} fill="url(#crash-fill)" /><path d={chart} className="skyline-chart-line" /><text x="36" y="310" className="skyline-axis-label">1.00×</text></svg><span className="skyline-plane" style={{ left: `${chartPosition(elapsed)}%`, bottom: `${chartHeight(liveX100)}%` }}>✈</span><strong className="skyline-multiplier">×{shownMultiplier}</strong><div className="skyline-flight-status">{isBetting ? `Bets close in ${secondsToFly.toFixed(1)}s` : isFlying ? 'Cash out before the flight ends' : round?.status === 'crashed' ? `Crashed at ×${shownMultiplier}` : 'Connecting to live rounds…'}</div></div>
+        <div className="skyline-history-row"><span>Recent flights</span>{(live?.recent || []).slice(0, 12).reverse().map((item) => <b key={item.id} className={item.crashX100 >= 200 ? 'high' : ''}>×{(item.crashX100 / 100).toFixed(2)}</b>)}</div>
+        <div className="skyline-proof-row"><span>{live?.betCount || 0} bets in this round</span>{round?.seedCommit && <small>Fairness hash · {round.seedCommit.slice(0, 14)}…</small>}</div>
+      </section>
+      <aside className="skyline-bet-card">
+        <div className="arcade-control-heading"><div><span className="eyebrow">AB PRIZE WALLET</span><h3>{myBet ? 'Your round' : 'Place a bet'}</h3></div><span className="demo-pill real-birr-pill">BIRR</span></div>
+        <label className="arcade-stake-field">Stake in Birr<span className="arcade-stake-input"><i>Br</i><input type="number" min="5" max="5000" step="1" value={stake} onChange={(event) => setStake(event.target.value)} disabled={Boolean(myBet)} /></span><small>Available: Br {number.format(Number(live?.balance ?? balance))} · Br 5–5,000</small></label>
+        <div className="arcade-stake-presets">{[25, 50, 100, 250, 500, 1000].map((value) => <button type="button" key={value} disabled={Boolean(myBet) || value > Number(live?.balance ?? balance)} className={Number(stake) === value ? 'selected' : ''} onClick={() => setStake(String(value))}>{value}</button>)}</div>
+        <label className="arcade-option-field">Auto cash-out<select value={autoTarget} onChange={(event) => setAutoTarget(event.target.value)} disabled={Boolean(myBet)}><option value="">Manual cash-out</option>{[1.25, 1.5, 2, 3, 5, 10, 25, 50, 100].map((value) => <option key={value} value={value}>×{value.toFixed(2)}</option>)}</select><small>Automatically cashes out at your chosen multiplier.</small></label>
+        {myBet?.status === 'active' && <div className="skyline-my-bet"><span>YOUR BET</span><strong>Br {number.format(myBet.stake)}</strong>{myBet.autoCashoutX100 && <small>Auto ×{(myBet.autoCashoutX100 / 100).toFixed(2)}</small>}</div>}
+        {error && <div className="skyline-action-error" role="alert">{error}</div>}
+        <button className={`button button-primary arcade-place-bet skyline-bet-button ${myBet?.status === 'active' && isFlying ? 'cashout' : ''}`} disabled={betDisabled} onClick={onButton}>{sending ? 'Sending…' : buttonLabel}<ArrowRight size={15} /></button>
+        <p className="arcade-money-note"><ShieldCheck size={13} /> Stakes debit from your AB Prize balance. Cash-outs post to wallet activity.</p>
+      </aside>
+    </div>
+  </div>;
+}
+
+function crashChartPath(elapsed, multiplierX100) {
+  const duration = Math.max(0.25, elapsed);
+  const steps = Math.max(5, Math.min(44, Math.ceil(duration * 3)));
+  const endX = chartPosition(elapsed) / 100 * 860;
+  const points = [];
+  for (let index = 0; index <= steps; index += 1) {
+    const t = duration * index / steps;
+    const multiplier = Math.min(multiplierX100, Math.floor(Math.exp(.06 * t) * 100));
+    const x = 28 + (endX - 28) * index / steps;
+    const y = 292 - Math.min(246, Math.log(Math.max(1, multiplier / 100)) * 66);
+    points.push([x, y]);
+  }
+  if (points.length === 1) points.push([endX, 292]);
+  return `M ${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ')}`;
+}
+function chartPosition(elapsed) { return Math.min(92, 5 + 87 * Math.max(0, elapsed) / (Math.max(0, elapsed) + 7)); }
+function chartHeight(multiplierX100) { return Math.min(79, 7 + Math.log(Math.max(1, multiplierX100 / 100)) * 22); }
 
 function ArcadeRoom({ game, balance, history, stake, setStake, options, setOptions, safeCells, setSafeCells, round, animating, shownCrashX100, onPlay, onBack }) {
   const gameHistory = history.filter((item) => item.gameType === game.id).slice(0, 7);

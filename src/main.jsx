@@ -23,7 +23,7 @@ function App() {
   const [devUser, setDevUser] = useState(localStorage.getItem('ab-demo-user-id') || '123456789');
   const [page, setPage] = useState(() => {
     const game = new URLSearchParams(location.search).get('game');
-    return game === 'ludo-online' ? 'ludo-online' : game === 'pool-online' ? 'pool-online' : ['chess', 'checkers'].includes(game) ? game : 'home';
+    return game === 'ludo-online' ? 'ludo-online' : game === 'pool-online' ? 'pool-online' : game === 'crash' ? 'arcade' : ['chess', 'checkers'].includes(game) ? game : 'home';
   });
   const [filter, setFilter] = useState('All draws');
   const [data, setData] = useState({ profile: null, games: [], activity: [], isAdmin: false });
@@ -106,6 +106,12 @@ function App() {
       if (cfg.demoOwnerId && !localStorage.getItem('ab-demo-user-id')) setDevUser(cfg.demoOwnerId);
     }).catch(() => showToast('Could not connect to the app server.', 'error'));
   }, []);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      fetch('/api/config').then((response) => response.json()).then((cfg) => setConfig(cfg)).catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => { if (config) loadData(true); }, [devUser, config?.devMode]);
   useEffect(() => {
     if (!modal.startsWith('proof-')) { setProofUrl(''); return; }
@@ -151,6 +157,16 @@ function App() {
     setPage(view);
     setMobileNav(false);
     api('/api/admin').then(setAdminData).catch((error) => showToast(error.message, 'error'));
+  };
+  const saveGameSettings = async (changes) => {
+    setBusy(true);
+    try {
+      const result = await api('/api/admin/game-settings', { method: 'POST', body: JSON.stringify(changes) });
+      setAdminData((current) => ({ ...current, gameSettings: result.gameSettings, crashEdgeBps: result.crashEdgeBps }));
+      setConfig((current) => ({ ...current, gameSettings: result.gameSettings, crashEdgeBps: result.crashEdgeBps }));
+      showToast('Game settings saved.');
+    } catch (error) { showToast(error.message, 'error'); }
+    finally { setBusy(false); }
   };
   const adminReview = async (type, id, decision) => {
     setBusy(true);
@@ -215,8 +231,20 @@ function App() {
     finally { setBusy(false); }
   };
   const isStaff = Boolean(data.isAdmin || data.isPartner);
+  const gameSettings = config?.gameSettings || data.gameSettings || {};
+  const gameIsEnabled = (key) => gameSettings[key] !== false;
+  const arcadeAvailable = ['crash', 'slots', 'mines', 'dice', 'plinko', 'roulette', 'bingo75', 'bingo90'].some(gameIsEnabled);
+  useEffect(() => {
+    if (page !== 'arcade' || arcadeData || isStaff || !config) return;
+    api('/api/arcade').then(setArcadeData).catch((error) => showToast(error.message, 'error'));
+  }, [page, arcadeData, isStaff, config, api]);
+  useEffect(() => {
+    if (isStaff || !config?.gameSettings) return;
+    const keyForPage = { games: 'draws', 'ludo-online': 'ludo-online', 'pool-online': 'pool-online', chess: 'chess', checkers: 'checkers' }[page];
+    if (keyForPage && !gameIsEnabled(keyForPage)) setPage('home');
+  }, [config?.gameSettings, page, isStaff]);
   const botLink = config?.botUsername ? `https://t.me/${config.botUsername}?start=contact` : '';
-  const sectionTitle = { home: 'Your next moment', games: 'Draws', arcade: 'Arcade', 'ludo-online': 'Online Ludo', 'pool-online': '8-ball Pool', chess: 'Online Chess', checkers: 'Online Checkers', wallet: 'Your wallet', history: 'Activity', invite: 'Bring your people', settings: 'Settings', admin: 'Owner overview', 'admin-members': 'Members', 'admin-create': 'Create draw', 'admin-draws': 'Draws and spin', 'admin-review': 'Payment review', 'admin-finance': 'Financial history', 'admin-partners': 'Partners', partner: 'Partner desk' }[page];
+  const sectionTitle = { home: 'Your next moment', games: 'Draws', arcade: 'Arcade', 'ludo-online': 'Online Ludo', 'pool-online': '8-ball Pool', chess: 'Online Chess', checkers: 'Online Checkers', wallet: 'Your wallet', history: 'Activity', invite: 'Bring your people', settings: 'Settings', admin: 'Owner overview', 'admin-members': 'Members', 'admin-create': 'Create draw', 'admin-draws': 'Draws and spin', 'admin-review': 'Payment review', 'admin-finance': 'Financial history', 'admin-game-settings': 'Game settings', 'admin-partners': 'Partners', partner: 'Partner desk' }[page];
 
   const renderGameCard = (game, featured = false) => {
     const progress = Math.min(100, game.player_count / game.max_players * 100);
@@ -237,19 +265,19 @@ function App() {
         <div className="nav-label">YOUR SPACE</div>
         <nav className="main-nav">
           <NavItem icon={<LayoutDashboard size={18} />} label="Overview" active={page === 'home'} onClick={() => { setPage('home'); setMobileNav(false); }} />
-          <NavItem icon={<Ticket size={18} />} label="Open draws" badge={openGames.length} active={page === 'games'} onClick={() => { setPage('games'); setMobileNav(false); }} />
-          <NavItem icon={<Zap size={18} />} label="Arcade" active={page === 'arcade'} onClick={openArcade} />
-          <NavItem icon={<span aria-hidden="true">🎲</span>} label="Ludo" active={page === 'ludo-online'} onClick={() => { setPage('ludo-online'); setMobileNav(false); }} />
-          <NavItem icon={<span aria-hidden="true">🎱</span>} label="8-ball Pool" active={page === 'pool-online'} onClick={() => { setPage('pool-online'); setMobileNav(false); }} />
-          <NavItem icon={<span aria-hidden="true">♟</span>} label="Chess" active={page === 'chess'} onClick={() => { setPage('chess'); setMobileNav(false); }} />
-          <NavItem icon={<span aria-hidden="true">⛀</span>} label="Checkers" active={page === 'checkers'} onClick={() => { setPage('checkers'); setMobileNav(false); }} />
+          {gameIsEnabled('draws') && <NavItem icon={<Ticket size={18} />} label="Open draws" badge={openGames.length} active={page === 'games'} onClick={() => { setPage('games'); setMobileNav(false); }} />}
+          {(arcadeAvailable || ['ludo-online', 'pool-online', 'chess', 'checkers'].some(gameIsEnabled)) && <NavItem icon={<Zap size={18} />} label="Arcade" active={page === 'arcade'} onClick={openArcade} />}
+          {gameIsEnabled('ludo-online') && <NavItem icon={<span aria-hidden="true">🎲</span>} label="Ludo" active={page === 'ludo-online'} onClick={() => { setPage('ludo-online'); setMobileNav(false); }} />}
+          {gameIsEnabled('pool-online') && <NavItem icon={<span aria-hidden="true">🎱</span>} label="8-ball Pool" active={page === 'pool-online'} onClick={() => { setPage('pool-online'); setMobileNav(false); }} />}
+          {gameIsEnabled('chess') && <NavItem icon={<span aria-hidden="true">♟</span>} label="Chess" active={page === 'chess'} onClick={() => { setPage('chess'); setMobileNav(false); }} />}
+          {gameIsEnabled('checkers') && <NavItem icon={<span aria-hidden="true">⛀</span>} label="Checkers" active={page === 'checkers'} onClick={() => { setPage('checkers'); setMobileNav(false); }} />}
           <NavItem icon={<Wallet size={18} />} label="My wallet" active={page === 'wallet'} onClick={() => { setPage('wallet'); setMobileNav(false); }} />
           <NavItem icon={<RefreshCw size={17} />} label="Activity" active={page === 'history'} onClick={() => { setPage('history'); setMobileNav(false); }} />
         </nav>
         <div className="sidebar-divider" /><div className="nav-label">GROW TOGETHER</div>
         <nav className="main-nav"><NavItem icon={<Gift size={18} />} label="Invite friends" active={page === 'invite'} onClick={() => { getReferral(); setMobileNav(false); }} /><NavItem icon={<Settings2 size={18} />} label="Settings" active={page === 'settings'} onClick={() => { setPage('settings'); setMobileNav(false); }} /></nav>
       </>}
-      {data.isAdmin && <><div className="sidebar-divider" /><div className="nav-label">OWNER</div><nav className="main-nav owner-workspace-nav"><NavItem icon={<ShieldCheck size={18} />} label="Overview" active={page === 'admin'} onClick={() => openAdminPage('admin')} /><NavItem icon={<Users size={18} />} label="Members" active={page === 'admin-members'} onClick={() => openAdminPage('admin-members')} /><NavItem icon={<Plus size={18} />} label="Create draw" active={page === 'admin-create'} onClick={() => openAdminPage('admin-create')} /><NavItem icon={<Ticket size={18} />} label="Draws & spin" active={page === 'admin-draws'} onClick={() => openAdminPage('admin-draws')} badge={adminData?.games?.filter((game) => game.status === 'ready').length || ''} /><NavItem icon={<Banknote size={18} />} label="Payment review" active={page === 'admin-review'} onClick={() => openAdminPage('admin-review')} badge={adminData ? (adminData.stats.pendingTopups + adminData.stats.pendingWithdrawals || '') : ''} /><NavItem icon={<ArrowUpRight size={18} />} label="Financial history" active={page === 'admin-finance'} onClick={() => openAdminPage('admin-finance')} /><NavItem icon={<Link2 size={18} />} label="Partners" active={page === 'admin-partners'} onClick={() => openAdminPage('admin-partners')} /></nav></>}
+      {data.isAdmin && <><div className="sidebar-divider" /><div className="nav-label">OWNER</div><nav className="main-nav owner-workspace-nav"><NavItem icon={<ShieldCheck size={18} />} label="Overview" active={page === 'admin'} onClick={() => openAdminPage('admin')} /><NavItem icon={<Users size={18} />} label="Members" active={page === 'admin-members'} onClick={() => openAdminPage('admin-members')} /><NavItem icon={<Plus size={18} />} label="Create draw" active={page === 'admin-create'} onClick={() => openAdminPage('admin-create')} /><NavItem icon={<Ticket size={18} />} label="Draws & spin" active={page === 'admin-draws'} onClick={() => openAdminPage('admin-draws')} badge={adminData?.games?.filter((game) => game.status === 'ready').length || ''} /><NavItem icon={<Banknote size={18} />} label="Payment review" active={page === 'admin-review'} onClick={() => openAdminPage('admin-review')} badge={adminData ? (adminData.stats.pendingTopups + adminData.stats.pendingWithdrawals || '') : ''} /><NavItem icon={<ArrowUpRight size={18} />} label="Financial history" active={page === 'admin-finance'} onClick={() => openAdminPage('admin-finance')} /><NavItem icon={<Zap size={18} />} label="Game settings" active={page === 'admin-game-settings'} onClick={() => openAdminPage('admin-game-settings')} /><NavItem icon={<Link2 size={18} />} label="Partners" active={page === 'admin-partners'} onClick={() => openAdminPage('admin-partners')} /></nav></>}
       {data.isPartner && <><div className="sidebar-divider" /><div className="nav-label">PARTNER</div><nav className="main-nav"><NavItem icon={<ShieldCheck size={18} />} label="Partner desk" active={page === 'partner'} onClick={() => { setPage('partner'); setMobileNav(false); api('/api/partner').then(setPartnerData).catch((e) => showToast(e.message, 'error')); }} /></nav></>}
       <div className="sidebar-bottom"><div className="support-card"><div className="support-spark"><Headphones size={15} /></div><strong>Need a hand?</strong><span>We’re right here for you.</span><button onClick={() => botLink && window.open(botLink, '_blank')}>Contact support <ArrowRight size={13} /></button></div><div className="sidebar-footer"><span>© AB Prize · 2026</span><button title="Help" onClick={() => setModal('help')}><CircleHelp size={16} /></button></div></div>
     </aside>
@@ -281,15 +309,15 @@ function App() {
           <section className="bottom-grid"><div className="welcome-card"><div className="welcome-icon"><Zap size={17} /></div><div className="welcome-copy"><span className="eyebrow">GOOD TO KNOW</span><strong>Every draw is one-and-done.</strong><p>When every spot is taken, the owner spins to pick the winner. The winner receives the pool after fees.</p></div><button onClick={() => setModal('how')} aria-label="How it works"><ArrowRight size={16} /></button></div><section className="invite-mini"><div className="invite-mini-art"><span>✦</span><div className="mini-token">AB</div></div><div><span className="eyebrow">BETTER WITH FRIENDS</span><strong>Bring your people.</strong><button onClick={getReferral}>Share an invite <ArrowRight size={14} /></button></div></section></section>
         </>}
 
-        {page === 'games' && <><PageIntro eyebrow="THE LINEUP" title="Pick a draw" description="Every entry goes into one shared pool. When all places are filled, the owner spins to select the winner." action={<button className="button button-primary" onClick={() => loadData(true)}><RefreshCw size={15} /> Refresh</button>} /><div className="filter-row">{['All draws', 'Open now', 'Waiting for spin', 'Completed'].map((item) => <button className={`filter-chip ${filter === item ? 'active' : ''}`} onClick={() => setFilter(item)} key={item}>{item}{item === 'Open now' && <span>{openGames.length}</span>}</button>)}</div>{games.length ? <div className="game-grid game-grid-wide">{games.map((game, i) => renderGameCard(game, i === 0))}</div> : <div className="empty-card"><div className="empty-icon"><Ticket size={20} /></div><div><strong>No draws in this view</strong><span>Try a different filter or check back later.</span></div></div>}</>}
+        {page === 'games' && gameIsEnabled('draws') && <><PageIntro eyebrow="THE LINEUP" title="Pick a draw" description="Every entry goes into one shared pool. When all places are filled, the owner spins to select the winner." action={<button className="button button-primary" onClick={() => loadData(true)}><RefreshCw size={15} /> Refresh</button>} /><div className="filter-row">{['All draws', 'Open now', 'Waiting for spin', 'Completed'].map((item) => <button className={`filter-chip ${filter === item ? 'active' : ''}`} onClick={() => setFilter(item)} key={item}>{item}{item === 'Open now' && <span>{openGames.length}</span>}</button>)}</div>{games.length ? <div className="game-grid game-grid-wide">{games.map((game, i) => renderGameCard(game, i === 0))}</div> : <div className="empty-card"><div className="empty-icon"><Ticket size={20} /></div><div><strong>No draws in this view</strong><span>Try a different filter or check back later.</span></div></div>}</>}
 
-        {page === 'arcade' && <Suspense fallback={<div className="loading-panel">Opening the arcade…</div>}><ArcadePage arcadeData={arcadeData} busy={busy} onPlay={playArcade} onRefill={refillArcade} onOpenLudo={() => setPage('ludo-online')} onOpenPool={() => setPage('pool-online')} onOpenChess={() => setPage('chess')} onOpenCheckers={() => setPage('checkers')} /></Suspense>}
+        {page === 'arcade' && <Suspense fallback={<div className="loading-panel">Opening the arcade…</div>}><ArcadePage arcadeData={arcadeData} busy={busy} api={api} profile={profile} gameSettings={gameSettings} onBalanceChange={updateBalance} onPlay={playArcade} onRefill={refillArcade} onOpenLudo={() => setPage('ludo-online')} onOpenPool={() => setPage('pool-online')} onOpenChess={() => setPage('chess')} onOpenCheckers={() => setPage('checkers')} /></Suspense>}
 
-        {page === 'ludo-online' && !isStaff && <Suspense fallback={<div className="loading-panel">Opening your Ludo table…</div>}><LudoOnlinePage api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onBack={() => setPage('arcade')} /></Suspense>}
+        {page === 'ludo-online' && !isStaff && gameIsEnabled('ludo-online') && <Suspense fallback={<div className="loading-panel">Opening your Ludo table…</div>}><LudoOnlinePage api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onBack={() => setPage('arcade')} /></Suspense>}
 
-        {page === 'pool-online' && !isStaff && <Suspense fallback={<div className="loading-panel">Opening your Pool table…</div>}><PoolOnlinePage api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onBack={() => setPage('arcade')} /></Suspense>}
+        {page === 'pool-online' && !isStaff && gameIsEnabled('pool-online') && <Suspense fallback={<div className="loading-panel">Opening your Pool table…</div>}><PoolOnlinePage api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onBack={() => setPage('arcade')} /></Suspense>}
 
-        {(page === 'chess' || page === 'checkers') && !isStaff && <Suspense fallback={<div className="loading-panel">Opening your game room…</div>}><BoardGamePage gameCode={page} api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onBack={() => setPage('arcade')} /></Suspense>}
+        {(page === 'chess' || page === 'checkers') && !isStaff && gameIsEnabled(page) && <Suspense fallback={<div className="loading-panel">Opening your game room…</div>}><BoardGamePage gameCode={page} api={api} profile={profile} config={config} initData={initData} devUser={devUser} startParam={tg?.initDataUnsafe?.start_param || ''} onBalanceChange={updateBalance} onOpenTopUp={() => { setAmount(''); setModal('topup'); }} onBack={() => setPage('arcade')} /></Suspense>}
 
 
         {page === 'wallet' && <><PageIntro eyebrow="MONEY MOVES" title="Your wallet" description="Top up by Telebirr, keep an eye on your balance, and cash out when you’re ready." action={<button className="button button-primary" onClick={() => { setAmount(''); setModal('topup'); }}><Plus size={16} /> Top up</button>} /><div className="wallet-layout"><section className="balance-card"><div className="balance-card-orb" /><div className="balance-card-head"><span>AB PRIZE WALLET</span><span className="secure-label"><ShieldCheck size={14} /> SECURE</span></div><div className="balance-label">AVAILABLE BALANCE</div><div className="balance-number">{formatBirr(profile?.balance)}</div><div className="balance-card-bottom"><span>Owner: {profile?.first_name}</span><span>•••• {profile?.telegram_id?.slice(-4)}</span></div><div className="balance-actions"><button className="button button-lime" onClick={() => { setAmount(''); setModal('topup'); }}><ArrowDownLeft size={16} /> Add funds</button><button className="button button-outline" onClick={() => { setWithdrawAmount(''); setModal('withdraw'); }}><ArrowUpRight size={16} /> Withdraw</button></div></section><section className="wallet-info"><div className="info-panel-heading"><div><span className="eyebrow">YOUR PAYMENT SETUP</span><h3>Easy in. Easy out.</h3></div><span className="verified-icon"><BadgeCheck size={17} /></span></div><div className="payment-detail"><span className="payment-logo">T</span><div><small>TOP UP METHOD</small><strong>Telebirr <i>· Manual review</i></strong></div><button onClick={() => setModal('topup')}><ChevronRight size={16} /></button></div><div className="payment-detail"><span className="payment-logo payout">↗</span><div><small>WITHDRAW METHOD</small><strong>{profile?.payout_method || 'Add a payment method'}</strong>{profile?.payout_account && <small>{profile.payout_account}</small>}</div><button onClick={() => { setPayoutAccount(profile?.payout_account || ''); setModal('payout'); }}><ChevronRight size={16} /></button></div><div className="wallet-note"><Clock3 size={15} /><span>Withdraw requests are reviewed by our team within <strong>5 hours.</strong></span></div></section></div><section className="transactions-panel"><div className="panel-heading"><div><span className="eyebrow">RECENT MOVES</span><h3>Wallet activity</h3></div><button className="text-button" onClick={() => setPage('history')}>Full history <ArrowRight size={14} /></button></div><ActivityList items={data.activity.slice(0, 5)} /></section></>}
@@ -307,6 +335,7 @@ function App() {
         {page === 'admin-review' && data.isAdmin && <OwnerReviewPage adminData={adminData} busy={busy} onReview={adminReview} onProof={(id) => setModal(`proof-${id}`)} />}
         {page === 'admin-finance' && data.isAdmin && <><PageIntro eyebrow="OWNER LEDGER" title="Financial history" description="Service fees, commissions, wallet movements, top-ups and withdrawals across every game." action={<button className="button button-soft" onClick={() => loadData()}><RefreshCw size={15} /> Refresh</button>} /><AdminFinanceHistory finance={adminData?.finance} onLoadMore={loadMoreAdminFinance} loading={financeLoading} /></>}
         {page === 'admin-partners' && data.isAdmin && <OwnerPartnersSection partners={adminData?.partners || []} username={partnerUsername} setUsername={setPartnerUsername} permission={partnerPermission} setPermission={setPartnerPermission} busy={busy} onCreate={createPartner} onRemove={removePartner} />}
+        {page === 'admin-game-settings' && data.isAdmin && <OwnerGameSettingsPage enabledGames={adminData?.gameSettings || gameSettings} edgeBps={adminData?.crashEdgeBps ?? config?.crashEdgeBps ?? 300} busy={busy} onSave={saveGameSettings} />}
         {page === 'partner' && data.isPartner && partnerData && <PartnerDesk partnerData={partnerData} busy={busy} onReview={adminReview} onProof={(id) => setModal(`proof-${id}`)} />}
         </>}
       </div>
@@ -336,6 +365,34 @@ function OwnerOverviewPage({ adminData, onNavigate, onRefresh }) {
     <PageIntro eyebrow="PRIVATE OWNER AREA" title="Owner overview" description="Your control room. Open each section for members, draws, reviews, fees and partner access." action={<button className="button button-soft" onClick={onRefresh}><RefreshCw size={15} /> Refresh</button>} />
     <div className="admin-stats">{[['MEMBERS', stats.users || 0, <Users size={16} />, 'admin-members'], ['OPEN DRAWS', stats.activeGames || 0, <Ticket size={16} />, 'admin-draws'], ['NET SERVICE FEES', formatBirr(finance.netServiceFees ?? stats.feeRevenue), <Banknote size={16} />, 'admin-finance'], ['PENDING REQUESTS', (stats.pendingTopups || 0) + (stats.pendingWithdrawals || 0), <ArrowDownLeft size={16} />, 'admin-review'], ['FULL DRAWS TO SPIN', ready, <RefreshCw size={16} />, 'admin-draws']].map(([label, value, icon, page]) => <button className="admin-stat owner-stat-link" key={label} onClick={() => onNavigate(page)}><span className="stat-icon blue">{icon}</span><div><small>{label}</small><strong>{value}</strong></div><ArrowRight size={14} /></button>)}</div>
     <div className="owner-shortcut-grid">{[['Members', 'All registered players and account balances', 'admin-members', <Users size={17} />], ['Create draw', 'Set entry cost, places and service fee', 'admin-create', <Plus size={17} />], ['Draws and spin', `${ready} full draws waiting for owner spin`, 'admin-draws', <Ticket size={17} />], ['Payment review', 'Approve top-ups and withdrawals', 'admin-review', <Banknote size={17} />], ['Financial history', 'See fees, commissions and wallet ledger', 'admin-finance', <ArrowUpRight size={17} />], ['Partners', 'Manage delegated owner access', 'admin-partners', <Link2 size={17} />]].map(([title, text, page, icon]) => <button key={page} className="owner-shortcut" onClick={() => onNavigate(page)}><span>{icon}</span><strong>{title}</strong><small>{text}</small><ArrowRight size={14} /></button>)}</div>
+  </>;
+}
+
+const OWNER_GAME_CONTROLS = [
+  ['draws', 'Prize draws', 'The owner-created entry draws shown to players.'],
+  ['crash', 'Skyline Crash', 'Live multiplier rounds with real AB Prize wallet stakes.'],
+  ['slots', 'Lucky Slots', 'Arcade slot demo.'], ['mines', 'Mines', 'Arcade Mines demo.'],
+  ['dice', 'Lucky Dice', 'Arcade dice demo.'], ['plinko', 'Plinko', 'Arcade Plinko demo.'],
+  ['roulette', 'Roulette', 'Arcade Roulette demo.'], ['bingo75', 'Bingo 75', 'Arcade 75-ball Bingo demo.'],
+  ['bingo90', 'Bingo 90', 'Arcade 90-ball Bingo demo.'], ['ludo-online', 'Ludo', 'Online multiplayer Ludo.'],
+  ['pool-online', '8-ball Pool', 'Online multiplayer pool.'], ['chess', 'Chess', 'Online multiplayer chess.'],
+  ['checkers', 'Checkers', 'Online multiplayer checkers.'],
+];
+
+function OwnerGameSettingsPage({ enabledGames, edgeBps, busy, onSave }) {
+  const [edge, setEdge] = useState((Number(edgeBps ?? 300) || 0) / 10000);
+  useEffect(() => setEdge((Number(edgeBps ?? 300) || 0) / 10000), [edgeBps]);
+  return <>
+    <PageIntro eyebrow="OWNER CONTROLS" title="Game settings" description="Enable a game to show it to players. Disabled games disappear from player navigation and the arcade; new game actions are blocked." />
+    <section className="admin-card skyline-edge-settings">
+      <div className="panel-heading"><div><span className="eyebrow">SKYLINE CRASH</span><h3>House EDGE</h3></div><strong className="skyline-edge-value">{Number(edge).toFixed(3)}</strong></div>
+      <p>Current EDGE is used for new crash rounds. Existing rounds keep the EDGE they started with. 0.030 means 3%.</p>
+      <label className="skyline-edge-control"><span>0.000</span><input type="range" min="0" max="0.5" step="0.001" value={edge} onChange={(event) => setEdge(Number(event.target.value))} /><span>0.500</span></label>
+      <div className="skyline-edge-actions"><label>EDGE <input type="number" min="0" max="0.5" step="0.001" value={edge} onChange={(event) => setEdge(Math.max(0, Math.min(0.5, Number(event.target.value))))} /></label><button className="button button-primary" disabled={busy} onClick={() => onSave({ crashEdge: Number(edge).toFixed(3) })}>Save EDGE</button></div>
+    </section>
+    <section className="admin-card owner-game-controls"><div className="panel-heading"><div><span className="eyebrow">PLAYER VISIBILITY</span><h3>All games</h3></div><span className="review-count">{OWNER_GAME_CONTROLS.filter(([key]) => enabledGames?.[key] !== false).length} enabled</span></div>
+      <div className="owner-game-control-list">{OWNER_GAME_CONTROLS.map(([key, name, description]) => { const enabled = enabledGames?.[key] !== false; return <div className="owner-game-control-row" key={key}><div><strong>{name}</strong><small>{description}</small></div><button className={`game-visibility-switch ${enabled ? 'enabled' : ''}`} type="button" aria-pressed={enabled} disabled={busy} onClick={() => onSave({ enabledGames: { [key]: !enabled } })}><i />{enabled ? 'Enabled' : 'Disabled'}</button></div>; })}</div>
+    </section>
   </>;
 }
 
