@@ -210,6 +210,12 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
       socket.onmessage = (event) => {
         let payload;
         try { payload = JSON.parse(event.data); } catch { return; }
+        if (payload.type === 'shot_start') {
+          if (matchRef.current?.matchId === payload.matchId) {
+            postFrame({ type: 'pool-online-shot-start', turn: payload.turn, seat: payload.seat, shot: payload.shot });
+          }
+          return;
+        }
         if (payload.type === 'authenticated') {
           authenticatedRef.current = true;
           setSocketState('live');
@@ -294,6 +300,9 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
     const receive = (event) => {
       if (event.origin !== location.origin || event.source !== frameRef.current?.contentWindow) return;
       if (event.data?.type === 'pool-online-ready' && matchRef.current) syncFrame(matchRef.current);
+      if (event.data?.type === 'pool-online-shot-start' && socketRef.current?.readyState === WebSocket.OPEN) {
+        socketRef.current.send(JSON.stringify({ type: 'shot_start', shot: event.data.shot, turn: event.data.turn }));
+      }
       if (event.data?.type === 'pool-online-shot') sendShot(event.data.shot);
     };
     window.addEventListener('message', receive);

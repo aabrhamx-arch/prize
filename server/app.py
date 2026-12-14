@@ -913,6 +913,16 @@ def api_pool_online_websocket(ws):
                 room_id = requested
                 realtime_hub.join(f"pool-online:{room_id}", client)
                 client.send({"type": "state", "match": match})
+            elif message.get("type") == "shot_start" and room_id:
+                connection = connect_db()
+                try:
+                    pool_online_service.announce_shot_start(
+                        connection, room_id, user_id, message.get("shot") or {}, message.get("turn"),
+                    )
+                except (pool_online_service.PoolOnlineError, ValueError) as error:
+                    client.send({"type": "error", "error": str(error)})
+                finally:
+                    connection.close()
             elif message.get("type") == "shot" and room_id:
                 connection = connect_db()
                 try:

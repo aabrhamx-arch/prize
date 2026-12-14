@@ -285,6 +285,46 @@ def get_match(connection, match_id, user_id):
     return _decorate(row)
 
 
+def announce_shot_start(connection, match_id, user_id, intent, turn):
+    """Relay a validated shot preview so both clients can animate it together."""
+    row = connection.execute("SELECT * FROM pool_online_matches WHERE id = ?", (match_id,)).fetchone()
+    if not row or row["status"] != "active":
+        raise PoolOnlineError("This Pool match is not active.")
+    if row["turn_deadline"] is None or float(row["turn_deadline"]) <= time.time():
+        raise PoolOnlineError("This shot deadline expired. The server is advancing the turn.")
+    state = json.loads(row["state_json"] or "{}")
+    try:
+        expected_turn = int(turn)
+        current_turn = int(state.get("turn", 0))
+    except (TypeError, ValueError):
+        raise PoolOnlineError("This shot preview is out of date.") from None
+    if expected_turn != current_turn:
+        raise PoolOnlineError("This shot preview is out of date.")
+    seat = next((index for index, player in enumerate(state.get("players", [])) if int(player["userId"]) == int(user_id)), None)
+    if seat is None:
+        raise PoolOnlineError("You are not a player in this Pool match.")
+    if int(state.get("currentPlayerIndex", 0)) != seat:
+        raise PoolOnlineError("It is not your turn to shoot.")
+
+    normalized = _normalize_shot_intent(intent)
+    cue_position = normalized.get("cue")
+    cue_ball = next((ball for ball in state.get("balls", []) if int(ball["n"]) == 0), None)
+    if state.get("placing"):
+        if not cue_position:
+            raise PoolOnlineError("Place the cue ball before shooting after a scratch.")
+        cue_x, cue_y = cue_position["x"], cue_position["y"]
+        if not (LEFT + BALL_RADIUS <= cue_x <= RIGHT - BALL_RADIUS and TOP + BALL_RADIUS <= cue_y <= BOTTOM - BALL_RADIUS):
+            raise PoolOnlineError("Place the cue ball on the playing surface.")
+        if any(not ball["in"] and int(ball["n"]) and math.hypot(ball["x"] - cue_x, ball["y"] - cue_y) < 2 * BALL_RADIUS + 1 for ball in state["balls"]):
+            raise PoolOnlineError("The cue ball cannot overlap another ball.")
+    elif cue_position is not None and cue_ball and math.hypot(cue_position["x"] - cue_ball["x"], cue_position["y"] - cue_ball["y"]) > 0.75:
+        raise PoolOnlineError("The cue ball cannot be repositioned on this shot.")
+    hub.broadcast(f"pool-online:{match_id}", {
+        "type": "shot_start", "matchId": str(match_id), "turn": current_turn,
+        "seat": seat, "shot": normalized,
+    })
+
+
 def _own(group, number):
     return (group == "s" and 0 < number < 8) or (group == "t" and number > 8)
 
@@ -295,35 +335,32 @@ def _group_left(balls, group):
     return sum(1 for ball in balls if not ball["in"] and _own(group, ball["n"]))
 
 
-def _respot_ball(balls, number, origin):
-    """Return a ball that was pocketed against its owner's group to the cloth."""
-    ball = next((item for item in balls if int(item["n"]) == int(number)), None)
-    if ball is None:
-        return
-    origin_x, origin_y = origin
-    spacing = BALL_RADIUS * 2 + 1
-    candidates = [(origin_x, origin_y)]
-    for ring in range(1, 18):
-        edge = ring * spacing
-        for step in range(-ring, ring + 1):
-            offset = step * spacing
-            candidates.extend((
-                (origin_x + offset, origin_y - edge),
-                (origin_x + offset, origin_y + edge),
-                (origin_x - edge, origin_y + offset),
-                (origin_x + edge, origin_y + offset),
-            ))
-    for x, y in candidates:
-        if not (LEFT + BALL_RADIUS <= x <= RIGHT - BALL_RADIUS and TOP + BALL_RADIUS <= y <= BOTTOM - BALL_RADIUS):
-            continue
-        if any(
-            other is not ball and not other["in"] and math.hypot(other["x"] - x, other["y"] - y) < spacing
-            for other in balls
-        ):
-            continue
-        ball.update({"x": x, "y": y, "in": False})
-        return
-    raise PoolOnlineError("The table has no safe spot to return an opponent's ball.")
+def _normalize_shot_intent(intent):
+    try:
+        aim = float(intent.get("aim"))
+        power = float(intent.get("power"))
+        top_spin = float(intent.get("spin", 0))
+        side_spin = float(intent.get("sideSpin", 0))
+    except (AttributeError, TypeError, ValueError):
+        raise PoolOnlineError("Aim, power, or cue spin is invalid.") from None
+    if not all(math.isfinite(value) for value in (aim, power, top_spin, side_spin)):
+        raise PoolOnlineError("Aim, power, or cue spin is invalid.")
+    if abs(aim) > math.pi or not 0.02 <= power <= 1 or abs(top_spin) > 1 or abs(side_spin) > 1:
+        raise PoolOnlineError("Aim, power, or cue spin is outside the allowed range.")
+
+    normalized = {"aim": aim, "power": power, "spin": top_spin, "sideSpin": side_spin}
+    cue_position = intent.get("cue")
+    if cue_position is not None:
+        if not isinstance(cue_position, dict):
+            raise PoolOnlineError("Cue-ball position is invalid.")
+        try:
+            cue_x, cue_y = float(cue_position.get("x")), float(cue_position.get("y"))
+        except (TypeError, ValueError):
+            raise PoolOnlineError("Cue-ball position is invalid.") from None
+        if not math.isfinite(cue_x) or not math.isfinite(cue_y):
+            raise PoolOnlineError("Cue-ball position is invalid.")
+        normalized["cue"] = {"x": cue_x, "y": cue_y}
+    return normalized
 
 
 def _kick(ball, nx, ny):
@@ -345,17 +382,11 @@ def _kick(ball, nx, ny):
 
 
 def _simulate(state, intent):
-    try:
-        aim = float(intent.get("aim"))
-        power = float(intent.get("power"))
-        top_spin = float(intent.get("spin", 0))
-        side_spin = float(intent.get("sideSpin", 0))
-    except (TypeError, ValueError):
-        raise PoolOnlineError("Aim, power, or cue spin is invalid.") from None
-    if not all(math.isfinite(value) for value in (aim, power, top_spin, side_spin)):
-        raise PoolOnlineError("Aim, power, or cue spin is invalid.")
-    if abs(aim) > math.pi or not 0.02 <= power <= 1 or abs(top_spin) > 1 or abs(side_spin) > 1:
-        raise PoolOnlineError("Aim, power, or cue spin is outside the allowed range.")
+    intent = _normalize_shot_intent(intent)
+    aim = intent["aim"]
+    power = intent["power"]
+    top_spin = intent["spin"]
+    side_spin = intent["sideSpin"]
 
     balls = [
         {"n": int(ball["n"]), "x": float(ball["x"]), "y": float(ball["y"]),
@@ -569,10 +600,7 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
         seat = int(state.get("currentPlayerIndex", 0))
         if int(state["players"][seat]["userId"]) != int(user_id):
             raise PoolOnlineError("It is not your turn to shoot.")
-        original_positions = {
-            int(ball["n"]): (float(ball["x"]), float(ball["y"]))
-            for ball in state["balls"] if int(ball["n"]) > 0
-        }
+        intent = _normalize_shot_intent(intent)
         shot = _simulate(state, intent)
         other = 1 - seat
         was_break = not bool(state.get("broke"))
@@ -592,15 +620,13 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
                 number for number in shot["potted"]
                 if number != 8 and not _own(group, number)
             ]
-            for number in opponent_potted:
-                _respot_ball(state["balls"], number, original_positions[number])
             if opponent_potted:
-                shot["potted"] = [number for number in shot["potted"] if number not in opponent_potted]
                 legal = False
         state["lastShot"] = {
             "seat": seat, "potted": shot["potted"], "scratch": shot["scratch"],
             "firstBall": shot["first"], "legal": legal,
-            "opponentPotted": opponent_potted,
+            "opponentPotted": opponent_potted, "turn": int(state.get("turn", 0)) + 1,
+            "intent": intent,
         }
         state["turn"] = int(state.get("turn", 0)) + 1
         result = None
