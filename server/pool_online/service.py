@@ -608,21 +608,29 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
         state["broke"] = True
         group = state["groups"][seat]
         left_before = _group_left(state["balls"], group) + sum(1 for number in shot["potted"] if _own(group, number))
-        legal = shot["first"] is not None and (not group or (shot["first"] == 8 if left_before == 0 else _own(group, shot["first"])))
-        if not group and not was_break:
+        if group:
+            legal_contact = shot["first"] is not None and (shot["first"] == 8 if left_before == 0 else _own(group, shot["first"]))
+        else:
+            legal_contact = shot["first"] is not None and (was_break or shot["first"] != 8)
+        legal = legal_contact and not shot["scratch"]
+        candidate_group = None
+        if not group and not was_break and legal:
             first_potted = next((number for number in shot["potted"] if number != 8), None)
-            if first_potted is not None and not shot["scratch"]:
-                state["groups"][seat] = "s" if first_potted < 8 else "t"
-                state["groups"][other] = "t" if first_potted < 8 else "s"
-                group = state["groups"][seat]
+            if first_potted is not None:
+                candidate_group = "s" if first_potted < 8 else "t"
         opponent_potted = []
-        if not was_break and group:
+        if not was_break and (group or candidate_group):
+            group_for_shot = group or candidate_group
             opponent_potted = [
                 number for number in shot["potted"]
-                if number != 8 and not _own(group, number)
+                if number != 8 and not _own(group_for_shot, number)
             ]
             if opponent_potted:
                 legal = False
+        if candidate_group and legal:
+            state["groups"][seat] = candidate_group
+            state["groups"][other] = "t" if candidate_group == "s" else "s"
+            group = candidate_group
         pocketed_by_seat = state.get("pocketedBySeat")
         if not isinstance(pocketed_by_seat, list) or len(pocketed_by_seat) != 2:
             pocketed_by_seat = [[], []]
@@ -639,18 +647,13 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
         state["turn"] = int(state.get("turn", 0)) + 1
         result = None
 
-        if was_break and 8 in shot["potted"]:
-            state["balls"] = _rack()
-            state["groups"] = [None, None]
-            state["pocketedBySeat"] = [[], []]
-            state["broke"] = False
-            state["placing"] = False
-            state["currentPlayerIndex"] = seat
-            state["message"] = f"The 8 went down on the break. {state['players'][seat]['name']} breaks again."
-        elif 8 in shot["potted"]:
-            wins = bool(group) and _group_left(state["balls"], group) == 0 and not shot["scratch"] and not opponent_potted and legal
+        if 8 in shot["potted"]:
+            wins = (was_break and legal and not shot["scratch"]) or (
+                not was_break and bool(group) and _group_left(state["balls"], group) == 0
+                and not shot["scratch"] and not opponent_potted and legal
+            )
             winner = seat if wins else other
-            message = f"{state['players'][winner]['name']} wins!" if wins else f"{state['players'][winner]['name']} wins. The 8 went down early."
+            message = f"{state['players'][winner]['name']} wins! The 8 was pocketed on the break." if was_break and wins else f"{state['players'][winner]['name']} wins!" if wins else f"{state['players'][winner]['name']} wins. The 8 went down early."
             result = _finish(connection, match_id, row, state, winner, message)
             _event(connection, match_id, user_id, "shot", state["lastShot"])
         else:
@@ -672,7 +675,16 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
             if not keep_turn:
                 state["currentPlayerIndex"] = other
             next_player = state["currentPlayerIndex"]
-            prefix = "Scratch! " if shot["scratch"] else "No ball hit. " if shot["first"] is None else "Foul: opponent's ball pocketed. " if opponent_potted else "Foul: wrong ball touched first. Potted balls still count. " if not legal else "Ball down on the break, table still open. " if was_break and shot["potted"] else ""
+            if shot["scratch"]:
+                prefix = "Scratch! Potted balls stay down. "
+            elif shot["first"] is None:
+                prefix = "Foul: no object ball was hit. Balls stay where they stopped. "
+            elif opponent_potted:
+                prefix = "Foul: an opponent ball was pocketed. Potted balls stay down. "
+            elif not legal:
+                prefix = "Foul: the cue ball hit the wrong ball first. Balls stay where they stopped. "
+            else:
+                prefix = "Ball down on the break, table still open. " if was_break and shot["potted"] else ""
             state["message"] = f"{prefix}{state['players'][next_player]['name']} to shoot."
 
         if result is None:

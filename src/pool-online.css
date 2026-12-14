@@ -58,6 +58,34 @@
   font-weight: 700;
 }
 
+.pool-online-group-balls {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  min-width: 0;
+  min-height: 16px;
+}
+
+.pool-online-group-balls .pool-online-pocketed-ball {
+  width: 14px;
+  height: 14px;
+  flex-basis: 14px;
+  font-size: 8px;
+}
+
+.pool-online-group-balls .pool-online-pocketed-ball.is-pocketed {
+  opacity: .28;
+  filter: grayscale(1);
+  box-shadow: none;
+}
+
+.pool-online-group-balls.is-open {
+  color: #8299b0;
+  font-size: 8px;
+}
+
 .pool-online-match {
   overflow: hidden;
 }
@@ -106,6 +134,10 @@
   min-height: 680px;
   border: 0;
   background: #09111d;
+}
+
+.pool-online-player-strip .boardgame-player-chip > .boardgame-player-avatar {
+  grid-row: span 4;
 }
 
 .pool-online-result-amount {
@@ -396,7 +428,7 @@
   }
 
   body.pool-mobile-active .pool-online-player-strip {
-    flex: 0 0 49px;
+    flex: 0 0 58px;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 5px;
     min-height: 0;
@@ -405,7 +437,7 @@
 
   body.pool-mobile-active .pool-online-player-strip .boardgame-player-chip {
     grid-template-columns: 26px minmax(0, 1fr);
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto auto auto;
     align-content: center;
     gap: 1px 6px;
     min-width: 0;
@@ -414,7 +446,7 @@
   }
 
   body.pool-mobile-active .pool-online-player-strip .boardgame-player-chip > .boardgame-player-avatar {
-    grid-row: span 3;
+    grid-row: span 4;
     width: 25px;
     height: 25px;
     font-size: 9px;
@@ -455,6 +487,23 @@
 
   body.pool-mobile-active .pool-online-pocketed-empty,
   body.pool-mobile-active .pool-online-scratch-label {
+    font-size: 7px;
+  }
+
+  body.pool-mobile-active .pool-online-group-balls {
+    gap: 2px;
+    min-height: 11px;
+    overflow: hidden;
+  }
+
+  body.pool-mobile-active .pool-online-group-balls .pool-online-pocketed-ball {
+    width: 11px;
+    height: 11px;
+    flex-basis: 11px;
+    font-size: 6px;
+  }
+
+  body.pool-mobile-active .pool-online-group-balls.is-open {
     font-size: 7px;
   }
 

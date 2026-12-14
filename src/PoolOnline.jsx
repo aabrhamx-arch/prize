@@ -415,16 +415,27 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
     {error && <div className={`boardgame-alert ${error.includes('copied') ? 'success' : ''}`}><span>{error}</span><button onClick={() => setError('')}>Dismiss</button></div>}
 
     {isActive && <section className="boardgame-match-card pool-online-match">
-      <div className="pool-mobile-toolbar"><button onClick={onBack} aria-label="Back to lobby"><ArrowLeft size={17} /></button><div className="pool-mobile-turn-copy"><strong>{turnName}{match.currentPlayerIndex === playerSeat ? ' · You' : ''}</strong><small>{money(prize)} prize · {match.groups?.[playerSeat] === 's' ? 'Solids 1–7' : match.groups?.[playerSeat] === 't' ? 'Stripes 9–15' : 'Open table'}</small></div><div className={`pool-mobile-clock ${remaining <= 10 ? 'low' : ''}`}><Clock3 size={14} /><strong>{remaining ?? 0}s</strong></div><button onClick={resign} aria-label="Resign match"><Flag size={15} /></button></div>
+      <div className="pool-mobile-toolbar"><button onClick={onBack} aria-label="Back to lobby"><ArrowLeft size={17} /></button><div className="pool-mobile-turn-copy"><strong>{turnName}{match.currentPlayerIndex === playerSeat ? ' · You' : ''}</strong><small>{match.message || `${money(prize)} prize · ${match.groups?.[playerSeat] === 's' ? 'Solids 1–7' : match.groups?.[playerSeat] === 't' ? 'Stripes 9–15' : 'Open table'}`}</small></div><div className={`pool-mobile-clock ${remaining <= 10 ? 'low' : ''}`}><Clock3 size={14} /><strong>{remaining ?? 0}s</strong></div><button onClick={resign} aria-label="Resign match"><Flag size={15} /></button></div>
       <div className="boardgame-match-top"><div><span className="eyebrow">LIVE 8-BALL POOL · 2 PLAYERS</span><h3>{turnName}{match.currentPlayerIndex === playerSeat ? ' · your shot' : ' to shoot'}</h3><p>{money(pot)} pot · {match.feePercent}% service fee · {money(prize)} to winner</p></div><div className={`boardgame-turn-timer ${remaining <= 10 ? 'low' : ''}`}><Clock3 size={16} /><strong>{remaining ?? 0}s</strong><small>for this shot</small></div></div>
       <div className="boardgame-player-strip pool-online-player-strip">{(match.players || []).map((player, index) => {
         const pocketed = Array.isArray(match.pocketedBySeat?.[index]) ? match.pocketedBySeat[index] : [];
+        const group = match.groups?.[index];
+        const ballNumbers = group === 's' ? [1, 2, 3, 4, 5, 6, 7] : group === 't' ? [9, 10, 11, 12, 13, 14, 15] : [];
+        const pocketedGroupBalls = ballNumbers.filter((number) => match.balls?.some((ball) => Number(ball.n) === number && ball.in));
+        const ballsLeft = ballNumbers.length - pocketedGroupBalls.length;
+        const ballSummary = group ? `${group === 's' ? 'Solids' : 'Stripes'} · ${ballsLeft === 0 ? '8 next' : `${ballsLeft} left`} · ${pocketedGroupBalls.length} potted` : `Open table · ${pocketed.length} potted`;
         return <div className={`boardgame-player-chip ${index === match.currentPlayerIndex ? 'is-turn' : ''}`} key={player.userId}>
           <PlayerAvatar name={player.name} photoUrl={player.photoUrl} className="boardgame-player-avatar" />
           <strong>{Number(player.userId) === userId ? `${player.name} · You` : player.name}</strong>
-          <small>{match.groups?.[index] === 's' ? 'Solids 1–7' : match.groups?.[index] === 't' ? 'Stripes 9–15' : 'Open table'} · {match.missedTurns?.[index] || 0}/{timeoutLimit} timeouts</small>
+          <small>{ballSummary} · {match.missedTurns?.[index] || 0}/{timeoutLimit} timeouts</small>
+          {group ? <div className="pool-online-group-balls" aria-label={`${player.name}: ${ballsLeft} ${group === 's' ? 'solid' : 'stripe'} balls left`}>
+            {ballNumbers.map((number) => {
+              const isPocketed = pocketedGroupBalls.includes(number);
+              return <span key={number} className={`pool-online-pocketed-ball ${number > 8 ? 'stripe' : ''} ${isPocketed ? 'is-pocketed' : ''}`} style={{ '--pool-ball-color': ['#fff', '#f1c232', '#2962b8', '#d44843', '#783fa2', '#ef8532', '#31975d', '#8b352e'][number % 8] }} title={`Ball ${number}${isPocketed ? ' · pocketed' : ' · on table'}`}>{number}</span>;
+            })}
+          </div> : <div className="pool-online-group-balls is-open"><span>Group set after a legal pot</span></div>}
           <div className="pool-online-pocketed-tray" aria-label={`Balls pocketed by ${player.name}`}>
-            <span className="pool-online-pocketed-label">Potted</span>
+            <span className="pool-online-pocketed-label">Potted by {Number(player.userId) === userId ? 'you' : 'opponent'}</span>
             {pocketed.length ? pocketed.map((number) => <span key={number} className={`pool-online-pocketed-ball ${number === 8 ? 'eight' : ''} ${number > 8 && number < 16 ? 'stripe' : ''}`} style={{ '--pool-ball-color': number === 8 ? '#111318' : ['#fff', '#f1c232', '#2962b8', '#d44843', '#783fa2', '#ef8532', '#31975d', '#8b352e'][number % 8] }} title={`Ball ${number}`}>{number}</span>) : <span className="pool-online-pocketed-empty">—</span>}
             {match.lastShot?.seat === index && match.lastShot?.scratch ? <span className="pool-online-scratch-label">Scratch</span> : null}
           </div>
