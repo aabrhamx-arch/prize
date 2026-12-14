@@ -166,3 +166,5 @@
 .owner-draw-archive table{min-width:640px}
 @media(max-width:900px){.owner-shortcut-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.owner-shortcut-grid{grid-template-columns:1fr}.owner-shortcut{min-height:92px}.owner-review-columns{grid-template-columns:1fr}.owner-workspace-nav .nav-item{font-size:12px}}
+
+.toast.toast-top{top:calc(env(safe-area-inset-top,0px) + 10px);bottom:auto}

@@ -39,7 +39,8 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
   const [toastType, setToastType] = useState('success');
-  const showToast = (message, type = 'success') => { setToastType(type); setToast(message); };
+  const [toastPlacement, setToastPlacement] = useState('bottom');
+  const showToast = (message, type = 'success', placement = 'bottom') => { setToastType(type); setToastPlacement(placement); setToast(message); };
   const [modal, setModal] = useState('');
   const [busy, setBusy] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
@@ -118,7 +119,7 @@ function App() {
     }).then((blob) => { objectUrl = URL.createObjectURL(blob); setProofUrl(objectUrl); }).catch((error) => showToast(error.message, 'error'));
     return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [modal, initData, devUser, config?.devMode]);
-  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 3600); return () => clearTimeout(timer); }, [toast]);
+  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), toastPlacement === 'top' ? 3000 : 3600); return () => clearTimeout(timer); }, [toast, toastPlacement]);
   const profile = data.profile;
   const openGames = data.games.filter((game) => game.status === 'open');
   const games = useMemo(() => filter === 'All draws' ? data.games : filter === 'Open now' ? data.games.filter((game) => game.status === 'open') : filter === 'Waiting for spin' ? data.games.filter((game) => game.status === 'ready') : data.games.filter((game) => game.status === 'completed'), [data.games, filter]);
@@ -138,7 +139,7 @@ function App() {
   };
   const submitWithdrawal = async (event) => {
     event.preventDefault(); setBusy(true);
-    try { const result = await api('/api/withdrawals', { method: 'POST', body: JSON.stringify({ amount: Number(withdrawAmount) }) }); setData((current) => ({ ...current, ...result })); showToast('Withdrawal requested. It will be reviewed within 5 hours.'); setModal(''); setWithdrawAmount(''); }
+    try { const result = await api('/api/withdrawals', { method: 'POST', body: JSON.stringify({ amount: Number(withdrawAmount) }) }); setData((current) => ({ ...current, ...result })); showToast('Cash-out request sent. Review takes up to 5 hours.', 'success', 'top'); setModal(''); setWithdrawAmount(''); }
     catch (error) { showToast(error.message, 'error'); } finally { setBusy(false); }
   };
   const savePayout = async (event) => {
@@ -323,7 +324,7 @@ function App() {
       {modal.startsWith('game-') && (() => { const game = data.games.find((g) => `game-${g.id}` === modal); return game ? <><div className="modal-icon lime-icon"><Ticket size={19} /></div><span className="eyebrow">DRAW DETAILS</span><h2>{game.title}</h2><p>{game.description || 'One entry. One winner. Your moment starts here.'}</p><div className="detail-pairs"><span>Entry amount</span><strong>{formatBirr(game.entry_birr)}</strong><span>Places</span><strong>{game.max_players}</strong><span>Pool fee</span><strong>{game.fee_percent}%</strong><span>Winner receives</span><strong>{formatBirr(Math.floor(game.entry_birr * game.max_players * (100 - game.fee_percent) / 100))}</strong></div><button className="button button-primary full-button" disabled={game.status !== 'open' || game.joined || busy} onClick={() => { setModal(''); joinGame(game); }}>{game.joined ? 'You already joined' : game.status === 'open' ? 'Join this draw' : game.status === 'ready' ? 'Waiting for owner spin' : 'Draw complete'} <ArrowRight size={15} /></button></> : null; })()}
       {modal.startsWith('proof-') && (() => { const id = modal.replace('proof-', ''); const request = (adminData?.topups || partnerData?.topups || []).find((item) => String(item.id) === id); return <><span className="eyebrow">TOP UP #{id}</span><h2>Payment proof</h2><p>{request?.first_name} · {formatBirr(request?.amount)} · {request?.phone || (request?.telegram_id ? `Telegram ${request.telegram_id}` : '')}</p>{proofUrl ? <img className="proof-image" src={proofUrl} alt="Top up proof" /> : <div className="loading-panel proof-loading">Loading payment screenshot…</div>}<div className="proof-actions"><button className="button button-soft" onClick={() => setModal('')}>Close</button><button className="button button-danger" onClick={() => { setModal(''); adminReview('topups', id, 'reject'); }}>Decline</button><button className="button button-primary" onClick={() => { setModal(''); adminReview('topups', id, 'approve'); }}><Check size={15} /> Approve</button></div></>; })()}
     </section></div>}
-    {toast && <div className={`toast ${toastType === 'error' ? 'toast-error' : ''}`} role={toastType === 'error' ? 'alert' : 'status'}><span>{toastType === 'error' ? <X size={16} /> : <CheckCircle2 size={16} />}</span>{toast}<button onClick={() => setToast('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
+    {toast && <div className={`toast ${toastType === 'error' ? 'toast-error' : ''} ${toastPlacement === 'top' ? 'toast-top' : ''}`} role={toastType === 'error' ? 'alert' : 'status'}><span>{toastType === 'error' ? <X size={16} /> : <CheckCircle2 size={16} />}</span>{toast}<button onClick={() => setToast('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
   </div>;
 }
 
