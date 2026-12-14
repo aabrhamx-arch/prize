@@ -1447,11 +1447,14 @@ def api_admin_draw_game(game_id: int):
             if not game or game["status"] != "ready":
                 raise ValueError("This draw is not full and waiting for an owner spin.")
             entries = connection.execute(
-                "SELECT user_id FROM game_entries WHERE game_id = ? ORDER BY id", (game_id,)
+                "SELECT e.user_id, COALESCE(NULLIF(u.first_name, ''), u.username) AS display_name "
+                "FROM game_entries e JOIN users u ON u.id = e.user_id WHERE e.game_id = ? ORDER BY e.id",
+                (game_id,),
             ).fetchall()
             if len(entries) != int(game["max_players"]):
                 raise ValueError("The draw must be full before the owner can spin.")
-            winner_id = secrets.choice([int(row["user_id"]) for row in entries])
+            winner_index = secrets.randbelow(len(entries))
+            winner_id = int(entries[winner_index]["user_id"])
             prize = int(game["entry_birr"]) * int(game["max_players"]) * (100 - int(game["fee_percent"])) // 100
             service_fee = int(game["entry_birr"]) * int(game["max_players"]) - prize
             connection.execute(
@@ -1476,7 +1479,8 @@ def api_admin_draw_game(game_id: int):
             winner = connection.execute("SELECT first_name FROM users WHERE id = ?", (winner_id,)).fetchone()
         return jsonify(
             ok=True, winnerName=winner["first_name"], prizeBirr=prize, serviceFeeBirr=service_fee,
-            nextGameId=int(next_round["id"]),
+            nextGameId=int(next_round["id"]), winnerIndex=winner_index,
+            participants=[{"userId": int(row["user_id"]), "name": row["display_name"]} for row in entries],
         )
     except ValueError as error:
         return jsonify(error=str(error)), 400
@@ -1806,7 +1810,7 @@ def api_admin():
         """SELECT u.id, u.telegram_id, u.first_name, u.username, u.phone, u.payout_method, u.payout_account, u.created_at,
         w.balance, (SELECT COUNT(*) FROM game_entries e WHERE e.user_id = u.id) AS games_played,
         (SELECT COUNT(*) FROM games gm WHERE gm.winner_user_id = u.id) AS wins
-        FROM users u JOIN wallets w ON w.user_id = u.id ORDER BY u.id DESC LIMIT 250"""
+        FROM users u JOIN wallets w ON w.user_id = u.id ORDER BY u.id DESC"""
     ).fetchall()
     topups = connection.execute(
         """SELECT t.id, t.user_id, t.amount, t.proof_filename, t.reference, t.status, t.created_at,

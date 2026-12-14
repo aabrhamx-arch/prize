@@ -116,3 +116,32 @@
 @keyframes owner-spin{to{transform:rotate(360deg)}}
 @media(max-width:900px){.finance-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.finance-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.finance-summary-grid>div:last-child{grid-column:auto}.ready-draw-row{align-items:flex-start;flex-wrap:wrap}.ready-draw-info{width:calc(100% - 50px);flex:1}.ready-spin-button{width:100%;margin-left:48px}.finance-table-scroll{max-height:360px}}
+
+
+/* One-page owner workspace and prize name wheel */
+.owner-partners-section{margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:13px;background:linear-gradient(135deg,#121a22,#0f151d)}
+.owner-partners-section>.panel-heading{margin-bottom:12px}
+.owner-partners-section>.panel-heading h3{margin:5px 0 0;font:600 16px var(--font-head)}
+.owner-partners-section .partner-layout{margin:0}
+.owner-partners-section .partner-layout>.admin-card{margin:0}
+.draw-wheel-backdrop{position:fixed;inset:0;z-index:120;background:rgba(3,7,11,.88);backdrop-filter:blur(12px);display:grid;place-items:center;padding:16px}
+.draw-wheel-dialog{width:min(100%,590px);max-height:96vh;overflow:auto;padding:20px;border:1px solid #ffffff22;border-radius:20px;background:radial-gradient(circle at 50% 30%,#1b342d,#101821 58%,#0b1118);box-shadow:0 25px 90px #000b;display:grid;gap:14px}
+.draw-wheel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.draw-wheel-heading h2{margin:5px 0 0;font:600 21px var(--font-head);color:#f0f5f1}
+.draw-wheel-stage{position:relative;width:min(78vw,440px);aspect-ratio:1;margin:0 auto;display:grid;place-items:center;filter:drop-shadow(0 10px 24px #0008)}
+.draw-wheel-rotor{width:100%;height:100%;border-radius:50%;transition:transform 6.2s cubic-bezier(.09,.76,.13,1);will-change:transform;overflow:hidden;border:3px solid #fff}
+.draw-wheel-rotor canvas{display:block;width:100%;height:100%;border-radius:50%}
+.draw-wheel-pointer{position:absolute;z-index:3;top:-7px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:17px solid transparent;border-right:17px solid transparent;border-top:36px solid #fff;filter:drop-shadow(0 3px 4px #0009)}
+.draw-wheel-hub{position:absolute;z-index:4;width:22%;height:22%;border-radius:50%;border:4px solid #fff;background:#080d13;color:white;display:grid;place-items:center;text-align:center;box-shadow:0 4px 18px #0009;padding:8px}
+.draw-wheel-hub>strong{font:800 clamp(10px,2vw,17px) var(--font-head)}
+.draw-wheel-hub.winner{background:#0c1712;color:var(--lime);gap:3px}
+.draw-wheel-hub.winner strong{font-size:clamp(7px,1.7vw,13px);line-height:1.1;max-width:100%;overflow-wrap:anywhere}
+.draw-wheel-result{display:grid;justify-items:center;gap:3px;text-align:center}
+.draw-wheel-result>span{font-size:12px;color:#c5d3ce}
+.draw-wheel-result>strong{font:700 24px var(--font-head);color:var(--lime)}
+.draw-wheel-result>small{font-size:10px;color:#8c9c9b}
+.draw-wheel-players{display:grid;gap:7px;border-top:1px solid var(--line);padding-top:10px}
+.draw-wheel-players>span{font-size:8px;font-weight:700;letter-spacing:.12em;color:#93a49d;text-transform:uppercase}
+.draw-wheel-players>div{display:flex;flex-wrap:wrap;gap:5px;max-height:72px;overflow:auto}
+.draw-wheel-players small{padding:4px 7px;border:1px solid #ffffff16;border-radius:99px;background:#ffffff08;color:#cdd8d2;font-size:8px}
+@media(max-width:600px){.owner-partners-section{padding:11px}.draw-wheel-backdrop{padding:8px}.draw-wheel-dialog{padding:14px;border-radius:15px;gap:10px}.draw-wheel-stage{width:min(82vw,390px)}.draw-wheel-heading h2{font-size:17px}.draw-wheel-result>strong{font-size:20px}}
