@@ -16,6 +16,25 @@
   font-size: .86rem;
 }
 
+.pool-online-rules {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid rgba(103, 194, 137, .2);
+  border-radius: 12px;
+  color: #aebfd1;
+  background: rgba(15, 54, 38, .2);
+  font-size: .78rem;
+  line-height: 1.5;
+}
+
+.pool-online-rules strong {
+  color: #c9ef8a;
+  font-size: .72rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
 .pool-online-frame-wrap {
   overflow: hidden;
   width: 100%;

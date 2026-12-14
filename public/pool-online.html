@@ -295,6 +295,12 @@ rack();loop();
     label.classList.toggle('low', left <= 10);
     bar.style.width = left / TURN * 100 + '%';
     bar.classList.toggle('low', left <= 10);
+    if (left <= 0 && canShoot) {
+      canShoot = false;
+      over = true;
+      setMsg('Time expired. The server is passing the turn…');
+      hud();
+    }
   }
 
   function applyMatch(match, ownSeat) {

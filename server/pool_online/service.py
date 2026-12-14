@@ -295,6 +295,37 @@ def _group_left(balls, group):
     return sum(1 for ball in balls if not ball["in"] and _own(group, ball["n"]))
 
 
+def _respot_ball(balls, number, origin):
+    """Return a ball that was pocketed against its owner's group to the cloth."""
+    ball = next((item for item in balls if int(item["n"]) == int(number)), None)
+    if ball is None:
+        return
+    origin_x, origin_y = origin
+    spacing = BALL_RADIUS * 2 + 1
+    candidates = [(origin_x, origin_y)]
+    for ring in range(1, 18):
+        edge = ring * spacing
+        for step in range(-ring, ring + 1):
+            offset = step * spacing
+            candidates.extend((
+                (origin_x + offset, origin_y - edge),
+                (origin_x + offset, origin_y + edge),
+                (origin_x - edge, origin_y + offset),
+                (origin_x + edge, origin_y + offset),
+            ))
+    for x, y in candidates:
+        if not (LEFT + BALL_RADIUS <= x <= RIGHT - BALL_RADIUS and TOP + BALL_RADIUS <= y <= BOTTOM - BALL_RADIUS):
+            continue
+        if any(
+            other is not ball and not other["in"] and math.hypot(other["x"] - x, other["y"] - y) < spacing
+            for other in balls
+        ):
+            continue
+        ball.update({"x": x, "y": y, "in": False})
+        return
+    raise PoolOnlineError("The table has no safe spot to return an opponent's ball.")
+
+
 def _kick(ball, nx, ny):
     if ball["n"]:
         return
@@ -538,6 +569,10 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
         seat = int(state.get("currentPlayerIndex", 0))
         if int(state["players"][seat]["userId"]) != int(user_id):
             raise PoolOnlineError("It is not your turn to shoot.")
+        original_positions = {
+            int(ball["n"]): (float(ball["x"]), float(ball["y"]))
+            for ball in state["balls"] if int(ball["n"]) > 0
+        }
         shot = _simulate(state, intent)
         other = 1 - seat
         was_break = not bool(state.get("broke"))
@@ -545,9 +580,27 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
         group = state["groups"][seat]
         left_before = _group_left(state["balls"], group) + sum(1 for number in shot["potted"] if _own(group, number))
         legal = shot["first"] is not None and (not group or (shot["first"] == 8 if left_before == 0 else _own(group, shot["first"])))
+        if not group and not was_break:
+            first_potted = next((number for number in shot["potted"] if number != 8), None)
+            if first_potted is not None and not shot["scratch"]:
+                state["groups"][seat] = "s" if first_potted < 8 else "t"
+                state["groups"][other] = "t" if first_potted < 8 else "s"
+                group = state["groups"][seat]
+        opponent_potted = []
+        if not was_break and group:
+            opponent_potted = [
+                number for number in shot["potted"]
+                if number != 8 and not _own(group, number)
+            ]
+            for number in opponent_potted:
+                _respot_ball(state["balls"], number, original_positions[number])
+            if opponent_potted:
+                shot["potted"] = [number for number in shot["potted"] if number not in opponent_potted]
+                legal = False
         state["lastShot"] = {
             "seat": seat, "potted": shot["potted"], "scratch": shot["scratch"],
             "firstBall": shot["first"], "legal": legal,
+            "opponentPotted": opponent_potted,
         }
         state["turn"] = int(state.get("turn", 0)) + 1
         result = None
@@ -560,17 +613,12 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
             state["currentPlayerIndex"] = seat
             state["message"] = f"The 8 went down on the break. {state['players'][seat]['name']} breaks again."
         elif 8 in shot["potted"]:
-            wins = bool(group) and _group_left(state["balls"], group) == 0 and not shot["scratch"] and legal
+            wins = bool(group) and _group_left(state["balls"], group) == 0 and not shot["scratch"] and not opponent_potted and legal
             winner = seat if wins else other
             message = f"{state['players'][winner]['name']} wins!" if wins else f"{state['players'][winner]['name']} wins. The 8 went down early."
             result = _finish(connection, match_id, row, state, winner, message)
             _event(connection, match_id, user_id, "shot", state["lastShot"])
         else:
-            if not state["groups"][seat] and not was_break:
-                first_potted = next((number for number in shot["potted"] if number != 8), None)
-                if first_potted is not None and not shot["scratch"]:
-                    state["groups"][seat] = "s" if first_potted < 8 else "t"
-                    state["groups"][other] = "t" if first_potted < 8 else "s"
             keep_turn = bool(shot["potted"]) and not shot["scratch"] if was_break else bool(state["groups"][seat] and any(_own(state["groups"][seat], number) for number in shot["potted"]))
             if not legal:
                 keep_turn = False
@@ -589,7 +637,7 @@ def submit_shot(connection, match_id, user_id, intent, turn_seconds):
             if not keep_turn:
                 state["currentPlayerIndex"] = other
             next_player = state["currentPlayerIndex"]
-            prefix = "Scratch! " if shot["scratch"] else "No ball hit. " if shot["first"] is None else "Foul: wrong ball touched first. Potted balls still count. " if not legal else "Ball down on the break, table still open. " if was_break and shot["potted"] else ""
+            prefix = "Scratch! " if shot["scratch"] else "No ball hit. " if shot["first"] is None else "Foul: opponent's ball pocketed. " if opponent_potted else "Foul: wrong ball touched first. Potted balls still count. " if not legal else "Ball down on the break, table still open. " if was_break and shot["potted"] else ""
             state["message"] = f"{prefix}{state['players'][next_player]['name']} to shoot."
 
         if result is None:
