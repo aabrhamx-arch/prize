@@ -288,7 +288,7 @@ const cue=()=>balls[0];
 function pos(e){const r=C.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
 const ang=p=>Math.atan2(p.y-cue().y,p.x-cue().x);
 C.addEventListener('pointermove',e=>{const p=pos(e);if(drag){const c=cue(),x=Math.max(L+R,Math.min(Rt-R,p.x)),y=Math.max(T+R,Math.min(B-R,p.y));if(!balls.some(b=>b.n&&!b.in&&Math.hypot(b.x-x,b.y-y)<2*R+1)){c.x=x;c.y=y}return}
-  if(aimP)aim=aimP.a0+(ang(p)-aimP.p0)});
+  if(aimP){const angle=aimP.a0+(ang(p)-aimP.p0);aim=Math.atan2(Math.sin(angle),Math.cos(angle))}});
 C.addEventListener('pointerdown',e=>{if(moving||over)return;const p=pos(e);C.setPointerCapture(e.pointerId);if(placing&&Math.hypot(p.x-cue().x,p.y-cue().y)<32){drag=true;return}aimP={a0:aim,p0:ang(p)}});
 const endTbl=()=>{drag=false;aimP=null};C.addEventListener('pointerup',endTbl);C.addEventListener('pointercancel',endTbl);
 /* power slider: drag the knob back, release to shoot */

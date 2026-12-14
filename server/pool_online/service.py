@@ -346,9 +346,12 @@ def _normalize_shot_intent(intent):
         raise PoolOnlineError("Aim, power, or cue spin is invalid.") from None
     if not all(math.isfinite(value) for value in (aim, power, top_spin, side_spin)):
         raise PoolOnlineError("Aim, power, or cue spin is invalid.")
-    if abs(aim) > math.pi or not 0.02 <= power <= 1 or abs(top_spin) > 1 or abs(side_spin) > 1:
-        raise PoolOnlineError("Aim, power, or cue spin is outside the allowed range.")
-
+    # Keep aiming continuous through full rotations and safely normalize values
+    # instead of rejecting an otherwise valid shot from the client.
+    aim = math.atan2(math.sin(aim), math.cos(aim))
+    power = min(1.0, max(0.02, power))
+    top_spin = min(1.0, max(-1.0, top_spin))
+    side_spin = min(1.0, max(-1.0, side_spin))
     normalized = {"aim": aim, "power": power, "spin": top_spin, "sideSpin": side_spin}
     cue_position = intent.get("cue")
     if cue_position is not None:
