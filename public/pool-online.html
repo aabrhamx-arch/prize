@@ -454,7 +454,7 @@ rack();loop();
     document.documentElement.classList.add('pool-online-embed');
   }
   let seat = 0, canShoot = false, pendingIntent = null, names = ['Player 1', 'Player 2'];
-  let remoteAnimation = false, remoteAnimationTurn = null, queuedMatch = null, lastAppliedTurn = 0, lastRemoteAnimTurn = -1;
+  let remoteAnimation = false, remoteAnimationTurn = null, queuedMatch = null, lastAppliedTurn = -1, lastAppliedServerNow = 0, lastAppliedStatus = '', lastRemoteAnimTurn = -1;
   document.getElementById('new').style.display = 'none';
   const localHud = hud;
   hud = function () {
@@ -474,6 +474,12 @@ rack();loop();
       window.parent.postMessage({ type: 'pool-online-shot', shot: pendingIntent }, location.origin);
       pendingIntent = null;
       setMsg('Waiting for the server to confirm this shot…');
+      if (queuedMatch) {
+        const queued = queuedMatch;
+        queuedMatch = null;
+        applyMatch(queued.match, queued.seat);
+        return;
+      }
     } else if (remoteAnimation) {
       remoteAnimation = false;
       remoteAnimationTurn = null;
@@ -484,6 +490,11 @@ rack();loop();
         return;
       }
       setMsg('Waiting for the server to confirm this shot…');
+    } else if (queuedMatch) {
+      const queued = queuedMatch;
+      queuedMatch = null;
+      applyMatch(queued.match, queued.seat);
+      return;
     } else {
       setMsg('Waiting for the server to confirm this shot…');
     }
@@ -549,12 +560,22 @@ rack();loop();
     const next = match || {};
     const state = next;
     const viewerSeat = Number(ownSeat || 0), nextTurn = Number(state.turn || 0);
+    const serverNow = Number(state.serverNow) || 0;
+    // Socket/effect updates can arrive out of order. Never let an older turn
+    // overwrite the positions that the players just finished seeing.
+    if (nextTurn < lastAppliedTurn) return;
+    if (nextTurn === lastAppliedTurn && serverNow && serverNow < lastAppliedServerNow) return;
+    if (nextTurn === lastAppliedTurn && state.status === lastAppliedStatus && serverNow && serverNow <= lastAppliedServerNow) return;
     if (remoteAnimation) {
       if (nextTurn > remoteAnimationTurn || next.status !== 'active') queuedMatch = { match: next, seat: viewerSeat };
       return;
     }
+    if (moving && nextTurn > lastAppliedTurn) {
+      queuedMatch = { match: next, seat: viewerSeat };
+      return;
+    }
     if (lastRemoteAnimTurn === lastAppliedTurn && nextTurn <= lastAppliedTurn && next.status === 'active') return;
-    if (next.status === 'active' && nextTurn === lastAppliedTurn + 1 && state.lastShot?.intent && Number(state.lastShot.seat) !== viewerSeat && lastRemoteAnimTurn !== lastAppliedTurn) {
+    if (next.status === 'active' && nextTurn === lastAppliedTurn + 1 && state.lastShot?.intent && Number(state.lastShot.turn) === nextTurn && Number(state.lastShot.seat) !== viewerSeat && lastRemoteAnimTurn !== lastAppliedTurn) {
       if (startRemoteShot(state.lastShot.intent, lastAppliedTurn, state.lastShot.seat, viewerSeat)) {
         queuedMatch = { match: next, seat: viewerSeat };
         return;
@@ -581,6 +602,8 @@ rack();loop();
     remoteAnimationTurn = null;
     queuedMatch = null;
     lastAppliedTurn = nextTurn;
+    lastAppliedServerNow = serverNow;
+    lastAppliedStatus = state.status || '';
     over = next.status === 'completed' || next.status !== 'active' || cur !== seat;
     canShoot = next.status === 'active' && cur === seat;
     turnStart = null;
