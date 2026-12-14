@@ -136,6 +136,14 @@ def public_round(connection, round_row, user_id: int, now: float | None = None) 
     recent = connection.execute(
         "SELECT id, crash_x100, seed_commit, server_seed, edge_bps, crashed_at FROM crash_rounds WHERE status = 'crashed' ORDER BY id DESC LIMIT 15"
     ).fetchall()
+    public_bets = connection.execute(
+        """SELECT b.id, b.user_id, b.stake, b.cashout_x100, b.payout, b.status,
+        COALESCE(NULLIF(u.username, ''), NULLIF(u.first_name, ''), 'Player') AS player_name,
+        COALESCE(u.photo_url, '') AS photo_url
+        FROM crash_bets b JOIN users u ON u.id = b.user_id
+        WHERE b.round_id = ? ORDER BY b.id DESC LIMIT 100""",
+        (round_row["id"],),
+    ).fetchall()
     return {
         "serverNow": now, "round": {
             "id": int(round_row["id"]), "status": round_row["status"], "startedAt": float(round_row["started_at"]),
@@ -144,6 +152,9 @@ def public_round(connection, round_row, user_id: int, now: float | None = None) 
             "seedCommit": round_row["seed_commit"], "seedReveal": round_row["server_seed"] if round_row["status"] == "crashed" else None,
             "edgeBps": int(round_row["edge_bps"]),
         }, "myBet": bet,
+        "bets": [{"id": int(item["id"]), "isMine": int(item["user_id"]) == int(user_id), "player": item["player_name"], "photoUrl": item["photo_url"],
+                  "stake": int(item["stake"]), "cashoutX100": item["cashout_x100"], "payout": int(item["payout"]),
+                  "status": item["status"]} for item in public_bets],
         "betCount": connection.execute("SELECT COUNT(*) AS n FROM crash_bets WHERE round_id = ?", (round_row["id"],)).fetchone()["n"],
         "recent": [{"id": int(item["id"]), "crashX100": int(item["crash_x100"]), "seedCommit": item["seed_commit"],
                     "seedReveal": item["server_seed"], "edgeBps": int(item["edge_bps"]), "crashedAt": float(item["crashed_at"] or 0)} for item in recent],

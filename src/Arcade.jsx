@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowDownLeft, ArrowLeft, ArrowRight, CircleHelp, Clock3, RefreshCw, Search, ShieldCheck, Sparkles, Ticket, Trophy, Wallet, X, Zap } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeft, ArrowRight, CircleHelp, Clock3, Minus, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Ticket, Trophy, Wallet, X, Zap } from 'lucide-react';
 import './pool-online.css';
 
 const number = new Intl.NumberFormat('en-US');
@@ -155,6 +155,8 @@ function SkylineCrashRoom({ api, balance, disabled, onBalanceChange, onBack }) {
   const [live, setLive] = useState(null);
   const [stake, setStake] = useState('25');
   const [autoTarget, setAutoTarget] = useState('');
+  const [betMode, setBetMode] = useState('bet');
+  const [historyTab, setHistoryTab] = useState('all');
   const [tick, setTick] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -191,7 +193,7 @@ function SkylineCrashRoom({ api, balance, disabled, onBalanceChange, onBack }) {
   const secondsToFly = isBetting ? Math.max(0, round.flightStartedAt - serverNow) : 0;
   const myBet = live?.myBet;
   const canStake = Number(stake) >= 5 && Number(stake) <= 5000 && Number(stake) <= Number(live?.balance ?? balance);
-  const canPlace = canStake && isBetting && !myBet && !sending;
+  const canPlace = canStake && isBetting && !myBet && !sending && (betMode !== 'auto' || Boolean(autoTarget));
   const shownMultiplier = (liveX100 / 100).toFixed(2);
   const chart = crashChartPath(elapsed, liveX100);
 
@@ -203,7 +205,7 @@ function SkylineCrashRoom({ api, balance, disabled, onBalanceChange, onBack }) {
     } catch (problem) { setError(problem.message || 'That action could not be completed.'); }
     finally { setSending(false); }
   };
-  const placeBet = () => act('/api/crash/bet', { stake: Number(stake), autoCashoutX100: autoTarget ? Math.round(Number(autoTarget) * 100) : null });
+  const placeBet = () => act('/api/crash/bet', { stake: Number(stake), autoCashoutX100: betMode === 'auto' && autoTarget ? Math.round(Number(autoTarget) * 100) : null });
   const cashOut = () => act('/api/crash/cashout');
   const buttonLabel = myBet?.status === 'cashed' ? `Cashed out · Br ${number.format(myBet.payout)}`
     : myBet?.status === 'lost' ? `Crashed · Br ${number.format(myBet.stake)} lost`
@@ -213,28 +215,37 @@ function SkylineCrashRoom({ api, balance, disabled, onBalanceChange, onBack }) {
             : 'Next round';
   const onButton = myBet?.status === 'active' && isFlying ? cashOut : placeBet;
   const betDisabled = sending || !(myBet?.status === 'active' && isFlying) && !canPlace;
+  const publicBets = live?.bets || [];
+  const currentList = historyTab === 'top'
+    ? publicBets.filter((bet) => bet.status === 'cashed').sort((a, b) => b.payout - a.payout)
+    : publicBets;
+  const adjustStake = (delta) => setStake(String(Math.min(5000, Math.max(5, (Number(stake) || 5) + delta))));
 
   return <div className="skyline-crash-room">
-    <div className="arcade-room-top"><button className="arcade-back-link" onClick={onBack}><ArrowLeft size={15} /> All games</button><span><i className="arcade-live-dot" /> ALWAYS LIVE</span><b>SKYLINE CRASH</b></div>
-    <div className="arcade-room-heading"><div><span className="eyebrow">AB PRIZE / LIVE FLIGHT</span><h2>Skyline Crash</h2><p>Shared server rounds keep running with or without players.</p></div><span className="arcade-room-balance"><Wallet size={15} /> Br {number.format(Number(live?.balance ?? balance))}</span></div>
+    <div className="arcade-room-top skyline-reference-nav"><button className="arcade-back-link" onClick={onBack}><ArrowLeft size={15} /> All games</button><span><i className="arcade-live-dot" /> ALWAYS LIVE</span><b>SKYLINE CRASH</b></div>
+    <div className="skyline-reference-head"><div><h2>Skyline Crash</h2><p>Live flights · AB Prize wallet · cash out before the crash.</p></div><span className="arcade-room-balance"><Wallet size={15} /> {number.format(Number(live?.balance ?? balance))} <small>Birr</small></span></div>
+    <div className="skyline-recent-chips" aria-label="Recent crash multipliers">{(live?.recent || []).slice(0, 4).map((item) => <b key={item.id} className={item.crashX100 >= 200 ? 'high' : 'low'}>{(item.crashX100 / 100).toFixed(2)}x</b>)}</div>
     <div className="skyline-flight-layout">
       <section className={`skyline-flight-card ${round?.status === 'crashed' ? 'crashed' : ''}`}>
         <div className="skyline-flight-top"><span><i className="arcade-live-dot" /> {isFlying ? 'FLIGHT LIVE' : isBetting ? 'NEXT FLIGHT' : 'ROUND RESULT'}</span><b>ROUND #{round?.id || '—'}</b></div>
-        <div className="skyline-chart-wrap"><div className="skyline-chart-grid" /><svg className="skyline-chart" viewBox="0 0 860 330" preserveAspectRatio="none" aria-label="Live multiplier chart"><defs><linearGradient id="crash-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#ffb02e" stopOpacity=".34" /><stop offset="1" stopColor="#ffb02e" stopOpacity="0" /></linearGradient></defs><path d={`${chart} L 860 330 L 0 330 Z`} fill="url(#crash-fill)" /><path d={chart} className="skyline-chart-line" /><text x="36" y="310" className="skyline-axis-label">1.00×</text></svg><span className="skyline-plane" style={{ left: `${chartPosition(elapsed)}%`, bottom: `${chartHeight(liveX100)}%` }}>✈</span><strong className="skyline-multiplier">×{shownMultiplier}</strong><div className="skyline-flight-status">{isBetting ? `Bets close in ${secondsToFly.toFixed(1)}s` : isFlying ? 'Cash out before the flight ends' : round?.status === 'crashed' ? `Crashed at ×${shownMultiplier}` : 'Connecting to live rounds…'}</div></div>
-        <div className="skyline-history-row"><span>Recent flights</span>{(live?.recent || []).slice(0, 12).reverse().map((item) => <b key={item.id} className={item.crashX100 >= 200 ? 'high' : ''}>×{(item.crashX100 / 100).toFixed(2)}</b>)}</div>
+        <div className="skyline-chart-wrap"><div className="skyline-chart-grid" /><svg className="skyline-chart" viewBox="0 0 860 330" preserveAspectRatio="none" aria-label="Live multiplier chart"><defs><linearGradient id="crash-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#ffb02e" stopOpacity=".34" /><stop offset="1" stopColor="#ffb02e" stopOpacity="0" /></linearGradient></defs><path d={`${chart} L 860 330 L 0 330 Z`} fill="url(#crash-fill)" /><path d={chart} className="skyline-chart-line" /><text x="36" y="310" className="skyline-axis-label">1.00×</text></svg><span className="skyline-plane" style={{ left: `${chartPosition(elapsed)}%`, bottom: `${chartHeight(liveX100)}%` }}>✈</span><strong className="skyline-multiplier">{shownMultiplier}x</strong><div className="skyline-flight-status">{isBetting ? `Betting closes in ${secondsToFly.toFixed(1)}s` : isFlying ? 'Cash out before the flight ends' : round?.status === 'crashed' ? `Crashed at ${shownMultiplier}x` : 'Connecting to live rounds…'}</div></div>
         <div className="skyline-proof-row"><span>{live?.betCount || 0} bets in this round</span>{round?.seedCommit && <small>Fairness hash · {round.seedCommit.slice(0, 14)}…</small>}</div>
       </section>
-      <aside className="skyline-bet-card">
-        <div className="arcade-control-heading"><div><span className="eyebrow">AB PRIZE WALLET</span><h3>{myBet ? 'Your round' : 'Place a bet'}</h3></div><span className="demo-pill real-birr-pill">BIRR</span></div>
-        <label className="arcade-stake-field">Stake in Birr<span className="arcade-stake-input"><i>Br</i><input type="number" min="5" max="5000" step="1" value={stake} onChange={(event) => setStake(event.target.value)} disabled={Boolean(myBet)} /></span><small>Available: Br {number.format(Number(live?.balance ?? balance))} · Br 5–5,000</small></label>
-        <div className="arcade-stake-presets">{[25, 50, 100, 250, 500, 1000].map((value) => <button type="button" key={value} disabled={Boolean(myBet) || value > Number(live?.balance ?? balance)} className={Number(stake) === value ? 'selected' : ''} onClick={() => setStake(String(value))}>{value}</button>)}</div>
-        <label className="arcade-option-field">Auto cash-out<select value={autoTarget} onChange={(event) => setAutoTarget(event.target.value)} disabled={Boolean(myBet)}><option value="">Manual cash-out</option>{[1.25, 1.5, 2, 3, 5, 10, 25, 50, 100].map((value) => <option key={value} value={value}>×{value.toFixed(2)}</option>)}</select><small>Automatically cashes out at your chosen multiplier.</small></label>
-        {myBet?.status === 'active' && <div className="skyline-my-bet"><span>YOUR BET</span><strong>Br {number.format(myBet.stake)}</strong>{myBet.autoCashoutX100 && <small>Auto ×{(myBet.autoCashoutX100 / 100).toFixed(2)}</small>}</div>}
-        {error && <div className="skyline-action-error" role="alert">{error}</div>}
-        <button className={`button button-primary arcade-place-bet skyline-bet-button ${myBet?.status === 'active' && isFlying ? 'cashout' : ''}`} disabled={betDisabled} onClick={onButton}>{sending ? 'Sending…' : buttonLabel}<ArrowRight size={15} /></button>
-        <p className="arcade-money-note"><ShieldCheck size={13} /> Stakes debit from your AB Prize balance. Cash-outs post to wallet activity.</p>
-      </aside>
+      <div className="skyline-side-stack">
+        <aside className="skyline-bet-card skyline-bet-card-reference">
+          <div className="skyline-bet-tabs"><button className={betMode === 'bet' ? 'active' : ''} onClick={() => setBetMode('bet')} disabled={Boolean(myBet)}>Bet</button><button className={betMode === 'auto' ? 'active' : ''} onClick={() => setBetMode('auto')} disabled={Boolean(myBet)}>Auto</button></div>
+          <div className="skyline-stake-row"><button aria-label="Decrease stake" disabled={Boolean(myBet)} onClick={() => adjustStake(-5)}><Minus size={15} /></button><label><span className="sr-only">Stake amount in Birr</span><input type="number" min="5" max="5000" step="1" value={stake} onChange={(event) => setStake(event.target.value)} disabled={Boolean(myBet)} /><small>Birr</small></label><button aria-label="Increase stake" disabled={Boolean(myBet)} onClick={() => adjustStake(5)}><Plus size={15} /></button></div>
+          <div className="skyline-reference-controls"><div className="skyline-reference-presets">{[5, 10, 50, 100].map((value) => <button type="button" key={value} disabled={Boolean(myBet) || value > Number(live?.balance ?? balance)} className={Number(stake) === value ? 'selected' : ''} onClick={() => setStake(String(value))}>{value}</button>)}</div><button className={`skyline-bet-button ${myBet?.status === 'active' && isFlying ? 'cashout' : ''}`} disabled={betDisabled} onClick={onButton}>{sending ? 'Sending…' : myBet?.status === 'active' && isFlying ? `Cash out · ${number.format(Math.floor(myBet.stake * liveX100 / 100))} Br` : myBet?.status === 'active' ? 'Bet placed' : myBet?.status === 'cashed' ? `Cashed · ${number.format(myBet.payout)} Br` : myBet?.status === 'lost' ? 'Lost · next flight' : isBetting ? `Bet · ${number.format(Number(stake) || 0)} Birr` : `Bet next round · ${number.format(Number(stake) || 0)} Birr`}</button></div>
+          {betMode === 'auto' && <label className="skyline-auto-target">Auto cash-out target<select value={autoTarget} onChange={(event) => setAutoTarget(event.target.value)} disabled={Boolean(myBet)}><option value="">Choose multiplier</option>{[1.25, 1.5, 2, 3, 5, 10, 25, 50, 100].map((value) => <option key={value} value={value}>×{value.toFixed(2)}</option>)}</select></label>}
+          {error && <div className="skyline-action-error" role="alert">{error}</div>}
+          {myBet && <div className="skyline-my-bet"><span>YOUR BET</span><strong>Br {number.format(myBet.stake)}</strong><small>{myBet.status === 'active' ? 'In this flight' : myBet.status === 'cashed' ? `Won Br ${number.format(myBet.payout)}` : 'Flight lost'}</small></div>}
+        </aside>
+        <section className="skyline-round-card"><div><span>ROUND</span><strong>#{round?.id || '—'}</strong></div><div><span>PLAYERS</span><strong>{live?.betCount || 0}</strong></div><div><span>YOUR BALANCE</span><strong>{number.format(Number(live?.balance ?? balance))} Br</strong></div><small>Stakes and cash-outs update your AB Prize wallet.</small></section>
+      </div>
     </div>
+    <section className="skyline-bets-board"><div className="skyline-bet-board-tabs">{[['all', 'All Bets'], ['previous', 'Previous'], ['top', 'Top']].map(([key, label]) => <button className={historyTab === key ? 'active' : ''} key={key} onClick={() => setHistoryTab(key)}>{label}</button>)}</div>
+      {historyTab === 'previous' ? <div className="skyline-flight-results">{(live?.recent || []).map((item) => <div className="skyline-flight-result" key={item.id}><span>Round #{item.id}</span><b className={item.crashX100 >= 200 ? 'high' : 'low'}>{(item.crashX100 / 100).toFixed(2)}x</b><small>Verified round</small></div>)}</div> : currentList.length ? <div className="skyline-bets-table"><div className="skyline-bets-table-head"><span>Player</span><span>Bet Birr</span><span>Multiplier</span><span>Win Birr</span></div>{currentList.map((bet) => <div className="skyline-bets-table-row" key={bet.id}><strong><i>{bet.photoUrl ? <img src={bet.photoUrl} alt="" /> : bet.player.slice(0, 1).toUpperCase()}</i>{bet.player}{bet.isMine && <small>You</small>}</strong><span>{number.format(bet.stake)}</span><span>{bet.cashoutX100 ? `×${(bet.cashoutX100 / 100).toFixed(2)}` : bet.status === 'active' ? 'Flying' : '—'}</span><b className={bet.status === 'cashed' ? 'positive' : ''}>{bet.status === 'cashed' ? number.format(bet.payout) : bet.status === 'lost' ? '0.00' : '—'}</b></div>)}</div> : <div className="skyline-empty-bets"><span>0/0 Bets</span><strong>0.00</strong><small>No bets in this round yet.</small></div>}
+    </section>
   </div>;
 }
 

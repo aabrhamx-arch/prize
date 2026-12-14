@@ -561,3 +561,83 @@
 .skyline-crash-room{display:grid;gap:18px}.skyline-flight-layout{display:grid;grid-template-columns:minmax(0,1fr) 315px;gap:16px;align-items:start}.skyline-flight-card,.skyline-bet-card{min-width:0;padding:18px;border:1px solid #27394a;border-radius:18px;background:linear-gradient(150deg,#111d29,#0b121c);box-shadow:0 20px 44px #0003}.skyline-flight-top,.skyline-proof-row,.skyline-history-row{display:flex;align-items:center;gap:8px}.skyline-flight-top{justify-content:space-between;color:#9db1bf;font-size:10px;font-weight:800;letter-spacing:.13em}.skyline-flight-top>span{display:flex;align-items:center;gap:7px}.skyline-flight-top b{color:#d9e4e9}.skyline-chart-wrap{position:relative;height:clamp(260px,38vw,400px);margin-top:14px;overflow:hidden;border:1px solid #1d3c51;border-radius:15px;background:radial-gradient(ellipse at 82% 5%,#1c423c 0,transparent 42%),linear-gradient(180deg,#102b3b,#071521 82%)}.skyline-chart-grid{position:absolute;inset:0;background-image:linear-gradient(#b6d0d30d 1px,transparent 1px),linear-gradient(90deg,#b6d0d30d 1px,transparent 1px);background-size:9% 20%}.skyline-chart{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.skyline-chart-line{fill:none;stroke:#ffb02e;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 8px #ffb02e88)}.skyline-axis-label{fill:#8498a6;font-size:11px;font-weight:700}.skyline-plane{position:absolute;display:grid;place-items:center;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;color:#08251b;background:linear-gradient(145deg,#d7ff83,#6ed59a);font-size:21px;box-shadow:0 0 24px #7ce4aa77;transition:bottom .08s linear,left .08s linear}.skyline-multiplier{position:absolute;right:6%;bottom:8%;color:#f1f8f3;font-size:clamp(36px,6vw,65px);font-variant-numeric:tabular-nums;text-shadow:0 5px 25px #0009}.skyline-flight-status{position:absolute;left:14px;bottom:12px;padding:6px 10px;border:1px solid #ffffff12;border-radius:999px;color:#d3e1e4;background:#06121dbd;font-size:12px}.skyline-history-row{min-height:35px;margin-top:12px;overflow-x:auto;white-space:nowrap}.skyline-history-row>span{flex:0 0 auto;margin-right:5px;color:#8397a4;font-size:11px}.skyline-history-row>b{flex:0 0 auto;padding:4px 8px;border-radius:999px;color:#aebdc5;background:#192736;font-size:11px}.skyline-history-row>b.high{color:#b3f2a3;background:#183328}.skyline-proof-row{justify-content:space-between;margin-top:8px;color:#8497a3;font-size:11px}.skyline-proof-row small{max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.skyline-bet-card{display:grid;gap:14px}.real-birr-pill{color:#b9f47e!important;background:#1b3026!important}.skyline-my-bet{display:grid;grid-template-columns:1fr auto;gap:4px 8px;padding:11px;border:1px solid #30443b;border-radius:11px;background:#101d19}.skyline-my-bet span{color:#829b8d;font-size:9px;letter-spacing:.13em}.skyline-my-bet strong{grid-column:1;color:#f2f5ee;font-size:19px}.skyline-my-bet small{grid-column:2;grid-row:1/3;align-self:center;color:#b9f47e}.skyline-action-error{padding:9px 10px;border:1px solid #713f45;border-radius:9px;color:#ffc0b9;background:#2d191e;font-size:12px}.skyline-bet-button.cashout{color:#2c220b;background:linear-gradient(135deg,#ffe184,#ffad37)}.skyline-flight-card.crashed .skyline-chart-line{stroke:#ff655a}.skyline-flight-card.crashed .skyline-plane{color:#fff;background:linear-gradient(145deg,#ffb7a7,#ed544e)}
 @media(max-width:900px){.skyline-flight-layout{grid-template-columns:minmax(0,1fr) 280px;gap:11px}.skyline-flight-card,.skyline-bet-card{padding:14px}}
 @media(max-width:680px){.skyline-flight-layout{grid-template-columns:minmax(0,1fr)}.skyline-chart-wrap{height:clamp(235px,52vw,340px)}.skyline-bet-card{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.skyline-bet-card .arcade-control-heading,.skyline-bet-card .arcade-option-field,.skyline-bet-card .skyline-my-bet,.skyline-bet-card .skyline-action-error,.skyline-bet-card .skyline-bet-button,.skyline-bet-card .arcade-money-note{grid-column:1/-1}.skyline-bet-card .arcade-stake-presets{align-content:start}.skyline-flight-card,.skyline-bet-card{border-radius:14px}}
+
+/* Screenshot-inspired Skyline Crash room */
+.skyline-crash-room{gap:12px;color:#eaf1fb}
+.skyline-reference-nav{padding-bottom:8px}
+.skyline-reference-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.skyline-reference-head h2{margin:0;color:#f4f7fc;font-size:clamp(24px,3vw,34px);font-weight:800;letter-spacing:-.045em}
+.skyline-reference-head p{margin:3px 0 0;color:#92a9c7;font-size:13px}
+.skyline-reference-head .arcade-room-balance{font-size:18px;font-weight:800;color:#f4f7fc;background:#071225;border-color:#152b48;border-radius:16px;padding:12px 16px}
+.skyline-reference-head .arcade-room-balance small{font-size:12px;color:#94aaca}
+.skyline-recent-chips{display:flex;gap:8px;overflow:auto;scrollbar-width:none}
+.skyline-recent-chips::-webkit-scrollbar{display:none}
+.skyline-recent-chips b{flex:0 0 auto;padding:6px 13px;border:1px solid #23d6a277;border-radius:999px;color:#2ee0a2;background:#07152a;font-size:14px;font-variant-numeric:tabular-nums}
+.skyline-recent-chips b.low{border-color:#ff585577;color:#ff676b}
+.skyline-flight-layout{grid-template-columns:minmax(0,2fr) minmax(285px,.93fr);gap:14px;align-items:stretch}
+.skyline-flight-card,.skyline-bet-card,.skyline-round-card,.skyline-bets-board{min-width:0;padding:16px;border:1px solid #193253;border-radius:17px;background:#07142a;box-shadow:0 12px 28px #0002}
+.skyline-flight-top{font-size:10px}
+.skyline-chart-wrap{height:clamp(350px,39vw,490px);margin-top:10px;border-color:#172c4a;border-radius:13px;background-color:#08162e;background-image:radial-gradient(circle at 23% 11%,#9db9dc55 1.2px,transparent 2px),radial-gradient(circle at 76% 22%,#9db9dc44 1px,transparent 2px),radial-gradient(circle at 38% 39%,#9db9dc45 1px,transparent 2px),radial-gradient(circle at 88% 61%,#9db9dc44 1.2px,transparent 2px),linear-gradient(180deg,#0a1a36,#061124)}
+.skyline-chart-grid{background-size:100% 20%,10% 100%;background-image:linear-gradient(#b8cce20d 1px,transparent 1px),linear-gradient(90deg,#b8cce208 1px,transparent 1px)}
+.skyline-chart-line{stroke:#ffad2f;stroke-width:4.5;filter:drop-shadow(0 0 7px #ffad2f99)}
+.skyline-multiplier{right:auto;left:50%;bottom:30%;transform:translateX(-50%);color:#ffad2f;font-size:clamp(54px,8vw,104px);font-weight:800;letter-spacing:-.06em;text-shadow:0 4px 24px #ffad2f33}
+.skyline-plane{display:block;width:auto;height:auto;margin:0;border:0;border-radius:0;color:#f9fbff;background:transparent;font-size:31px;line-height:1;box-shadow:none;filter:drop-shadow(0 3px 6px #08101e);transform:rotate(0deg)}
+.skyline-flight-status{left:50%;bottom:15px;transform:translateX(-50%);border:0;background:#061225cc;color:#c9d6e9;font-size:13px}
+.skyline-proof-row{margin:9px 1px 0;font-size:11px}
+.skyline-side-stack{display:grid;grid-template-rows:auto 1fr;gap:12px}
+.skyline-bet-card-reference{align-content:start;gap:12px;min-height:260px;padding:16px;background:#071429}
+.skyline-bet-tabs{display:grid;grid-template-columns:1fr 1fr;max-width:240px;margin:0 auto;padding:3px;border-radius:999px;background:#030b19}
+.skyline-bet-tabs button{min-height:31px;border:0;border-radius:999px;color:#d6e1f0;background:transparent;font-weight:700}
+.skyline-bet-tabs button.active{color:#fff;background:#142b4d;box-shadow:0 2px 9px #0005}
+.skyline-stake-row{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;align-items:center;gap:9px}
+.skyline-stake-row>button{display:grid;place-items:center;width:38px;height:38px;border:1px solid #183153;border-radius:50%;color:#e9f1fc;background:#0b1b35}
+.skyline-stake-row>button:disabled{opacity:.5}
+.skyline-stake-row label{display:flex;align-items:center;justify-content:center;gap:6px}
+.skyline-stake-row input{width:80px;border:0;outline:0;color:#f5f8fd;background:transparent;text-align:right;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.skyline-stake-row small{color:#9db2ce;font-size:12px}
+.skyline-reference-controls{display:grid;grid-template-columns:minmax(82px,.76fr) minmax(0,1.34fr);gap:10px;align-items:stretch}
+.skyline-reference-presets{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.skyline-reference-presets button{min-height:30px;border:1px solid #122746;border-radius:999px;color:#edf3fc;background:#030b19;font-size:12px}
+.skyline-reference-presets button.selected{border-color:#31537f;background:#142b4d}
+.skyline-reference-presets button:disabled{opacity:.4}
+.skyline-bet-button{min-height:70px;padding:10px;border:0;border-radius:14px;color:#00251c;background:#35d9a0;font-size:16px;font-weight:800;line-height:1.2}
+.skyline-bet-button:disabled{opacity:.55}
+.skyline-bet-button.cashout{color:#352003;background:#ffb238}
+.skyline-auto-target{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px;color:#b8c9df;font-size:12px}
+.skyline-auto-target select{min-width:0;padding:8px;border:1px solid #1a3559;border-radius:9px;color:#eef4fc;background:#0b1b35}
+.skyline-my-bet{padding:9px 11px}
+.skyline-round-card{display:grid;grid-template-columns:repeat(3,1fr);align-content:start;gap:10px;padding:15px}
+.skyline-round-card>div{display:grid;gap:5px;padding:10px;border-radius:11px;background:#0b1a31}
+.skyline-round-card span{color:#8098b8;font-size:9px;font-weight:800;letter-spacing:.09em}
+.skyline-round-card strong{color:#eff4fc;font-size:17px;font-variant-numeric:tabular-nums}
+.skyline-round-card>small{grid-column:1/-1;color:#8ea6c4;font-size:11px;line-height:1.45}
+.skyline-bets-board{padding:13px 16px;overflow:hidden}
+.skyline-bet-board-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:999px;background:#030b19}
+.skyline-bet-board-tabs button{min-height:38px;border:0;border-radius:999px;color:#9db3d1;background:transparent;font-weight:700}
+.skyline-bet-board-tabs button.active{color:#eff5ff;background:#142b4d}
+.skyline-bets-table-head,.skyline-bets-table-row{display:grid;grid-template-columns:minmax(150px,1.5fr) 1fr 1fr 1fr;align-items:center;gap:12px;padding:11px 14px}
+.skyline-bets-table-head{margin-top:8px;border-bottom:1px solid #132746;color:#8298b7;font-size:11px}
+.skyline-bets-table-row{min-height:48px;border-bottom:1px solid #11233d;color:#cbd8e9;font-size:13px}
+.skyline-bets-table-row:last-child{border-bottom:0}
+.skyline-bets-table-row>strong{display:flex;align-items:center;gap:9px;min-width:0;color:#eef4fc}
+.skyline-bets-table-row>strong i{display:grid;place-items:center;flex:0 0 29px;width:29px;height:29px;overflow:hidden;border:1px solid #263c5c;border-radius:50%;color:#c7d9ef;background:#14233b;font-size:12px;font-style:normal}
+.skyline-bets-table-row>strong img{width:100%;height:100%;object-fit:cover}
+.skyline-bets-table-row>strong small{padding:2px 6px;border-radius:999px;color:#a9ed85;background:#152d22;font-size:9px}
+.skyline-bets-table-row>b{color:#9eb1c9;text-align:right}
+.skyline-bets-table-row>b.positive{color:#36dda2}
+.skyline-bets-table-head span:last-child{text-align:right}
+.skyline-empty-bets{display:grid;grid-template-columns:1fr auto;gap:6px;padding:25px 12px;color:#9ab0cc}
+.skyline-empty-bets span{align-self:center}
+.skyline-empty-bets strong{color:#edf4ff;font-size:23px}
+.skyline-empty-bets small{grid-column:1/-1;text-align:center}
+.skyline-flight-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;padding-top:12px}
+.skyline-flight-result{display:grid;grid-template-columns:1fr auto;gap:3px 8px;padding:11px;border:1px solid #142949;border-radius:11px;background:#0b1930}
+.skyline-flight-result span,.skyline-flight-result small{color:#91a7c4;font-size:11px}
+.skyline-flight-result b{grid-row:1/3;grid-column:2;align-self:center;color:#ff6868;font-size:18px}
+.skyline-flight-result b.high{color:#36dda2}
+.skyline-flight-result small{grid-column:1/-1}
+.skyline-bets-table-row>span:nth-child(2),.skyline-bets-table-row>span:nth-child(3){font-variant-numeric:tabular-nums}
+.skyline-stake-row .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:900px){.skyline-flight-layout{grid-template-columns:minmax(0,1.55fr) minmax(260px,.9fr)}.skyline-chart-wrap{height:clamp(310px,50vw,430px)}.skyline-round-card{grid-template-columns:1fr 1fr}.skyline-round-card>div:last-of-type{grid-column:1/-1}}
+@media(max-width:680px){.skyline-reference-head h2{font-size:24px}.skyline-reference-head p{max-width:250px;font-size:11px}.skyline-reference-head .arcade-room-balance{gap:5px;padding:9px 10px;font-size:14px}.skyline-recent-chips b{padding:5px 10px;font-size:12px}.skyline-flight-layout{grid-template-columns:1fr}.skyline-chart-wrap{height:clamp(260px,72vw,370px)}.skyline-multiplier{bottom:28%;font-size:clamp(56px,16vw,86px)}.skyline-side-stack{grid-template-columns:1fr 1fr;grid-template-rows:auto;align-items:stretch}.skyline-bet-card-reference{grid-template-columns:1fr;min-height:0;padding:12px}.skyline-reference-controls{grid-template-columns:1fr}.skyline-bet-button{min-height:48px;font-size:14px}.skyline-round-card{grid-template-columns:1fr;gap:6px;padding:12px}.skyline-round-card>div,.skyline-round-card>div:last-of-type{grid-column:auto;padding:8px}.skyline-round-card strong{font-size:14px}.skyline-round-card>small{font-size:10px}.skyline-bets-board{padding:10px}.skyline-bets-table-head,.skyline-bets-table-row{grid-template-columns:minmax(100px,1.4fr) .8fr .8fr .8fr;gap:6px;padding:9px 5px;font-size:11px}.skyline-bets-table-head{font-size:9px}.skyline-bets-table-row>strong{gap:5px}.skyline-bets-table-row>strong i{flex-basis:24px;width:24px;height:24px}.skyline-bet-board-tabs button{min-height:34px;font-size:12px}}
+@media(max-width:400px){.skyline-side-stack{grid-template-columns:1fr}.skyline-round-card{grid-template-columns:repeat(3,1fr)}.skyline-round-card>div,.skyline-round-card>div:last-of-type{grid-column:auto}.skyline-round-card>small{grid-column:1/-1}.skyline-reference-head .arcade-room-balance svg{width:13px}.skyline-bets-table-head,.skyline-bets-table-row{grid-template-columns:minmax(84px,1.3fr) .7fr .75fr .8fr;font-size:10px}}
