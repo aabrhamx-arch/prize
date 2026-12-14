@@ -14,13 +14,118 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
   const [error, setError] = useState('');
   const [entryBirr, setEntryBirr] = useState(100);
   const [clockNow, setClockNow] = useState(() => performance.now());
+  const [landscapeFallback, setLandscapeFallback] = useState(false);
   const socketRef = useRef(null);
   const frameRef = useRef(null);
+  const landscapeRequestRef = useRef(null);
+  const landscapeSessionRef = useRef(false);
+  const ownsFullscreenRef = useRef(false);
   const authenticatedRef = useRef(false);
   const matchRef = useRef(null);
   const timeoutSentRef = useRef('');
   const serverClockRef = useRef({ epochSeconds: Date.now() / 1000, monotonicMs: performance.now() });
   const userId = Number(profile?.id);
+
+  const requestPoolLandscape = useCallback(() => {
+    if (!window.matchMedia('(max-width: 700px), (max-height: 500px) and (pointer: coarse)').matches) return Promise.resolve();
+    if (landscapeRequestRef.current) return landscapeRequestRef.current;
+
+    const task = (async () => {
+      const telegram = window.Telegram?.WebApp;
+      const orientation = window.screen?.orientation;
+      let fullscreenRequest;
+      try {
+        landscapeSessionRef.current = true;
+        if (typeof telegram?.requestFullscreen === 'function') {
+          ownsFullscreenRef.current = !telegram.isFullscreen;
+          fullscreenRequest = telegram.requestFullscreen();
+        } else if (typeof document.documentElement.requestFullscreen === 'function') {
+          ownsFullscreenRef.current = !document.fullscreenElement;
+          fullscreenRequest = document.documentElement.requestFullscreen();
+        }
+      } catch { /* Fullscreen is optional in browsers and older Telegram clients. */ }
+
+      if (!orientation || typeof orientation.lock !== 'function') {
+        setLandscapeFallback(true);
+        return;
+      }
+
+      try {
+        // Start this in the same user gesture as the Play/Join tap. Some browsers
+        // only allow a landscape lock after fullscreen has been requested.
+        let lockRequest;
+        try { lockRequest = orientation.lock('landscape'); } catch (error) { lockRequest = Promise.reject(error); }
+        try { await lockRequest; }
+        catch {
+          if (fullscreenRequest && typeof fullscreenRequest.then === 'function') {
+            await Promise.resolve(fullscreenRequest).catch(() => {});
+          } else if (typeof telegram?.onEvent === 'function' && !telegram.isFullscreen) {
+            await new Promise((resolve) => {
+              let settled = false;
+              const finish = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try { telegram.offEvent?.('fullscreenChanged', finish); } catch { /* Optional Telegram event cleanup. */ }
+                try { telegram.offEvent?.('fullscreenFailed', finish); } catch { /* Optional Telegram event cleanup. */ }
+                resolve();
+              };
+              const timer = window.setTimeout(finish, 800);
+              try {
+                telegram.onEvent('fullscreenChanged', finish);
+                telegram.onEvent('fullscreenFailed', finish);
+              } catch { finish(); }
+            });
+          }
+          await orientation.lock('landscape');
+        }
+        setLandscapeFallback(false);
+        if (orientation.type?.startsWith('landscape')) {
+          try { telegram?.lockOrientation?.(); } catch { /* Telegram locking is an additional best-effort hold. */ }
+        }
+      } catch {
+        // Keep the game playable without asking the user to rotate manually.
+        setLandscapeFallback(true);
+      }
+    })();
+
+    landscapeRequestRef.current = task;
+    task.finally(() => {
+      if (landscapeRequestRef.current === task) landscapeRequestRef.current = null;
+    });
+    return task;
+  }, []);
+
+  const releasePoolLandscape = useCallback(() => {
+    if (!landscapeSessionRef.current) return;
+    const telegram = window.Telegram?.WebApp;
+    try { window.screen?.orientation?.unlock?.(); } catch { /* The lock may not have been granted. */ }
+    try { telegram?.unlockOrientation?.(); } catch { /* Older Telegram clients may not expose this method. */ }
+    if (ownsFullscreenRef.current) {
+      try {
+        if (typeof telegram?.exitFullscreen === 'function') telegram.exitFullscreen();
+        else document.exitFullscreen?.();
+      } catch { /* Fullscreen is optional. */ }
+    }
+    landscapeRequestRef.current = null;
+    landscapeSessionRef.current = false;
+    ownsFullscreenRef.current = false;
+    setLandscapeFallback(false);
+  }, []);
+
+  useEffect(() => () => {
+    document.body.classList.remove('pool-mobile-active', 'pool-mobile-rotated');
+    if (!landscapeSessionRef.current) return;
+    const telegram = window.Telegram?.WebApp;
+    try { window.screen?.orientation?.unlock?.(); } catch { /* The lock may not have been granted. */ }
+    try { telegram?.unlockOrientation?.(); } catch { /* Older Telegram clients may not expose this method. */ }
+    if (ownsFullscreenRef.current) {
+      try {
+        if (typeof telegram?.exitFullscreen === 'function') telegram.exitFullscreen();
+        else document.exitFullscreen?.();
+      } catch { /* Fullscreen is optional. */ }
+    }
+  }, []);
 
   useEffect(() => { matchRef.current = match; }, [match]);
 
@@ -196,6 +301,7 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
   }, [sendShot, syncFrame]);
 
   const startMatchmaking = async () => {
+    requestPoolLandscape();
     setBusy(true); setError('');
     try {
       const result = await api('/api/pool-online/matchmaking', { method: 'POST', body: JSON.stringify({ entryBirr: Number(entryBirr) }) });
@@ -207,6 +313,7 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
   };
 
   const createRoom = async () => {
+    requestPoolLandscape();
     setBusy(true); setError('');
     try {
       const result = await api('/api/pool-online/rooms', { method: 'POST', body: JSON.stringify({ entryBirr: Number(entryBirr) }) });
@@ -218,6 +325,7 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
   };
 
   const joinRoom = async (roomId) => {
+    requestPoolLandscape();
     setBusy(true); setError('');
     try {
       const result = await api(`/api/pool-online/matches/${encodeURIComponent(roomId)}/join`, { method: 'POST', body: '{}' });
@@ -260,15 +368,37 @@ export default function PoolOnlinePage({ api, profile, config, initData, devUser
   const timeoutLimit = snapshot?.timeoutLimit || config?.poolOnlineTimeoutLimit || 3;
 
   useEffect(() => {
-    const mobile = window.matchMedia('(max-width: 600px)');
+    if (match?.status === 'completed' || !match) releasePoolLandscape();
+  }, [match?.status, match?.matchId, releasePoolLandscape]);
+
+  useEffect(() => {
+    if (isActive) requestPoolLandscape();
+  }, [isActive, requestPoolLandscape]);
+
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 700px), (max-height: 500px) and (pointer: coarse)');
     const updateFullscreen = () => document.body.classList.toggle('pool-mobile-active', Boolean(isActive && mobile.matches));
+    const updateRotationFallback = () => document.body.classList.toggle('pool-mobile-rotated', Boolean(isActive && mobile.matches && landscapeFallback && !window.screen?.orientation?.type?.startsWith('landscape')));
     updateFullscreen();
+    updateRotationFallback();
     mobile.addEventListener?.('change', updateFullscreen);
+    mobile.addEventListener?.('change', updateRotationFallback);
+    const orientation = window.screen?.orientation;
+    const onOrientationChange = () => {
+      if (orientation?.type?.startsWith('landscape')) {
+        setLandscapeFallback(false);
+        try { window.Telegram?.WebApp?.lockOrientation?.(); } catch { /* Optional Telegram orientation hold. */ }
+      }
+      updateRotationFallback();
+    };
+    orientation?.addEventListener?.('change', onOrientationChange);
     return () => {
       mobile.removeEventListener?.('change', updateFullscreen);
-      document.body.classList.remove('pool-mobile-active');
+      mobile.removeEventListener?.('change', updateRotationFallback);
+      orientation?.removeEventListener?.('change', onOrientationChange);
+      document.body.classList.remove('pool-mobile-active', 'pool-mobile-rotated');
     };
-  }, [isActive]);
+  }, [isActive, landscapeFallback]);
 
   return <div className="boardgame-page pool-online-page">
     <div className="boardgame-page-heading"><div><span className="eyebrow">AB PRIZE · LIVE POOL</span><h2>8-ball Pool</h2><p>Play a live two-player match, invite a friend, or join an open table. Each shot is checked by the server.</p></div><div className={`boardgame-live-pill ${socketState}`}><i />{socketState === 'live' ? <><Wifi size={14} /> Connected</> : socketState === 'offline' ? <><WifiOff size={14} /> Reconnecting</> : <><LoaderCircle size={14} className="spin" /> Connecting</>}</div></div>
