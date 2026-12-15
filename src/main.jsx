@@ -6,6 +6,7 @@ import {
   Menu, Plus, RefreshCw, Send, Settings2, ShieldCheck, Sparkles, Ticket, Trophy, Users, Wallet, X, Zap,
 } from 'lucide-react';
 import './style.css';
+import './nova-theme.css';
 
 const tg = window.Telegram?.WebApp;
 const ArcadePage = lazy(() => import('./Arcade.jsx'));
@@ -128,6 +129,8 @@ function App() {
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), toastPlacement === 'top' ? 3000 : 3600); return () => clearTimeout(timer); }, [toast, toastPlacement]);
   const profile = data.profile;
   const openGames = data.games.filter((game) => game.status === 'open');
+  const featuredPrize = openGames.reduce((largest, game) => Math.max(largest, Math.floor(game.entry_birr * game.max_players * (100 - game.fee_percent) / 100)), 0);
+  const featuredDraw = openGames[0];
   const games = useMemo(() => filter === 'All draws' ? data.games : filter === 'Open now' ? data.games.filter((game) => game.status === 'open') : filter === 'Waiting for spin' ? data.games.filter((game) => game.status === 'ready') : data.games.filter((game) => game.status === 'completed'), [data.games, filter]);
   const getReferral = async () => { try { setReferral(await api('/api/referral')); setPage('invite'); } catch (error) { showToast(error.message, 'error'); } };
   const joinGame = async (game) => {
@@ -234,6 +237,14 @@ function App() {
   const gameSettings = config?.gameSettings || data.gameSettings || {};
   const gameIsEnabled = (key) => gameSettings[key] !== false;
   const arcadeAvailable = ['crash', 'slots', 'mines', 'dice', 'plinko', 'roulette', 'bingo75', 'bingo90'].some(gameIsEnabled);
+  const homeGameLinks = [
+    ['draws', 'Prize Draws', 'Choose an open Birr draw', '🎟️', () => setPage('games')],
+    ['crash', 'Skyline Crash', 'Watch the live multiplier', '🚀', openArcade],
+    ['ludo-online', 'Ludo', 'Play a live table', '🎲', () => setPage('ludo-online')],
+    ['pool-online', '8-ball Pool', 'Challenge another player', '🎱', () => setPage('pool-online')],
+    ['chess', 'Chess', 'Make your next move', '♟️', () => setPage('chess')],
+    ['checkers', 'Checkers', 'Play a live match', '⛀', () => setPage('checkers')],
+  ].filter(([key]) => gameIsEnabled(key));
   useEffect(() => {
     if (page !== 'arcade' || arcadeData || isStaff || !config) return;
     api('/api/arcade').then(setArcadeData).catch((error) => showToast(error.message, 'error'));
@@ -292,6 +303,23 @@ function App() {
             <h1>{sectionTitle}</h1>
           </div>
         </div>
+        <nav className="nova-header-nav" aria-label="Main navigation">
+          {!isStaff && <>
+            <button className={page === 'home' ? 'active' : ''} onClick={() => setPage('home')}>All Games</button>
+            {gameIsEnabled('draws') && <button className={page === 'games' ? 'active' : ''} onClick={() => setPage('games')}>Draw Games</button>}
+            {arcadeAvailable && <button className={page === 'arcade' ? 'active' : ''} onClick={openArcade}>Casino</button>}
+          </>}
+          {data.isAdmin && <>
+            <button className={page === 'admin' ? 'active' : ''} onClick={() => openAdminPage('admin')}>Overview</button>
+            <button className={page === 'admin-members' ? 'active' : ''} onClick={() => openAdminPage('admin-members')}>Members</button>
+            <button className={page === 'admin-create' ? 'active' : ''} onClick={() => openAdminPage('admin-create')}>Create Draw</button>
+            <button className={page === 'admin-draws' ? 'active' : ''} onClick={() => openAdminPage('admin-draws')}>Draws &amp; Spin</button>
+            <button className={page === 'admin-review' ? 'active' : ''} onClick={() => openAdminPage('admin-review')}>Payments</button>
+            <button className={page === 'admin-finance' ? 'active' : ''} onClick={() => openAdminPage('admin-finance')}>Finance</button>
+            <button className={page === 'admin-game-settings' ? 'active' : ''} onClick={() => openAdminPage('admin-game-settings')}>Games</button>
+          </>}
+          {data.isPartner && !data.isAdmin && <button className={page === 'partner' ? 'active' : ''} onClick={() => { setPage('partner'); api('/api/partner').then(setPartnerData).catch((error) => showToast(error.message, 'error')); }}>Partner Desk</button>}
+        </nav>
         <div className="topbar-actions">
           {config?.devMode && <div className="demo-toggle"><span>PREVIEW</span><button className={devUser === (config.demoOwnerId || '123456789') ? 'selected' : ''} onClick={() => { const id = config.demoOwnerId || '123456789'; setDevUser(id); localStorage.setItem('ab-demo-user-id', id); setPage('home'); }}>Owner</button><button className={devUser !== (config.demoOwnerId || '123456789') ? 'selected' : ''} onClick={() => { const id = config.demoOwnerId === '234567890' ? '345678901' : '234567890'; setDevUser(id); localStorage.setItem('ab-demo-user-id', id); setPage('home'); }}>Player</button></div>}
           {!isStaff && <><div className="header-balance"><span className="header-balance-icon"><Wallet size={15} /></span><div className="header-balance-value"><small>WALLET BALANCE</small><strong>{balanceVisible ? formatBirr(profile?.balance) : '••••••'}</strong></div><button className="quiet-icon balance-visibility" title={balanceVisible ? 'Hide balance' : 'Show balance'} aria-label={balanceVisible ? 'Hide balance' : 'Show balance'} onClick={() => setBalanceVisible((visible) => !visible)}>{balanceVisible ? <Eye size={15} /> : <EyeOff size={15} />}</button></div><button className="header-add-funds" title="Add funds" aria-label="Add funds to wallet" onClick={() => { setAmount(''); setModal('topup'); }}><Plus size={15} /><span>Add funds</span></button></>}
@@ -302,7 +330,26 @@ function App() {
       <div className="content-wrap">
         {loading && !profile ? <div className="loading-panel"><div className="loader-orbit"><Sparkles size={22} /></div><span>Loading your prize space…</span></div> : <>
         {page === 'home' && <>
-          <section className="hero-card"><div className="hero-grid" /><div className="hero-copy"><div className="hero-overline"><span className="live-dot" /> MADE FOR YOUR MOMENT</div><h2>Small chance.<br /><em>Big feeling.</em></h2><p>Find a draw that feels right, make your entry, and let the moment find you.</p><button className="button button-lime" onClick={() => setPage('games')}>Explore open draws <ArrowRight size={16} /></button><div className="hero-footnote"><LockKeyhole size={13} /> Each draw closes when all spots are filled</div></div><div className="hero-object" aria-hidden="true"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="floating-token"><div className="token-face"><span>AB</span><small>PRIZE</small></div></div><div className="spark spark-one">✦</div><div className="spark spark-two">✳</div><div className="spark spark-three">·</div><div className="shadow-disc" /></div><div className="hero-index"><span>01</span><i /></div></section>
+          <section className="nova-jackpot-hero">
+            <div className="nova-jackpot-copy">
+              <div className="nova-jackpot-badge"><span className="live-dot" /> DAILY LUCKY DRAWS <i /> {openGames.length} OPEN</div>
+              <h2>{featuredPrize ? <>Jackpot Pool: <em>{formatBirr(featuredPrize)}</em></> : <>Your next prize<br /><em>starts here.</em></>}</h2>
+              <p>Pick a live draw, choose your entry, and follow the result from your AB Prize wallet.</p>
+              <div className="nova-hero-actions"><button className="button button-primary" onClick={() => setPage('games')}>Browse Draws <ArrowRight size={15} /></button><button className="button button-outline" onClick={() => { setAmount(''); setModal('topup'); }}><Plus size={15} /> Add funds</button></div>
+              <div className="nova-jackpot-footnote"><ShieldCheck size={14} /> The owner spins after all draw spots are filled.</div>
+            </div>
+            <aside className="nova-spotlight-card">
+              <span className="nova-spotlight-label">{featuredDraw ? 'FEATURED DRAW' : 'YOUR PRIZE SPACE'}</span>
+              <div className="nova-spotlight-art" aria-hidden="true"><span>✦</span><i>AB</i><b>✧</b></div>
+              <strong>{featuredDraw?.title || 'Find your next draw'}</strong>
+              <p>{featuredDraw ? `${formatBirr(featuredDraw.entry_birr)} entry · ${Math.max(0, featuredDraw.max_players - featuredDraw.player_count)} spots open` : 'New draws appear here when they are published.'}</p>
+              <button onClick={() => setPage('games')}>{featuredDraw ? 'View Draw' : 'Explore Games'} <ArrowRight size={14} /></button>
+            </aside>
+          </section>
+          <section className="nova-featured-games">
+            <div className="nova-featured-heading"><h2>Featured Games</h2><span>Instant Play <i /> Provably Fair</span></div>
+            <div className="nova-featured-grid">{homeGameLinks.map(([key, title, description, icon, action]) => <button className={`nova-featured-tile game-${key.replace(/[^a-z0-9]/gi, '-')}`} key={key} onClick={action}><span className="nova-featured-icon">{icon}</span><strong>{title}</strong><small>{description}</small><ArrowRight size={15} /></button>)}</div>
+          </section>
           <section className="stat-strip"><div className="stat-item"><span className="stat-icon lime"><Wallet size={16} /></span><div><small>AVAILABLE BALANCE</small><strong>{formatBirr(profile?.balance)}</strong></div><button title="Open wallet" onClick={() => setPage('wallet')}><ArrowUpRight size={16} /></button></div><div className="stat-separator" /><div className="stat-item"><span className="stat-icon violet"><Trophy size={16} /></span><div><small>YOUR WINS</small><strong>{profile?.wins || 0} <i>prizes</i></strong></div></div><div className="stat-separator" /><div className="stat-item"><span className="stat-icon blue"><Ticket size={16} /></span><div><small>ENTRIES MADE</small><strong>{profile?.games_played || 0} <i>draws</i></strong></div></div><button className="strip-link" onClick={() => setPage('history')}>View activity <ArrowRight size={14} /></button></section>
           <div className="section-heading"><div><span className="eyebrow">YOUR NEXT MOMENT</span><h2>Draws worth a look <span className="heading-count">{openGames.length}</span></h2></div><button className="text-button" onClick={() => setPage('games')}>All draws <ArrowRight size={15} /></button></div>
           {openGames.length ? <div className="game-grid">{openGames.slice(0, 2).map((game, i) => renderGameCard(game, i === 0))}</div> : <div className="empty-card"><div className="empty-icon"><Ticket size={20} /></div><div><strong>No open draws right now</strong><span>Check back soon for your next chance.</span></div>{data.isAdmin && <button className="button button-primary button-small" onClick={() => setPage('admin')}>Create a draw <Plus size={15} /></button>}</div>}

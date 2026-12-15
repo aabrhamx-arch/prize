@@ -1,0 +1,156 @@
+:root{
+  --bg:#070b14;
+  --panel:#0c1526;
+  --panel-2:#101b2d;
+  --line:rgba(147,169,204,.14);
+  --muted:#899ab4;
+  --text:#edf3fc;
+  --lime:#34d399;
+  --lime-deep:#10b981;
+  --blue:#83b9fa;
+  --violet:#b48cff;
+  --red:#fb7185;
+  --font-head:'Plus Jakarta Sans',sans-serif;
+  font-family:'Plus Jakarta Sans',sans-serif;
+  color-scheme:dark;
+}
+html{background:var(--bg)}
+body{min-width:320px;background:radial-gradient(ellipse at 50% -25%,#18304755,transparent 52%),#070b14;color:var(--text)}
+button,input,select,textarea{font-family:inherit}
+.app-shell{display:block;min-height:100dvh;background:transparent}
+.sidebar{display:none}
+.sidebar.sidebar-open{position:fixed;display:flex;inset:0 auto 0 0;z-index:61;width:min(290px,86vw);height:100dvh;overflow-y:auto;transform:translateX(0);padding:19px 15px 14px;border:1px solid #203148;border-left:0;border-radius:0 18px 18px 0;background:#0a1220;box-shadow:22px 0 70px #0009}
+.sidebar .brand{padding:0 5px 22px}
+.sidebar .brand-mark{background:linear-gradient(145deg,#81f0c2,#16b981);color:#04251a;box-shadow:0 5px 20px #10b98135}
+.sidebar .brand strong span{color:#43dfa9}
+.sidebar .nav-item.active{color:#adf5d8;background:linear-gradient(90deg,#10b98125,#10b98108);box-shadow:inset 2px 0 #34d399}
+.sidebar .support-card{border-color:#34d39924;background:radial-gradient(circle at 100% 0,#34d39912,transparent 58%),#0c1922}
+.sidebar .support-spark{color:#40dfa8;background:#34d39918}
+.sidebar .support-card button{color:#54e4b2}
+.sidebar .sidebar-footer{border-color:#ffffff13}
+.nav-scrim{display:block;position:fixed;inset:0;z-index:60;border:0;background:#020611bd;backdrop-filter:blur(4px)}
+.sidebar.sidebar-open .close-nav{display:grid;margin-left:auto}
+.main-panel{width:100%;min-height:100dvh;margin:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;height:72px;min-height:72px;flex:0 0 72px;padding:0 clamp(14px,3.5vw,42px);border-bottom:1px solid #243147;background:#080e1bf2;backdrop-filter:blur(18px);box-shadow:0 8px 28px #0004}
+.header-leading{display:flex;align-items:center;gap:10px;min-width:160px;flex:0 0 auto}
+.mobile-menu{display:grid;width:34px;height:34px;margin:0;padding:5px;border:1px solid #1b2b43;border-radius:10px;background:#0c1526;color:#b1c2dc}
+.header-brand-mark{height:34px;width:34px;flex:0 0 34px;border:1px solid #43dba65e;border-radius:11px;background:linear-gradient(145deg,#46dfa8,#0e9d70);color:#03271a;font-size:12px;box-shadow:inset 0 1px #ffffff75,0 4px 17px #10b98133}
+.header-brand-mark i{border-color:#39dfa7;background:#06251b}
+.title-stack{gap:3px}
+.title-stack .breadcrumb{display:none}
+.title-stack h1{max-width:150px;overflow:hidden;color:#f2f7ff;font:700 14px/1.2 'Plus Jakarta Sans',sans-serif;letter-spacing:-.025em;text-overflow:ellipsis;white-space:nowrap}
+.nova-header-nav{display:flex;align-items:center;justify-content:center;gap:3px;min-width:0;max-width:100%;margin:0 auto;padding:4px;border:1px solid #1c2b43;border-radius:13px;background:#0c1526;overflow-x:auto;scrollbar-width:none}
+.nova-header-nav::-webkit-scrollbar{display:none}
+.nova-header-nav button{flex:0 0 auto;min-height:31px;padding:0 13px;border:0;border-radius:9px;color:#91a2bd;background:transparent;font-size:11px;font-weight:700;white-space:nowrap;transition:background .18s,color .18s,transform .18s}
+.nova-header-nav button:hover{color:#eaf5ff;background:#ffffff0a}
+.nova-header-nav button.active{color:#04251a;background:#34d399;box-shadow:0 4px 14px #10b98125}
+.topbar-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none}
+.topbar .header-balance{min-height:38px;gap:8px;padding:5px 9px;border:1px solid #22314a;border-radius:12px;background:#0d182a;box-shadow:none}
+.topbar .header-balance-icon{height:26px;width:26px;flex-basis:26px;border-radius:8px;color:#3bdaa2;background:#34d39916}
+.topbar .header-balance-value small{color:#8193af;font-size:8px;letter-spacing:.1em}
+.topbar .header-balance-value strong{color:#f1f6ff;font:700 12px 'Plus Jakarta Sans',sans-serif}
+.topbar .balance-visibility{color:#93a6c3}
+.topbar .header-add-funds{min-height:38px;padding:0 13px;border:0;border-radius:11px;color:#03251a;background:linear-gradient(135deg,#58e5b0,#20c98f);font-size:12px;font-weight:800;box-shadow:0 6px 17px #10b98124}
+.topbar .header-add-funds:hover{filter:brightness(1.07)}
+.topbar .icon-button{height:34px;width:34px;border-color:#1e2c42;border-radius:10px;background:#0d1728;color:#98abc7}
+.topbar .user-menu{border-color:#1d2b40}
+.topbar .avatar{border-radius:50%;background:linear-gradient(145deg,#96a8c3,#495974);color:#101b2c}
+.topbar .user-menu-name strong{color:#eff4fd}
+.content-wrap{width:min(100%,1500px);margin:0 auto;padding:30px clamp(18px,3vw,38px) 42px;flex:1}
+.main-footer{width:min(100%,1500px);min-height:56px;margin:0 auto;padding:0 clamp(18px,3vw,38px);border-color:#1a2639;color:#8293ad}
+.main-footer>span{color:#91a4c0}
+.main-footer>span i{color:#34d399}
+.main-footer button{color:#8da0bc}
+
+/* NOVA-style prize lobby, adapted to live AB Prize draws */
+.nova-jackpot-hero{position:relative;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(235px,.7fr);gap:25px;min-height:248px;overflow:hidden;padding:25px 28px;border:1px solid #21334e;border-radius:21px;background:radial-gradient(ellipse at 75% 18%,#123e4b60,transparent 38%),linear-gradient(120deg,#0d1a2b,#0b1525 58%,#0b1d26);box-shadow:inset 0 1px #ffffff0d,0 18px 45px #0004}
+.nova-jackpot-hero:before{position:absolute;inset:0;content:"";pointer-events:none;opacity:.22;background-image:linear-gradient(#a8c9ed0b 1px,transparent 1px),linear-gradient(90deg,#a8c9ed0b 1px,transparent 1px);background-size:34px 34px;mask-image:linear-gradient(100deg,#000,transparent 82%)}
+.nova-jackpot-copy{position:relative;z-index:1;align-self:center;max-width:600px}
+.nova-jackpot-badge{display:inline-flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid #34d39939;border-radius:999px;color:#55e4b1;background:#34d39912;font-size:10px;font-weight:800;letter-spacing:.08em}
+.nova-jackpot-badge .live-dot{background:#34d399;box-shadow:0 0 11px #34d399aa}
+.nova-jackpot-badge i,.nova-featured-heading span i{width:3px;height:3px;border-radius:50%;background:#6e839f}
+.nova-jackpot-copy h2{margin:13px 0 7px;color:#f2f6ff;font-size:clamp(25px,3vw,36px);font-weight:800;letter-spacing:-.045em;line-height:1.12}
+.nova-jackpot-copy h2 em{color:#42dba5;font-style:normal;font-variant-numeric:tabular-nums}
+.nova-jackpot-copy>p{max-width:520px;margin:0;color:#99abc5;font-size:14px;line-height:1.65}
+.nova-hero-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.nova-hero-actions .button{min-height:42px;border-radius:10px;font-size:12px}
+.nova-jackpot-footnote{display:flex;align-items:center;gap:7px;margin-top:14px;color:#8498b4;font-size:11px}
+.nova-jackpot-footnote svg{color:#44d7a4}
+.nova-spotlight-card{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:194px;padding:17px;border:1px solid #28405b;border-radius:17px;background:linear-gradient(155deg,#0a1220ed,#101d2ded);box-shadow:0 12px 28px #02081566}
+.nova-spotlight-label{color:#43dca6;font-size:9px;font-weight:800;letter-spacing:.14em}
+.nova-spotlight-art{position:absolute;top:9px;right:13px;display:grid;place-items:center;width:72px;height:72px;border:1px solid #34d39939;border-radius:50%;color:#57e2ae;background:radial-gradient(circle,#34d3991d,transparent 70%);font-size:19px}
+.nova-spotlight-art:before,.nova-spotlight-art:after{position:absolute;inset:8px;border:1px solid #34d39924;border-radius:50%;content:""}
+.nova-spotlight-art:after{inset:-5px;border-style:dashed;animation:nova-orbit 18s linear infinite}
+.nova-spotlight-art i{display:grid;place-items:center;width:34px;height:34px;border:1px solid #5bf0bd88;border-radius:11px;color:#06271d;background:linear-gradient(145deg,#77f2c4,#18b882);font-size:10px;font-style:normal;font-weight:900;transform:rotate(-8deg)}
+.nova-spotlight-art span,.nova-spotlight-art b{position:absolute;color:#b2ffdc;font-size:10px}
+.nova-spotlight-art span{top:0;right:14px}.nova-spotlight-art b{bottom:3px;left:7px}
+.nova-spotlight-card>strong{max-width:calc(100% - 73px);margin-top:17px;color:#f1f6ff;font-size:18px;letter-spacing:-.02em}
+.nova-spotlight-card>p{margin:6px 0 11px;color:#91a5c2;font-size:12px}
+.nova-spotlight-card>button{display:flex;align-items:center;gap:7px;padding:0;border:0;color:#50e0ab;background:transparent;font-size:12px;font-weight:800}
+.nova-featured-games{margin-top:26px}
+.nova-featured-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.nova-featured-heading h2{margin:0;color:#f1f5fd;font-size:20px;font-weight:800;letter-spacing:-.03em}
+.nova-featured-heading>span{display:flex;align-items:center;gap:8px;color:#8497b1;font-size:11px}
+.nova-featured-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.nova-featured-tile{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr) 18px;grid-template-rows:auto auto;align-items:center;column-gap:12px;min-height:88px;padding:14px 16px;border:1px solid #1c2c44;border-radius:14px;color:#edf4ff;background:linear-gradient(145deg,#0d182a,#0b1423);text-align:left;box-shadow:inset 0 1px #ffffff06;transition:transform .18s,border-color .18s,background .18s}
+.nova-featured-tile:hover{transform:translateY(-2px);border-color:#34d39960;background:linear-gradient(145deg,#102231,#0c1928)}
+.nova-featured-icon{grid-row:1/3;display:grid;place-items:center;width:46px;height:46px;border:1px solid #34d39938;border-radius:12px;color:#52e2ae;background:#34d39912;font-size:22px}
+.nova-featured-tile strong{overflow:hidden;color:#edf4ff;font-size:14px;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
+.nova-featured-tile small{overflow:hidden;margin-top:4px;color:#8ea1bd;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.nova-featured-tile>svg{grid-column:3;grid-row:1/3;color:#69809f}
+.nova-featured-tile.game-crash{border-color:#23875f55;background:radial-gradient(ellipse at 100% 0,#1d6e5644,transparent 55%),linear-gradient(145deg,#0d1b2a,#0a1721)}
+.nova-featured-tile.game-crash .nova-featured-icon{border-color:#3cd9a06a;color:#b3ffdc;background:#31cf8c22}
+.nova-featured-tile.game-ludo-online .nova-featured-icon,.nova-featured-tile.game-pool-online .nova-featured-icon{border-color:#729efc42;color:#a9caff;background:#6b9dff16}
+.nova-featured-tile.game-chess .nova-featured-icon,.nova-featured-tile.game-checkers .nova-featured-icon{border-color:#bd8cff3d;color:#d2b3ff;background:#b48cff14}
+.stat-strip{margin-top:15px;border-color:#1c2c44;border-radius:15px;background:#0b1423;box-shadow:none}
+.stat-icon.lime{color:#45dba7;background:#34d39916}
+.stat-item strong{color:#ecf4fc}
+.stat-item button,.strip-link,.text-button{color:#44d9a4}
+.section-heading{margin-top:25px}
+.section-heading h2{color:#f0f5fc}
+.game-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.game-grid-wide{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* Shared surfaces and controls across player, owner, and game pages */
+.button{border-radius:10px;font-family:'Plus Jakarta Sans',sans-serif}
+.button-primary,.button-lime{border-color:#4de0ad55;color:#04251a;background:linear-gradient(135deg,#57e4b0,#22c992);box-shadow:0 5px 17px #10b98120}
+.button-primary:hover:not(:disabled),.button-lime:hover:not(:disabled){filter:brightness(1.07)}
+.button-outline,.button-soft{border-color:#22344e;color:#d5e0f0;background:#101c2e}
+.button-outline:hover:not(:disabled),.button-soft:hover:not(:disabled){border-color:#3b526f;background:#132239}
+.hero-card,.game-card,.settings-card,.admin-card,.transactions-panel,.wallet-info,.welcome-card,.invite-mini,.finance-history-card,.owner-ready-draws,.arcade-history-card,.arcade-control-panel,.arcade-live-stage,.skyline-flight-card,.skyline-bet-card,.skyline-round-card,.skyline-bets-board,.boardgame-shell,.ludo-online-shell,.pool-online-shell{border-color:#1d2f49;background-color:#0c1526;box-shadow:0 12px 30px #0003}
+.game-card{border-radius:16px;background:linear-gradient(150deg,#0e192a,#0b1423)}
+.game-card:hover{border-color:#36cf9a55;box-shadow:0 14px 35px #0005,0 0 20px #10b9810c}
+.game-card h3,.panel-heading h3,.settings-card h3{color:#f0f5fd}
+.game-description,.page-intro p,.settings-helper,.activity-detail span{color:#91a2bc}
+.state-pill.state-open,.connected-pill.connected{border-color:#34d39930;color:#4adea9;background:#34d39912}
+.state-pill.state-open i,.connected-pill.connected i{background:#34d399;box-shadow:0 0 8px #34d39999}
+.pool-chip{border-color:#34d3992a;color:#63e5b3;background:#34d3990d}
+.progress-track{background:#192842}
+.progress-track>span{background:linear-gradient(90deg,#1dbb83,#5ce4b0)}
+.header-add-funds{color:#04251a;background:linear-gradient(135deg,#57e4b0,#22c992)}
+.filter-chip.active,.nav-item.active{color:#073323;background:#34d399}
+.page-intro h2,.section-heading h2,.modal-card h2{color:#f0f5fc}
+.filter-chip{border-color:#1b2c45;color:#9aacc6;background:#0c1627}
+.filter-chip:hover{border-color:#2b4361;color:#e8f0fb}
+.filter-chip.active{border-color:#34d399;color:#04251a}
+.empty-card,.loading-panel{border-color:#20314a;background:#0c1526;color:#d8e3f3}
+.balance-card{border-color:#197b5b;background:radial-gradient(ellipse at 90% 0,#34d3993a,transparent 48%),linear-gradient(135deg,#0b433a,#0d2430 72%,#101c2d)}
+.balance-card .balance-number{color:#b7f7dc}
+.wallet-info,.transactions-panel,.settings-card,.admin-card,.welcome-card,.invite-mini{border-radius:16px}
+.payment-detail,.payment-method-tile,.activity-row,.review-item,.admin-game-list>div,.finance-summary-grid>div{border-color:#1b2c45;background:#0b1423}
+.payment-logo,.settings-icon,.empty-icon{color:#44dca6;background:#34d39912}
+.modal-backdrop{background:#020611c7;backdrop-filter:blur(7px)}
+.modal-card{border-color:#20334c;background:#0c1526;box-shadow:0 28px 90px #0009}
+.modal-card input,.modal-card select,.field-form input,.field-form select,.field-form textarea,.skyline-auto-target select{border-color:#243650;color:#edf4ff;background:#081324}
+.toast{border-color:#267b5e;background:#0c281f;color:#b8f4dc;box-shadow:0 12px 40px #0007}
+.toast.error{border-color:#803947;background:#2a121d;color:#ffd0d5}
+.nova-jackpot-hero .button-outline{color:#dbe6f3}
+.nova-jackpot-hero .button-outline svg{color:#48dca8}
+
+@keyframes nova-orbit{to{transform:rotate(360deg)}}
+
+@media(max-width:1200px){.topbar{gap:11px}.header-leading{min-width:145px}.nova-header-nav button{padding:0 10px}.topbar-actions{gap:6px}}
+@media(max-width:980px){.topbar{padding-right:13px;padding-left:13px}.header-leading{min-width:135px;gap:7px}.title-stack h1{max-width:112px}.nova-header-nav button{padding:0 8px;font-size:10px}.topbar .user-menu-name{display:none}.topbar .user-menu{padding-left:8px}.game-grid,.game-grid-wide{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.topbar{height:68px;min-height:68px;flex-basis:68px;padding:0 12px;gap:8px}.header-leading{min-width:0;flex:1;gap:6px}.title-stack h1{max-width:128px;font-size:13px}.nova-header-nav{display:none}.topbar-actions{gap:5px}.topbar .header-balance{min-height:33px;gap:4px;padding:3px 5px}.topbar .header-balance-icon{height:24px;width:24px;flex-basis:24px}.topbar .header-balance-value{min-width:49px}.topbar .header-balance-value small{display:none}.topbar .header-balance-value strong{font-size:10px}.topbar .header-add-funds{min-height:33px;width:34px;padding:0;justify-content:center}.topbar .header-add-funds span{display:none}.topbar .notification{display:none}.topbar .user-menu{margin-left:1px;padding:0;border:0}.topbar .user-menu-name,.topbar .user-menu>svg{display:none}.content-wrap{padding:18px 14px 27px}.main-footer{padding:0 14px}.nova-jackpot-hero{grid-template-columns:minmax(0,1fr) minmax(195px,.68fr);gap:14px;min-height:220px;padding:18px}.nova-jackpot-copy h2{font-size:26px}.nova-spotlight-card{min-height:180px;padding:13px}.nova-spotlight-art{width:57px;height:57px}.nova-featured-grid{gap:8px}.nova-featured-tile{grid-template-columns:36px minmax(0,1fr) 15px;gap:8px;padding:10px}.nova-featured-icon{width:35px;height:35px;font-size:18px}.nova-featured-tile strong{font-size:12px}.nova-featured-tile small{font-size:9px}.sidebar .brand{padding-bottom:18px}}
+@media(max-width:560px){.content-wrap{padding:14px 12px 23px}.nova-jackpot-hero{grid-template-columns:1fr;gap:14px;padding:17px;border-radius:17px}.nova-jackpot-copy h2{font-size:26px}.nova-jackpot-copy>p{font-size:12px}.nova-spotlight-card{display:grid;grid-template-columns:1fr auto;min-height:112px;padding:13px}.nova-spotlight-label{grid-column:1/-1}.nova-spotlight-art{top:16px;right:14px;width:46px;height:46px}.nova-spotlight-art i{width:26px;height:26px}.nova-spotlight-card>strong{max-width:calc(100% - 54px);margin-top:5px;font-size:14px}.nova-spotlight-card>p{grid-column:1;margin:3px 0 0}.nova-spotlight-card>button{grid-column:2;grid-row:2/4;align-self:end;white-space:nowrap}.nova-featured-games{margin-top:20px}.nova-featured-heading h2{font-size:16px}.nova-featured-heading>span{font-size:9px}.nova-featured-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.nova-featured-tile{min-height:72px;grid-template-columns:31px minmax(0,1fr) 12px;column-gap:7px;padding:8px}.nova-featured-icon{width:30px;height:30px;border-radius:9px;font-size:16px}.nova-featured-tile strong{font-size:11px}.nova-featured-tile small{font-size:9px}.nova-featured-tile>svg{width:12px}.stat-strip{gap:7px;padding:0 9px}.game-grid,.game-grid-wide{grid-template-columns:1fr}.nova-jackpot-badge{font-size:9px}.nova-hero-actions .button{min-height:38px;padding:0 10px;font-size:11px}}
+@media(max-width:360px){.title-stack h1{max-width:95px}.topbar .header-balance-value{min-width:41px}.topbar .header-balance-value strong{font-size:9px}.nova-featured-tile{grid-template-columns:28px minmax(0,1fr) 11px;gap:6px;padding:7px}.nova-featured-icon{width:27px;height:27px;font-size:14px}.nova-featured-tile strong{font-size:10px}.nova-featured-tile small{font-size:8px}}
