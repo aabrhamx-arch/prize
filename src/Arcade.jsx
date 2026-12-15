@@ -160,22 +160,45 @@ function SkylineCrashRoom({ api, balance, disabled, onBalanceChange, onBack }) {
   const [tick, setTick] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [connectionStatus, setConnectionStatus] = useState('connecting');
+  const liveRef = React.useRef(null);
   const receivedAt = React.useRef(0);
+  const applyLiveSnapshot = React.useCallback((snapshot, receivedAtMs = performance.now()) => {
+    const roundId = Number(snapshot?.round?.id);
+    const serverNow = Number(snapshot?.serverNow);
+    if (!Number.isFinite(roundId) || !Number.isFinite(serverNow)) return false;
+    const current = liveRef.current;
+    const currentRoundId = Number(current?.round?.id || 0);
+    const currentServerNow = Number(current?.serverNow || 0);
+    if (roundId < currentRoundId || (roundId === currentRoundId && serverNow < currentServerNow)) return false;
+    liveRef.current = snapshot;
+    receivedAt.current = receivedAtMs;
+    setLive(snapshot);
+    onBalanceChange?.(snapshot.balance);
+    return true;
+  }, [onBalanceChange]);
   useEffect(() => {
     let alive = true;
+    let timer;
+    let controller;
     const poll = async () => {
+      controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 6000);
       try {
-        const next = await api('/api/crash/state');
+        const next = await api('/api/crash/state', { cache: 'no-store', signal: controller.signal });
         if (!alive) return;
-        receivedAt.current = performance.now();
-        setLive(next);
-        onBalanceChange?.(next.balance);
-      } catch (_) { if (alive && !live) setError('Connecting to the shared Crash flight…'); }
+        if (!applyLiveSnapshot(next)) throw new Error('The live round response was incomplete.');
+        setConnectionStatus('live');
+      } catch (_) {
+        if (alive) setConnectionStatus('reconnecting');
+      } finally {
+        window.clearTimeout(timeout);
+        if (alive) timer = window.setTimeout(poll, 450);
+      }
     };
     poll();
-    const timer = window.setInterval(poll, 450);
-    return () => { alive = false; window.clearInterval(timer); };
-  }, [api, onBalanceChange]);
+    return () => { alive = false; window.clearTimeout(timer); controller?.abort(); };
+  }, [api, applyLiveSnapshot]);
   useEffect(() => {
     const timer = window.setInterval(() => setTick(performance.now()), 50);
     return () => window.clearInterval(timer);
@@ -186,10 +209,13 @@ function SkylineCrashRoom({ api, balance, disabled, onBalanceChange, onBack }) {
 
   const round = live?.round;
   const serverNow = live ? live.serverNow + Math.max(0, tick - receivedAt.current) / 1000 : 0;
-  const elapsed = round && (round.status === 'flying' || round.status === 'crashed') ? Math.max(0, Math.min(serverNow, round.status === 'crashed' ? round.crashAt : serverNow) - round.flightStartedAt) : 0;
-  const liveX100 = round?.status === 'crashed' ? round.crashX100 : Math.max(100, Math.min(100000, Math.floor(Math.exp(0.06 * elapsed) * 100)));
-  const isBetting = round?.status === 'betting' && round.flightStartedAt > serverNow;
-  const isFlying = round?.status === 'flying' && round.crashAt > serverNow;
+  const isCrashed = round?.status === 'crashed';
+  const flightHasStarted = round?.status === 'flying' || (round?.status === 'betting' && serverNow >= round.flightStartedAt);
+  const isBetting = round?.status === 'betting' && serverNow < round.flightStartedAt;
+  const isAwaitingResult = flightHasStarted && !isCrashed && serverNow >= round.crashAt;
+  const isFlying = flightHasStarted && !isCrashed && !isAwaitingResult;
+  const elapsed = flightHasStarted ? Math.max(0, Math.min(serverNow, round.crashAt) - round.flightStartedAt) : 0;
+  const liveX100 = isCrashed ? round.crashX100 : flightHasStarted ? Math.max(100, Math.min(100000, Math.floor(Math.exp(0.06 * elapsed) * 100))) : 100;
   const secondsToFly = isBetting ? Math.max(0, round.flightStartedAt - serverNow) : 0;
   const myBet = live?.myBet;
   const canStake = Number(stake) >= 5 && Number(stake) <= 5000 && Number(stake) <= Number(live?.balance ?? balance);
@@ -201,7 +227,7 @@ function SkylineCrashRoom({ api, balance, disabled, onBalanceChange, onBack }) {
     setSending(true); setError('');
     try {
       const result = await api(path, { method: 'POST', body: JSON.stringify(body) });
-      receivedAt.current = performance.now(); setLive(result); onBalanceChange?.(result.balance);
+      if (applyLiveSnapshot(result)) setConnectionStatus('live');
     } catch (problem) { setError(problem.message || 'That action could not be completed.'); }
     finally { setSending(false); }
   };
@@ -222,13 +248,13 @@ function SkylineCrashRoom({ api, balance, disabled, onBalanceChange, onBack }) {
   const adjustStake = (delta) => setStake(String(Math.min(5000, Math.max(5, (Number(stake) || 5) + delta))));
 
   return <div className="skyline-crash-room">
-    <div className="arcade-room-top skyline-reference-nav"><button className="arcade-back-link" onClick={onBack}><ArrowLeft size={15} /> All games</button><span><i className="arcade-live-dot" /> ALWAYS LIVE</span><b>SKYLINE CRASH</b></div>
+    <div className="arcade-room-top skyline-reference-nav"><button className="arcade-back-link" onClick={onBack}><ArrowLeft size={15} /> All games</button><span><i className={`arcade-live-dot ${connectionStatus === 'live' ? '' : 'reconnecting'}`} /> {connectionStatus === 'live' ? 'ALWAYS LIVE' : connectionStatus === 'connecting' ? 'CONNECTING…' : 'RECONNECTING'}</span><b>SKYLINE CRASH</b></div>
     <div className="skyline-reference-head"><div><h2>Skyline Crash</h2><p>Live flights · AB Prize wallet · cash out before the crash.</p></div><span className="arcade-room-balance"><Wallet size={15} /> {number.format(Number(live?.balance ?? balance))} <small>Birr</small></span></div>
     <div className="skyline-recent-chips" aria-label="Recent crash multipliers">{(live?.recent || []).slice(0, 4).map((item) => <b key={item.id} className={item.crashX100 >= 200 ? 'high' : 'low'}>{(item.crashX100 / 100).toFixed(2)}x</b>)}</div>
     <div className="skyline-flight-layout">
       <section className={`skyline-flight-card ${round?.status === 'crashed' ? 'crashed' : ''}`}>
-        <div className="skyline-flight-top"><span><i className="arcade-live-dot" /> {isFlying ? 'FLIGHT LIVE' : isBetting ? 'NEXT FLIGHT' : 'ROUND RESULT'}</span><b>ROUND #{round?.id || '—'}</b></div>
-        <div className="skyline-chart-wrap"><div className="skyline-chart-grid" /><svg className="skyline-chart" viewBox="0 0 860 330" preserveAspectRatio="none" aria-label="Live multiplier chart"><defs><linearGradient id="crash-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#ffb02e" stopOpacity=".34" /><stop offset="1" stopColor="#ffb02e" stopOpacity="0" /></linearGradient></defs><path d={`${chart} L 860 330 L 0 330 Z`} fill="url(#crash-fill)" /><path d={chart} className="skyline-chart-line" /><text x="36" y="310" className="skyline-axis-label">1.00×</text></svg><span className="skyline-plane" style={{ left: `${chartPosition(elapsed)}%`, bottom: `${chartHeight(liveX100)}%` }}>✈</span><strong className="skyline-multiplier">{shownMultiplier}x</strong><div className="skyline-flight-status">{isBetting ? `Betting closes in ${secondsToFly.toFixed(1)}s` : isFlying ? 'Cash out before the flight ends' : round?.status === 'crashed' ? `Crashed at ${shownMultiplier}x` : 'Connecting to live rounds…'}</div></div>
+        <div className="skyline-flight-top"><span><i className={`arcade-live-dot ${connectionStatus === 'live' ? '' : 'reconnecting'}`} /> {isFlying ? 'FLIGHT LIVE' : isBetting ? 'NEXT FLIGHT' : isCrashed ? 'ROUND RESULT' : isAwaitingResult ? 'VERIFYING RESULT' : 'SYNCING ROUND'}</span><b>ROUND #{round?.id || '—'}</b></div>
+        <div className="skyline-chart-wrap"><div className="skyline-chart-grid" /><svg className="skyline-chart" viewBox="0 0 860 330" preserveAspectRatio="none" aria-label="Live multiplier chart"><defs><linearGradient id="crash-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#ffb02e" stopOpacity=".34" /><stop offset="1" stopColor="#ffb02e" stopOpacity="0" /></linearGradient></defs><path d={`${chart} L 860 330 L 0 330 Z`} fill="url(#crash-fill)" /><path d={chart} className="skyline-chart-line" /><text x="36" y="310" className="skyline-axis-label">1.00×</text></svg><span className="skyline-plane" style={{ left: `${chartPosition(elapsed)}%`, bottom: `${chartHeight(liveX100)}%` }}>✈</span><strong className="skyline-multiplier">{shownMultiplier}x</strong><div className="skyline-flight-status">{isBetting ? `Betting closes in ${secondsToFly.toFixed(1)}s` : isFlying ? 'Cash out before the flight ends' : isAwaitingResult ? 'Verifying crash result…' : isCrashed ? `Crashed at ${shownMultiplier}x` : connectionStatus === 'reconnecting' ? 'Reconnecting to live rounds…' : live ? 'Waiting for next round…' : 'Connecting to live rounds…'}</div></div>
         <div className="skyline-proof-row"><span>{live?.betCount || 0} bets in this round</span>{round?.seedCommit && <small>Fairness hash · {round.seedCommit.slice(0, 14)}…</small>}</div>
       </section>
       <div className="skyline-side-stack">

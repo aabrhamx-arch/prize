@@ -146,6 +146,7 @@ button,input,select,textarea{font-family:inherit}
 .toast.error{border-color:#803947;background:#2a121d;color:#ffd0d5}
 .nova-jackpot-hero .button-outline{color:#dbe6f3}
 .nova-jackpot-hero .button-outline svg{color:#48dca8}
+.arcade-live-dot.reconnecting{background:#ffb02e;box-shadow:0 0 9px #ffb02e88;animation:none}
 
 @keyframes nova-orbit{to{transform:rotate(360deg)}}
 
