@@ -1,8 +1,8 @@
-node_modules/
-dist/
 .env
-data/
-.venv/
 __pycache__/
 *.py[cod]
-npm-debug.log*
+data/
+dist/
+node_modules/
+.venv/
+venv/

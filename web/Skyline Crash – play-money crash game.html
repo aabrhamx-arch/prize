@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head><script id="tg-online-seed">(function(){var q=new URLSearchParams(location.search),room=q.get('room');window.__TG_ONLINE_ROOM=!!room;if(!room)return;var seed=2166136261;for(var c of room)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;Math.random=function(){seed+=0x6D2B79F5;var t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}})();</script>
+<meta charset="utf-8">
+<title>Skyline Crash – play-money crash game</title>
+<meta name="claude:search" content="A play-money crash game, similar to Aviator-style multiplier games. Place a bet, watch the multiplier climb and cash out before it crashes. Uses provably fair HMAC-SHA256 seeds and a 3% house edge. Flies a green-yellow-red Ethiopian-style airliner. Dark flight-deck look. Signed-in players with the page open share the same rounds and see each other’s real bets and wins.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#eef2f7;--panel:#ffffff;--ink:#10233a;--muted:#5d6f86;--line:#d5deea;--accent:#d9480f;
+  --screen:#050d1c;--screen2:#0a1a36;--amber:#ffb02e;--red:#ff5a4f;--green:#3ddc97;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#040a16;--panel:#081428;--ink:#e6edf7;--muted:#8da1bb;--line:#142849;--accent:#ffb02e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#040a16;--panel:#081428;--ink:#e6edf7;--muted:#8da1bb;--line:#142849;--accent:#ffb02e;color-scheme:dark}
+:root,:root[data-theme="light"],:root[data-theme="dark"]{--bg:#040a16;--panel:#081428;--ink:#e6edf7;--muted:#8da1bb;--line:#142849;--accent:#ffb02e;color-scheme:dark}
+html{background:#040a16;scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Figtree,system-ui,sans-serif;line-height:1.45}
+main{max-width:1100px;margin:0 auto;padding:clamp(10px,2.5vw,24px) clamp(10px,2.5vw,20px) 40px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+h1{font:800 1.7rem/1 "Bricolage Grotesque",system-ui,sans-serif;margin:0;letter-spacing:-.02em}
+.sub{color:var(--muted);font-size:.9rem}
+.bal{font:800 1.3rem "Bricolage Grotesque",sans-serif}
+.bal small{font:400 .8rem Figtree,sans-serif;color:var(--muted);margin-left:6px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(260px,28vw,340px);gap:14px}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}.grid>section{display:contents}.screen{order:1}.betcard{margin-top:0}.hist{order:0}.grid>aside{order:2}.ver{order:5;margin-top:0}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.screen{position:relative;background:linear-gradient(180deg,var(--screen2),var(--screen));border-radius:12px;overflow:hidden;border:1px solid #16305a}
+canvas{display:block;width:100%;height:clamp(300px,46vw,420px);max-height:60vh}
+.mult{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center}
+.mult b{font:800 clamp(3rem,12vw,5.5rem)/1 "Bricolage Grotesque",sans-serif;color:var(--amber);font-variant-numeric:tabular-nums}
+.mult span{color:#a9bddb;font-size:.95rem;margin-top:6px}
+.mult.crashed b{color:var(--red)}
+.hist{display:flex;gap:6px;overflow-x:auto;padding:10px 2px 2px}
+.chip{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:3px 10px;font:600 .85rem Figtree,sans-serif;cursor:pointer}
+.chip.hi{color:var(--green);border-color:var(--green)}.chip.lo{color:var(--red);border-color:var(--red)}
+label{display:block;font-size:.85rem;color:var(--muted);margin:10px 0 4px}
+input{width:100%;padding:11px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+.row{display:flex;gap:6px;margin-top:6px}
+.row button{flex:1;padding:10px 6px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font:inherit;font-size:.85rem}
+.go{width:100%;margin-top:14px;padding:14px;border:0;border-radius:10px;font:800 1.1rem "Bricolage Grotesque",sans-serif;cursor:pointer;background:var(--green);color:#052b1a}
+.go.cash{background:var(--amber);color:#3a2500}
+.go:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.msg{min-height:1.3em;font-size:.9rem;margin-top:8px}
+.win{color:var(--green)}.lose{color:var(--red)}
+h2{font:800 1.05rem "Bricolage Grotesque",sans-serif;margin:0 0 6px}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:.78rem;word-break:break-all;color:var(--muted)}
+.ver{margin-top:14px}
+.out{margin-top:10px;font-size:.92rem}
+.ok{color:var(--green)}.bad{color:var(--red)}
+.note{color:var(--muted);font-size:.8rem;margin-top:14px}
+.slot{border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin-top:10px}.slot h3{font:800 .95rem "Bricolage Grotesque",sans-serif;margin:0}.slot .go{margin-top:10px;padding:12px}
+.betcard{margin-top:0}#slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}#slots .slot{margin-top:6px;min-width:0}@media(max-width:420px){#slots{gap:6px}.slot{padding:8px}.slot .go{font-size:.9rem;padding:12px 4px}}
+#slots{grid-template-columns:minmax(0,1fr)}#slots .slot{margin:0;background:var(--panel);border-radius:14px;padding:10px}
+.tabs{display:flex;max-width:240px;margin:0 auto 8px;background:var(--bg);border-radius:999px;padding:2px}
+.tabs button,.step button,.quick button{border:0;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+.tabs button{flex:1;padding:4px;border-radius:999px}.tabs button.on{background:var(--line)}
+.body{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px}
+.step{display:flex;align-items:center;background:var(--bg);border-radius:999px;padding:3px}
+.step button{width:32px;height:32px;flex:none;border-radius:50%;background:var(--line);font-size:1.2rem}
+.step input{border:0;background:transparent;text-align:center;font-weight:600;padding:4px 0;min-width:0;-moz-appearance:textfield;appearance:textfield}
+.step input::-webkit-inner-spin-button{-webkit-appearance:none}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px}.quick button{background:var(--bg);border-radius:999px;padding:5px}
+#slots .slot .go{margin:0;align-self:center;justify-self:center;width:65%;min-height:48px;padding:5px 4px;white-space:pre-line;font-size:.85rem;line-height:1.25}
+.autobox label{margin-top:8px}
+#slots{gap:6px;width:100%;max-width:270px;margin:0 auto}#slots .slot{padding:6px;border-radius:10px}
+.tabs{width:100%;max-width:160px;margin-bottom:5px;font-size:.75rem}.tabs button{padding:1px}
+.body{gap:6px}.step{padding:2px}.step button{width:24px;height:24px;font-size:1rem}.step input{font-size:.85rem;padding:0}
+.quick{gap:3px;margin-top:4px;font-size:.75rem}.quick button{padding:2px}
+#slots .slot .go{width:100%}.autobox label{margin:5px 0 2px;font-size:.75rem}.autobox input{padding:5px 8px;font-size:.85rem}
+.grid>aside{align-self:start}.limits{order:3;margin-top:8px}
+@media(min-width:761px){
+.grid>section{display:contents}
+.hist{grid-area:1/1;min-width:0}.screen{grid-area:2/1}.limits{grid-area:3/2;margin:0}.ver{grid-area:3/1;margin:0}
+.grid{row-gap:8px}
+.grid>aside{grid-area:2/2;align-self:stretch}
+.grid>aside .betcard{height:100%}
+#slots{height:100%;grid-template-rows:1fr 1fr;max-width:none}
+#slots .slot{display:flex;flex-direction:column;justify-content:center}
+}
+
+/* online badge + all-bets panel */
+.onl{position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:8px;background:rgba(10,20,36,.78);border-radius:999px;padding:4px 12px 4px 6px;color:#e6edf7;font:600 .85rem Figtree,sans-serif;pointer-events:none}
+.av{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-size:.78rem;flex:none;margin-right:8px}
+.avs{display:inline-flex;padding-left:7px}.avs .av{margin:0 0 0 -7px;border:1.5px solid var(--panel)}.onl .avs .av{border-color:#10233a}
+.bets{margin-top:0}
+.btabs{display:flex;gap:2px;background:var(--bg);border-radius:999px;padding:3px}
+.btabs button{flex:1;border:0;background:transparent;color:var(--muted);font:600 .9rem Figtree,sans-serif;padding:7px;border-radius:999px;cursor:pointer}
+.btabs button.on{background:var(--line);color:var(--ink)}
+.bhead{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:12px}
+.bhead .big{font:800 1.4rem "Bricolage Grotesque",sans-serif;text-align:right;font-variant-numeric:tabular-nums}.bhead .sub:last-child{text-align:right}
+.bar{height:6px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--green)}
+.bt{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,.75fr) minmax(0,1fr);gap:6px;align-items:center;font-size:.9rem}
+.bth{color:var(--muted);font-size:.8rem;padding:12px 10px 4px}.bt span:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
+.blist{max-height:360px;overflow-y:auto;display:grid;gap:5px;align-content:start}
+.br{padding:6px 10px;background:var(--bg);border-radius:999px}.br span:first-child{display:flex;align-items:center;min-width:0}
+.br.won{background:rgba(61,220,151,.18)}.br.me{outline:1.5px solid var(--accent);outline-offset:-1px}
+.x1{color:#1c8ee0}.x2{color:#8a3ff0}.x3{color:#c2189a}
+.bres{text-align:center;background:var(--bg);border-radius:12px;padding:10px;margin-top:12px;color:var(--muted);font-size:.9rem}.bres b{display:block;font:800 1.8rem "Bricolage Grotesque",sans-serif}
+.empty{color:var(--muted);text-align:center;padding:18px 0;font-size:.9rem}
+@media(max-width:760px){.bets{order:3}}
+@media(min-width:761px){.bets{grid-area:3/1/4/3}}
+.toast{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translate(-50%,-160%);opacity:0;background:rgba(61,220,151,.72);backdrop-filter:blur(6px);color:#03261a;font:800 1rem "Bricolage Grotesque",sans-serif;padding:10px 18px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.4);transition:transform .3s,opacity .3s;z-index:50;pointer-events:none;max-width:92vw;text-align:center}.toast.on{transform:translate(-50%,0);opacity:1}
+</style>
+</head>
+<body>
+<a id="mygames-back" href="/" aria-label="Back to MYGAMES" style="position:fixed;top:6px;top:calc(env(safe-area-inset-top, 0px) + 6px);left:6px;left:calc(env(safe-area-inset-left, 0px) + 6px);z-index:2147483647;display:grid;place-items:center;width:24px;height:24px;min-height:24px;padding:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(5,15,32,.58);color:#fff;font:600 15px/1 system-ui,Segoe UI,sans-serif;text-decoration:none;box-shadow:0 1px 5px rgba(0,0,0,.2);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)">←</a>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<main>
+<header>
+  <div><h1>Skyline Crash</h1><div class="sub">Play money only. No real funds, no payouts.</div></div>
+  <div class="bal"><span id="bal">1000.00</span><small>Birr</small></div>
+</header>
+
+<div class="grid">
+  <section>
+    <div class="hist" id="hist" aria-label="Previous rounds"></div>
+    <div class="screen">
+      <canvas id="cv" aria-label="Multiplier graph"></canvas>
+      <div class="mult" id="mult"><b id="mx">1.00x</b><span id="st">Starting…</span></div>
+      <div class="onl" aria-label="Players online"><span class="avs" id="onlav"></span><span id="onl">1 online</span></div>
+    </div>
+    <div class="card bets" id="bets">
+      <div class="btabs" role="tablist">
+        <button type="button" class="on" data-tab="all" aria-pressed="true">All Bets</button>
+        <button type="button" data-tab="prev" aria-pressed="false">Previous</button>
+        <button type="button" data-tab="top" aria-pressed="false">Top</button>
+      </div>
+      <div id="bpane"></div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="betcard">
+    <div id="slots"></div>
+    <div class="msg" id="msg"></div>
+    </div>
+  </aside>
+</div>
+</main>
+
+<script>
+/* ===== "Server" module: everything here would run on your backend in a real build ===== */
+const EDGE = 0.03, K = 0.06, MAX_MULT = 1000, BET_MS = 6000, PAUSE_MS = 3500;
+const enc = new TextEncoder();
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const randHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+async function sha256(s){ return hex(await crypto.subtle.digest('SHA-256', enc.encode(s))); }
+async function hmac(key, msg){
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', k, enc.encode(msg)));
+}
+async function crashPoint(serverSeed, clientSeed, nonce){
+  const h = parseInt((await hmac(serverSeed, clientSeed + ':' + nonce)).slice(0, 13), 16); // 52 bits
+  const r = h / Math.pow(2, 52);                                   // uniform [0,1)
+  const c = Math.floor(100 * (1 - EDGE) / (1 - r)) / 100;
+  return Math.min(MAX_MULT, Math.max(1, c));
+}
+const multAt = t => Math.floor(Math.exp(K * t) * 100) / 100;       // t in seconds
+const tCrash = c => Math.log(c) / K;
+
+/* ===== Game state ===== */
+const MIN_BET = 5, MAX_BET = 5000, MAX_TOTAL = 10000, SLOTS = 2;   // per bet, per person per round, bets per round
+const $ = id => document.getElementById(id);
+let balance = 1000, nonce = 0, round = null, bets = [null, null], queued = [null, null], history = [];
+try { const b = parseFloat(localStorage.getItem('sc_bal')); if (b > 0) balance = b; } catch(e){}
+const save = () => { try { localStorage.setItem('sc_bal', balance); } catch(e){} };
+const showBal = () => { $('bal').textContent = balance.toFixed(2); save(); };
+let toastT;
+function toast(t){ const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 3000); }
+function msg(t, cls){ $('msg').textContent = t; $('msg').className = 'msg ' + (cls || ''); }
+
+/* Server-side bet rules: each bet 1 to 5,000; both bets together max 10,000 per round */
+function checkBet(i, amount, forQueue){
+  if (!(amount >= MIN_BET)) return 'Minimum bet is 5 Birr.';
+  if (amount > MAX_BET) return 'Each bet is limited to 5,000 Birr.';
+  const other = forQueue ? (queued[1 - i] ? queued[1 - i].amount : 0) : (bets[1 - i] ? bets[1 - i].amount : 0);
+  if (amount + other > MAX_TOTAL) return 'Total bets per round are limited to 10,000 Birr.';
+  return null;
+}
+
+const EPOCH = Date.UTC(2026, 11, 1);
+function crashOf(i){ // deterministic per round number, so every player sees the same flight
+  let h = Math.imul(i + 1, 0x9E3779B1) ^ 0x85EBCA6B;
+  h = Math.imul(h ^ h >>> 15, 0x2C1B3C6D); h = Math.imul(h ^ h >>> 12, 0x297A2D39); h ^= h >>> 15;
+  const r = (h >>> 0) / 4294967296;
+  return Math.min(MAX_MULT, Math.max(1, Math.floor(100 * (1 - EDGE) / (1 - r)) / 100));
+}
+function slotAt(now){ let i = 0, t = EPOCH; for (;;){ const c = crashOf(i), len = BET_MS + tCrash(c) * 1000 + PAUSE_MS; if (t + len > now) return { i, t, c }; t += len; i++; } }
+function prepare(){
+  const now = Date.now(), s = slotAt(now + 30), age = Math.max(0, now - s.t), pn = performance.now();
+  round = { n: s.i, crash: s.c, phase: 'bet', tBet: pn - age };
+  pts = [];
+  if (age >= BET_MS){ // joined mid-round: catch up to the shared clock
+    const T = (age - BET_MS) / 1000;
+    round.phase = 'fly'; round.tFly = pn - (age - BET_MS) ;
+    for (let t = 0; t < T; t += 0.1){ const m = multAt(t); if (m >= s.c) break; pts.push([t, m]); }
+    if (multAt(T) >= s.c){ round.phase = 'crash'; round.tCrash = round.tFly + tCrash(s.c) * 1000; }
+  } else for (let i = 0; i < SLOTS; i++) if (queued[i]){ takeBet(i, queued[i].amount, queued[i].auto); queued[i] = null; }
+  share(); updateUI();
+}
+
+function takeBet(i, amount, auto){
+  const err = checkBet(i, amount, false);
+  if (err) return msg(err, 'lose'), false;
+  if (amount > balance) return msg('Not enough Birr.', 'lose'), false;
+  balance -= amount; showBal();
+  bets[i] = { amount, auto: auto || null, cashed: null };
+  return true;
+}
+
+function cashOut(i, m){
+  const b = bets[i];
+  if (!b || b.cashed || round.phase !== 'fly') return;
+  b.cashed = m;
+  const pay = b.amount * m; balance += pay; showBal();
+  
+  toast('Cashed out ' + m.toFixed(2) + 'x   +' + (pay - b.amount).toFixed(2) + ' Birr');
+  share(); updateUI();
+}
+
+function endRound(){
+  round.phase = 'crash'; round.tCrash = round.tFly + tCrash(round.crash) * 1000;
+  snapshotRound();
+  history.unshift({ c: round.crash, s: round.serverSeed, cs: round.clientSeed, n: round.nonce });
+  history = history.slice(0, 30); renderHist();
+  const lost = bets.reduce((s, b) => s + (b && !b.cashed ? b.amount : 0), 0);
+  
+  updateUI();
+}
+
+/* ===== Main loop ===== */
+let pts = [];
+function frame(now){
+  if (round){
+    if (round.phase === 'bet'){
+      const left = Math.max(0, BET_MS - (now - round.tBet));
+      $('st').textContent = 'Betting closes in ' + (left / 1000).toFixed(1) + 's';
+      $('mx').textContent = '1.00x'; $('mult').className = 'mult';
+      if (left <= 0){ round.phase = 'fly'; round.tFly = round.tBet + BET_MS; pts = []; updateUI(); }
+    } else if (round.phase === 'fly'){
+      const t = (now - round.tFly) / 1000, m = multAt(t);
+      if (m >= round.crash){ endRound(); }
+      else {
+        $('mx').textContent = m.toFixed(2) + 'x';
+        let open = 0;
+        pts.push([t, m]);
+        for (let i = 0; i < SLOTS; i++){
+          const b = bets[i];
+          if (b && !b.cashed && b.auto && m >= b.auto) cashOut(i, b.auto); // paid at exactly the target
+          if (b && !b.cashed){ open += b.amount * m; $('go' + i).textContent = 'Cash out\n' + (b.amount * m).toFixed(2); }
+        }
+        $('st').textContent = '';
+      }
+    } else if (round.phase === 'crash'){
+      $('mx').textContent = round.crash.toFixed(2) + 'x'; $('mult').className = 'mult crashed';
+      $('st').textContent = '';
+      if (now - round.tCrash > PAUSE_MS){ bets = [null, null]; round = null; msg(''); prepare(); }
+    }
+  }
+  renderBets(); draw(); requestAnimationFrame(frame);
+}
+
+function plane(g, x, y, ang, s, flame){
+  g.save(); g.translate(x, y); g.rotate(ang);
+  if (flame){ // engine exhaust
+    const L = s * (0.45 + Math.random() * 0.45);
+    const fg = g.createLinearGradient(-s * 0.2, 0, -s * 0.2 - L, 0);
+    fg.addColorStop(0, 'rgba(255,214,102,.9)'); fg.addColorStop(1, 'rgba(255,90,40,0)');
+    g.fillStyle = fg; g.beginPath(); g.moveTo(-s * 0.2, s * 0.25); g.lineTo(-s * 0.2 - L, s * 0.3); g.lineTo(-s * 0.2, s * 0.37); g.closePath(); g.fill();
+  }
+  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 8;
+  // far wing + tail plane (grey)
+  g.fillStyle = '#8c99ab';
+  g.beginPath(); g.moveTo(s * 0.2, s * 0.1); g.lineTo(-s * 0.35, s * 0.62); g.lineTo(-s * 0.55, s * 0.62); g.lineTo(-s * 0.25, s * 0.1); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(-s * 0.8, -s * 0.02); g.lineTo(-s * 1.1, s * 0.2); g.lineTo(-s * 1.2, s * 0.2); g.lineTo(-s * 1.0, -s * 0.04); g.closePath(); g.fill();
+  // tail fin (green with emblem)
+  g.fillStyle = '#078930';
+  g.beginPath(); g.moveTo(-s * 0.65, -s * 0.16); g.lineTo(-s * 1.0, -s * 0.8); g.lineTo(-s * 1.18, -s * 0.8); g.lineTo(-s * 1.02, -s * 0.1); g.closePath(); g.fill();
+  g.shadowBlur = 0;
+  g.fillStyle = '#fcdd09'; g.beginPath(); g.arc(-s * 1.03, -s * 0.5, s * 0.1, 0, 7); g.fill();
+  g.fillStyle = '#da121a'; g.beginPath(); g.arc(-s * 1.03, -s * 0.5, s * 0.045, 0, 7); g.fill();
+  // fuselage
+  const body = () => { g.beginPath(); g.moveTo(s * 1.1, s * 0.02);
+    g.bezierCurveTo(s * 1.05, -s * 0.15, s * 0.7, -s * 0.2, s * 0.3, -s * 0.2); g.lineTo(-s * 0.7, -s * 0.17); g.lineTo(-s * 1.1, -s * 0.07);
+    g.lineTo(-s * 1.1, s * 0.01); g.lineTo(-s * 0.65, s * 0.17); g.lineTo(s * 0.4, s * 0.2); g.bezierCurveTo(s * 0.8, s * 0.2, s * 1.05, s * 0.14, s * 1.1, s * 0.02); g.closePath(); };
+  g.fillStyle = '#f5f8fc'; body(); g.fill();
+  g.save(); body(); g.clip(); // Ethiopian flag-colour cheatline
+  g.fillStyle = '#078930'; g.fillRect(-s * 1.2, s * 0.05, s * 2.4, s * 0.05);
+  g.fillStyle = '#fcdd09'; g.fillRect(-s * 1.2, s * 0.10, s * 2.4, s * 0.05);
+  g.fillStyle = '#da121a'; g.fillRect(-s * 1.2, s * 0.15, s * 2.4, s * 0.08);
+  g.restore();
+  // cockpit + windows
+  g.fillStyle = '#1d3557';
+  g.beginPath(); g.moveTo(s * 0.9, -s * 0.07); g.lineTo(s * 0.62, -s * 0.15); g.lineTo(s * 0.62, -s * 0.06); g.lineTo(s * 0.88, -s * 0.02); g.closePath(); g.fill();
+  for (let i = 0; i < 9; i++) g.fillRect(s * (0.45 - i * 0.14), -s * 0.1, s * 0.07, s * 0.06);
+  // near wing + engine
+  g.fillStyle = '#aab6c6';
+  g.beginPath(); g.moveTo(s * 0.35, s * 0.12); g.lineTo(-s * 0.2, s * 0.78); g.lineTo(-s * 0.42, s * 0.78); g.lineTo(-s * 0.12, s * 0.12); g.closePath(); g.fill();
+  g.fillStyle = '#6f7d90'; g.beginPath(); g.ellipse(-s * 0.02, s * 0.31, s * 0.2, s * 0.09, 0, 0, 7); g.fill();
+  g.fillStyle = '#c9d3e0'; g.beginPath(); g.ellipse(s * 0.14, s * 0.31, s * 0.04, s * 0.08, 0, 0, 7); g.fill();
+  g.restore();
+}
+
+let scT = 8, scM = 2, planeAng = -0.25;
+function draw(){
+  const cv = $('cv'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight, now = performance.now();
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  const flying = !!round && round.phase === 'fly', crashed = !!round && round.phase === 'crash';
+  // drifting stars (faster in flight)
+  const speed = flying ? 0.05 : 0.008;
+  for (let i = 0; i < 46; i++){
+    const layer = 0.4 + (i % 3) * 0.35;
+    const x = ((i * 97.31 - now * speed * layer) % w + w) % w, y = (i * 53.7) % (h - 30) + 10;
+    g.fillStyle = 'rgba(190,215,255,' + (0.18 + 0.12 * layer + 0.1 * Math.sin(now / 500 + i)) + ')';
+    g.beginPath(); g.arc(x, y, 0.6 + layer * 0.7, 0, 7); g.fill();
+  }
+  g.strokeStyle = 'rgba(160,190,230,.08)'; g.lineWidth = 1;
+  for (let i = 1; i < 5; i++){ g.beginPath(); g.moveTo(0, h*i/5); g.lineTo(w, h*i/5); g.stroke(); }
+  if (!round || round.phase === 'bet' || !pts.length){ // waiting on the runway
+    scT = 8; scM = 2; planeAng = -0.25;
+    plane(g, 40, h - 30 - Math.sin(now / 500) * 1.5, -0.25, 24, false);
+    return;
+  }
+  const [lt, lm] = pts[pts.length-1];
+  // ease the zoom so the graph never jumps; keep the tip inside the frame
+  scT = Math.max(scT + (Math.max(8, lt * 1.12) - scT) * 0.06, lt * 1.03);
+  scM = Math.max(scM + (Math.max(2, lm * 1.1) - scM) * 0.06, lm * 1.03);
+  const PADX = 28, PADB = 34, RISE = 0.86; // wide sweep, flies high
+  const X = t => PADX + (w - PADX * 2) * t / scT, Y = m => h - PADB - h * RISE * (m - 1) / (scM - 1);
+  const main = crashed ? '#ff5a4f' : '#ffb02e', rgb = crashed ? '255,90,79' : '255,176,46';
+  const sp = pts.map(([t, m]) => [X(t), Y(m)]), [tx, ty] = sp[sp.length-1];
+  const smooth = () => { g.moveTo(sp[0][0], sp[0][1]);
+    for (let i = 1; i < sp.length - 1; i++){ const mx = (sp[i][0] + sp[i+1][0]) / 2, my = (sp[i][1] + sp[i+1][1]) / 2; g.quadraticCurveTo(sp[i][0], sp[i][1], mx, my); }
+    g.lineTo(tx, ty); };
+  // filled area under the curve
+  const fill = g.createLinearGradient(0, ty, 0, h);
+  fill.addColorStop(0, 'rgba(' + rgb + ',.35)'); fill.addColorStop(1, 'rgba(' + rgb + ',0)');
+  g.beginPath(); g.moveTo(sp[0][0], h); g.lineTo(sp[0][0], sp[0][1]); smooth(); g.lineTo(tx, h); g.closePath(); g.fillStyle = fill; g.fill();
+  // glowing trail
+  g.beginPath(); smooth();
+  g.strokeStyle = main; g.lineWidth = 3; g.lineJoin = 'round'; g.lineCap = 'round';
+  g.shadowColor = main; g.shadowBlur = 14; g.stroke(); g.shadowBlur = 0;
+  // smoothed heading: look well back along the curve, then ease toward it
+  let j = sp.length - 1; while (j > 0 && Math.hypot(tx - sp[j][0], ty - sp[j][1]) < 60) j--;
+  const target = Math.atan2(ty - sp[j][1], tx - sp[j][0]);
+  planeAng += (target - planeAng) * 0.1;
+  const ang = planeAng;
+  if (!crashed){
+    plane(g, tx, ty, ang, 24, true);
+  } else { // explosion at the last position
+    const e = now - round.tCrash;
+    if (e < 1000){
+      const k = e / 1000, a = 1 - k;
+      g.fillStyle = 'rgba(255,240,200,' + Math.max(0, 0.9 - k * 3) + ')'; g.beginPath(); g.arc(tx, ty, 10 + 50 * k, 0, 7); g.fill();
+      g.strokeStyle = 'rgba(255,120,60,' + a * 0.8 + ')'; g.lineWidth = 3 * a + 1; g.beginPath(); g.arc(tx, ty, 8 + 90 * k, 0, 7); g.stroke();
+      for (let i = 0; i < 22; i++){
+        const pa = i * 2.399, v = 40 + (i * 37 % 70), r = v * k * 1.6;
+        g.fillStyle = ['rgba(255,90,79,', 'rgba(255,176,46,', 'rgba(255,225,140,'][i % 3] + a + ')';
+        g.beginPath(); g.arc(tx + Math.cos(pa) * r, ty + Math.sin(pa) * r + 30 * k * k, 1.5 + (i % 3), 0, 7); g.fill();
+      }
+    }
+  }
+}
+
+/* ===== UI: two bet slots ===== */
+for (let i = 0; i < SLOTS; i++){
+  const d = document.createElement('div'); d.className = 'slot';
+  d.innerHTML =
+    '<div class="tabs"><button type="button" class="on" aria-pressed="true">Bet</button><button type="button" aria-pressed="false">Auto</button></div>' +
+    '<div class="body"><div>' +
+      '<div class="step"><button type="button" data-s="-5" aria-label="Decrease">−</button><input id="amt' + i + '" type="number" inputmode="decimal" min="5" max="' + MAX_BET + '" value="5.00" aria-label="Bet ' + (i + 1) + ' amount"><button type="button" data-s="5" aria-label="Increase">+</button></div>' +
+      '<div class="quick">' + [5, 10, 50, 100].map(v => '<button type="button" data-v="' + v + '">' + v + '</button>').join('') + '</div>' +
+    '</div><button type="button" class="go" id="go' + i + '">Bet</button></div>' +
+    '<div class="autobox" hidden><label for="auto' + i + '">Auto cash out at</label><input id="auto' + i + '" type="number" min="1.01" step="0.01" placeholder="e.g. 2.00"></div>';
+  const amt = () => d.querySelector('#amt' + i);
+  const setAmt = v => { amt().value = Math.max(MIN_BET, Math.min(MAX_BET, v)).toFixed(2); updateUI(); };
+  d.querySelectorAll('[data-s]').forEach(x => x.onclick = () => setAmt((parseFloat(amt().value) || 0) + Number(x.dataset.s)));
+  d.querySelectorAll('[data-v]').forEach(x => x.onclick = () => setAmt(Number(x.dataset.v)));
+  d.querySelectorAll('.tabs button').forEach((t, k, all) => t.onclick = () => {
+    all.forEach((o, j) => { o.classList.toggle('on', j === k); o.setAttribute('aria-pressed', j === k); });
+    d.querySelector('.autobox').hidden = k === 0;
+  });
+  d.addEventListener('input', e => {
+    if (e.target === amt() && parseFloat(amt().value) > MAX_BET) amt().value = MAX_BET; // can't type above the max
+    updateUI();
+  });
+  $('slots').appendChild(d);
+  $('go' + i).onclick = () => placeBet(i);
+}
+function updateUI(){
+  for (let i = 0; i < SLOTS; i++){
+    const plus = $('amt' + i).parentElement.querySelector('[data-s="5"]'), atMax = (parseFloat($('amt' + i).value) || 0) >= MAX_BET;
+    plus.textContent = atMax ? 'Max' : '+'; plus.style.fontSize = atMax ? '.6rem' : ''; plus.style.fontWeight = atMax ? '700' : '';
+    const b = $('go' + i), bet = bets[i];
+    const next = '\n' + (parseFloat($('amt' + i).value) || 0).toFixed(2) + ' Birr';
+    b.className = 'go'; b.disabled = false;
+    if (!round){ b.disabled = true; b.textContent = 'Starting…'; continue; }
+    if (round.phase === 'bet'){ b.textContent = bet ? 'Cancel bet\n' + bet.amount.toFixed(2) + ' Birr' : 'Bet' + next; }
+    else if (round.phase === 'fly' && bet && !bet.cashed){ b.className = 'go cash'; b.textContent = 'Cash out\n' + bet.amount.toFixed(2); }
+    else { b.textContent = queued[i] ? 'Cancel queued\n' + queued[i].amount.toFixed(2) + ' Birr' : 'Bet (next round)' + next; }
+  }
+}
+function placeBet(i){
+  if (!round) return;
+  const bet = bets[i];
+  if (round.phase === 'fly' && bet && !bet.cashed){
+    const m = multAt((performance.now() - round.tFly) / 1000); // server clock decides
+    return m < round.crash ? cashOut(i, m) : null;
+  }
+  if (round.phase === 'bet' && bet){ balance += bet.amount; showBal(); bets[i] = null; msg(''); share(); return updateUI(); }
+  if (round.phase !== 'bet' && queued[i]){ queued[i] = null; msg(''); return updateUI(); }
+  const amount = Math.floor(parseFloat($('amt' + i).value) * 100) / 100, auto = $('auto' + i).closest('.autobox').hidden ? null : parseFloat($('auto' + i).value) || null;
+  if (auto && auto < 1.01) return msg('Auto cash out must be 1.01 or higher.', 'lose');
+  if (round.phase === 'bet'){ if (takeBet(i, amount, auto)){ msg(''); share(); } }
+  else {
+    const err = checkBet(i, amount, true);
+    if (err) return msg(err, 'lose');
+    queued[i] = { amount, auto }; msg('');
+  }
+  updateUI();
+}
+
+function renderHist(){
+  $('hist').innerHTML = '';
+  history.forEach(r => {
+    const c = document.createElement('button');
+    c.className = 'chip ' + (r.c >= 2 ? 'hi' : r.c < 1.5 ? 'lo' : '');
+    c.textContent = r.c.toFixed(2) + 'x';
+    $('hist').appendChild(c);
+  });
+}
+
+/* ===== Live players & bets panel (real players via the shared room, play money) ===== */
+const AV = [['🦁','#c9a46b'],['💵','#6fa3cf'],['🍀','#4c9a55'],['🎲','#c0343c'],['🚗','#6b7280'],['🌉','#4aa3df'],['🦅','#8a6f4d'],['🔥','#e0642d'],['🐯','#d68a2c'],['💎','#5aa9e6']];
+const avatar = i => i < 0 ? '<span class="av" style="background:#078930">✈️</span>' : '<span class="av" style="background:' + AV[i % AV.length][1] + '">' + AV[i % AV.length][0] + '</span>';
+const xcol = x => x >= 10 ? 'x3' : x >= 2 ? 'x2' : 'x1';
+const fmt = n => n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+let room$ = null, prevSnap = null, topWins = [], tab = 'all', lastBR = 0;
+let me = { nm: 'Player' + (100 + Math.floor(Math.random() * 900)), av: Math.floor(Math.random() * AV.length) };
+try { const o = JSON.parse(localStorage.getItem('sc_me')); if (o && o.nm) me = o; else localStorage.setItem('sc_me', JSON.stringify(me)); } catch(e){}
+const esc = v => String(v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const num = (v, max) => { v = Number(v); return v >= 0 && v <= max ? v : 0; };
+function share(){ if (room$ && round) room$.presence({ nm: me.nm, av: me.av, r: round.n, b: bets.filter(Boolean).map(b => [b.amount, b.cashed || 0]) }).catch(() => {}); }
+function others(){ // other people's bets for the round on screen (their data is untrusted, so it is clamped)
+  const rows = []; if (!room$ || !round) return rows;
+  for (const p of room$.peers()){
+    const q = p.presence; if (p.isMe || p.kind !== 'viewer' || !q || q.r !== round.n || !Array.isArray(q.b)) continue;
+    for (const b of q.b.slice(0, 2)){ const amt = num(b && b[0], MAX_BET); let x = num(b && b[1], MAX_MULT); if (!(x && x < round.crash)) x = 0;
+      if (amt) rows.push({ n: String(q.nm || 'Player').slice(0, 14), av: Math.floor(num(q.av, 99)), amt, x: x || null, win: x ? amt * x : 0 }); }
+  }
+  return rows;
+}
+
+const myRows = () => bets.map(b => b && ({ n:'You', av:-1, amt:b.amount, x:b.cashed, win: b.cashed ? b.amount * b.cashed : 0, me:true })).filter(Boolean);
+function snapshotRound(){
+  const mine = myRows(), rows = others();
+  prevSnap = { crash: round.crash, rows, mine };
+  topWins = topWins.concat(rows.filter(r => r.x), mine.filter(r => r.x)).sort((a, b) => b.win - a.win).slice(0, 20);
+}
+const rowHTML = r => '<div class="bt br' + (r.x ? ' won' : '') + (r.me ? ' me' : '') + '"><span>' + avatar(r.av) + esc(r.n) + '</span><span>' + fmt(r.amt) + '</span><span class="' + (r.x ? xcol(r.x) : '') + '">' + (r.x ? r.x.toFixed(2) + 'x' : '') + '</span><span>' + (r.x ? fmt(r.win) : '') + '</span></div>';
+const tableHTML = rows => '<div class="bt bth"><span>Player</span><span>Bet Birr</span><span>X</span><span>Win Birr</span></div><div class="blist">' + (rows.length ? rows.map(rowHTML).join('') : '<div class="empty">Nothing here yet.</div>') + '</div>';
+const headHTML = (count, total, win) => '<div class="bhead"><div><span class="avs">' + avatar(1) + avatar(2) + avatar(8) + '</span><div class="sub">' + count + '/' + total + ' Bets</div></div><div><div class="big">' + fmt(win) + '</div><div class="sub">Total win Birr</div></div></div><div class="bar"><i style="width:' + (total ? Math.min(100, 100 * count / total).toFixed(1) : 0) + '%"></i></div>';
+function listRows(list, mine){ return mine.concat(list.slice().sort((a, b) => b.amt - a.amt)).slice(0, 60); }
+
+function renderBets(force){
+  const t = performance.now(); if (!force && t - lastBR < 250) return; lastBR = t;
+  const pane = $('bpane'), old = pane.querySelector('.blist'), keep = old ? old.scrollTop : 0;
+  let html = '';
+  if (tab === 'all'){
+    if (!round) html = '<div class="empty">Starting…</div>';
+    else {
+      const betting = round.phase === 'bet', mine = myRows(), list = others(), all = mine.concat(list);
+      const win = all.reduce((s, r) => s + r.win, 0), count = betting ? all.length : all.filter(r => r.x).length;
+      html = headHTML(count, betting ? all.length : all.length, win) + tableHTML(listRows(list, mine)) + (room$ ? '' : '<div class="empty">Playing solo. Other players appear when signed-in viewers open this page.</div>');
+    }
+  } else if (tab === 'prev'){
+    if (!prevSnap) html = '<div class="empty">No previous round yet.</div>';
+    else {
+      const { rows: pb, mine, crash } = prevSnap;
+      const win = pb.reduce((s, b) => s + b.win, 0) + mine.reduce((s, r) => s + r.win, 0);
+      html = '<div class="bres">Round Result<b class="' + xcol(crash) + '">' + crash.toFixed(2) + 'x</b></div>' +
+        headHTML(pb.filter(b => b.x !== null).length + mine.filter(r => r.x).length, pb.length + mine.length, win) + tableHTML(listRows(pb, mine));
+    }
+  } else {
+    html = '<div class="bhead"><div class="sub">Biggest wins this session</div></div>' + tableHTML(topWins);
+  }
+  pane.innerHTML = html;
+  const nl = pane.querySelector('.blist'); if (nl) nl.scrollTop = keep;
+}
+document.querySelectorAll('#bets .btabs button').forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll('#bets .btabs button').forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', o === b); });
+  renderBets(true);
+});
+$('onlav').innerHTML = avatar(me.av);
+const showOnline = () => { $('onl').textContent = Math.max(1, room$ ? room$.peers().filter(p => p.kind === 'viewer').length : 0) + ' online'; };
+(async () => { try { const c = window.claude && await claude.use('room'); if (c){ room$ = c; c.onPeers(() => { showOnline(); renderBets(true); }); showOnline(); share(); } } catch(e){} })();
+
+showBal(); prepare(); requestAnimationFrame(frame);
+</script>
+<script src="/static/online-bridge.js"></script></body>
+</html>

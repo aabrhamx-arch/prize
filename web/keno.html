@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script id="tg-online-seed">(function(){var q=new URLSearchParams(location.search),room=q.get('room');window.__TG_ONLINE_ROOM=!!room;if(!room)return;var seed=2166136261;for(var c of room)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;Math.random=function(){seed+=0x6D2B79F5;var t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}})();</script>
+<meta charset="utf-8">
+<title>Fast Keno – play-money keno game</title>
+<meta name="claude:search" content="A play-money Fast Keno game styled like a mobile casino keno screen. Pick up to 10 numbers from 80, watch 20 glossy balls get drawn, see your tickets update live, and check payouts, history, results and statistics tabs. Dark slate look with green highlights. Every round has its own ID, and the Results tab lists all draws with ID, time and 20 numbers. A statistics tab shows how often each number from 1 to 80 was drawn in the last 100 rounds, with a sort option. For learning only.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#141a1d;--panel:#1d2529;--tile:#2d3b41;--tile2:#252f34;--ink:#e8f0ee;--muted:#8fa3a3;--line:#2a363b;
+  --acc:#3fcf86;--accInk:#06251a;--acc2:#5fb8ff;--bad:#ff5d5d;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{overflow-x:hidden;margin:0;background:var(--bg);color:var(--ink);font:500 .85rem/1.25 "Barlow Condensed","Arial Narrow",system-ui,sans-serif}
+.app{max-width:860px;margin:0 auto;padding:8px clamp(8px,2vw,14px) 30px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.logo{font:italic 800 1.15rem/.85 "Barlow Condensed",sans-serif;color:var(--ink);letter-spacing:.02em}
+.logo span{color:var(--acc)}
+.pill{display:flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:999px;overflow:hidden;font-size:.82rem}
+.pill>*{padding:6px 12px}.pill .id{border-left:1px solid var(--line);color:var(--ink)}.pill small{color:var(--muted)}
+.layout{display:grid;gap:10px}
+@media(min-width:720px){.layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.layout>.card{position:sticky;top:8px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
+.timer{text-align:center;font:700 1rem "Barlow Condensed",monospace;letter-spacing:.15em;color:var(--acc2);margin-bottom:6px}
+.choose{display:flex;align-items:center;gap:10px;background:var(--tile2);border-radius:10px;padding:6px 10px;margin-bottom:8px}
+.ct{font-weight:700;font-size:1rem;line-height:1}.cs{color:var(--acc);font-weight:600;font-size:.82rem}
+.ball{display:inline-flex;align-items:center;justify-content:center;aspect-ratio:1;border-radius:50%;font-weight:700;color:#fff;font-style:normal;
+  background:radial-gradient(circle at 35% 30%,#4d6b64,#141f1d 72%);border:1px solid #3f5c55;box-shadow:0 0 10px rgba(63,207,134,.12)}
+.ball.xl{width:56px;font-size:1.6rem;box-shadow:0 0 28px rgba(63,207,134,.35);border-color:var(--acc)}
+.ball.pb{width:38px;font-size:1.2rem;border-color:var(--acc)}
+.ball.sm{width:100%;font-size:clamp(.85rem,3.6vw,1.3rem)}
+.balls{display:grid;grid-template-columns:repeat(10,1fr);gap:clamp(3px,1.2vw,8px);margin:10px 0}
+.tk{display:flex;gap:6px;margin-bottom:8px}
+.tk button{flex:1;padding:5px;border-radius:8px;border:2px solid var(--line);background:var(--tile2);color:var(--ink);font:700 .78rem "Barlow Condensed",sans-serif;cursor:pointer}
+.tk button.on.t0{border-color:var(--acc)}.tk button.on.t1{border-color:var(--acc2)}
+.board{display:grid;grid-template-columns:repeat(10,1fr);gap:clamp(3px,1vw,6px)}
+.cell{aspect-ratio:1.2;min-width:0;padding:0;border:0;border-radius:5px;background:var(--tile);color:var(--ink);font:600 clamp(.66rem,2.4vw,.85rem) "Barlow Condensed",sans-serif;cursor:pointer}
+.cell.p0{background:var(--acc);color:var(--accInk)}.cell.p1{background:var(--acc2);color:#00212e}
+.cell.p0.p1{background:linear-gradient(135deg,var(--acc) 50%,var(--acc2) 50%)}
+.bet{display:flex;gap:6px;margin-top:6px}
+.step{flex:1;display:flex;align-items:center;background:var(--tile2);border-radius:8px;min-width:0}
+.step button{width:38px;border:0;background:none;color:var(--ink);font-size:1.4rem;cursor:pointer}
+.step input{flex:1;min-width:0;width:100%;background:none;border:0;color:var(--ink);text-align:center;font:700 1.15rem "Barlow Condensed",sans-serif}
+.sm2{padding:0 10px;border:0;border-radius:8px;background:var(--tile);color:var(--acc);font:700 .82rem "Barlow Condensed",sans-serif;cursor:pointer;min-height:40px}
+.bet-btn{width:100%;margin-top:6px;padding:9px;border:0;border-radius:10px;background:var(--acc);color:var(--accInk);font:800 1.3rem "Barlow Condensed",sans-serif;letter-spacing:.06em;cursor:pointer}
+.bet-btn:disabled{background:#2a4a3a;color:#8aa89a;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+.msg{min-height:1.2em;margin-top:6px;color:var(--muted);white-space:pre-line}.msg.win{color:var(--acc)}.msg.lose{color:var(--bad)}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:.78rem}
+th{color:var(--muted);text-align:left;font-weight:600;padding:3px 8px;background:var(--tile2)}
+td{padding:3px 8px;border-bottom:1px solid var(--line)}tr.z td{color:var(--muted)}
+.rtp{color:var(--muted);font-size:.9rem;margin-top:4px}
+.cnt{text-align:right;font:700 1rem monospace;color:var(--ink)}.cnt i{color:var(--acc);font-style:normal}
+.stage{text-align:center;padding:6px 0 0}.phase{color:var(--muted)}
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--line);margin-bottom:8px}
+.tabs button{flex:1 1 0;min-width:0;padding:7px 2px;border:0;border-bottom:3px solid transparent;background:none;color:var(--ink);font:700 .78rem "Barlow Condensed",sans-serif;letter-spacing:0;white-space:nowrap;cursor:pointer}
+.tabs button.on{border-color:var(--acc);color:var(--acc)}
+.cnts{display:flex;justify-content:space-between;color:var(--muted);padding:4px 6px 8px}.cnts b{color:var(--acc);margin-left:4px}
+.tkt{background:var(--tile2);border-radius:8px;padding:6px 8px;margin-bottom:6px}
+.tkt .nm{color:var(--acc);font-weight:700}.tkt.mine{border:1px solid var(--acc2)}.tkt.mine .nm{color:var(--acc2)}
+.nums{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin:3px 0}
+.tl{font-size:.7rem;aspect-ratio:1.25;display:flex;align-items:center;justify-content:center;border-radius:5px;background:var(--tile);font-weight:600;min-width:0}
+.tl.em{background:#182024}.tl.hit{background:var(--acc);color:var(--accInk);font-weight:800}
+.ft{display:flex;justify-content:space-between;gap:6px;background:#182024;border-radius:6px;padding:3px 8px;font-size:.78rem}
+.wt{color:var(--acc2);font-weight:700}.w{color:var(--acc);font-weight:800}
+.tkt.won{background:#1d3a2c}
+.cell:focus-visible{outline-offset:1px}
+label{display:block;color:var(--muted);margin:10px 0 4px}
+input.f{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:500 1rem "Barlow Condensed",sans-serif}
+.mono{font:.8rem ui-monospace,Menlo,monospace;word-break:break-all;color:var(--muted)}
+.chip{margin:3px 3px 0 0;border:1px solid var(--line);background:var(--tile2);color:var(--ink);border-radius:999px;padding:3px 10px;cursor:pointer;font:600 .95rem "Barlow Condensed",sans-serif}
+.note{color:var(--muted);font-size:.78rem;margin-top:8px}
+@keyframes pop{from{transform:scale(.6)}to{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.ball.xl.spin,.ball.xl.land,.ball.sm.fly{animation:none!important}}
+.cell{position:relative}
+.cell[data-d]::before{content:"";position:absolute;top:3px;left:4px;width:6px;height:6px;border-radius:50%}
+.cell[data-d=h]::before{background:var(--bad)}.cell[data-d=o]::before{background:var(--acc2)}
+.b3{display:flex;align-items:center;gap:2px}
+.ball.b80,.ball.b10{width:22px;font-size:.68rem;font-style:italic}
+.ctx{min-width:0}.mini{display:flex;gap:6px;margin-top:4px}
+.mini button{border:0;border-radius:999px;background:var(--tile);color:var(--acc);padding:2px 10px;font:700 .72rem "Barlow Condensed",sans-serif;cursor:pointer}
+.rt{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.q{width:24px;height:24px;border-radius:50%;border:0;background:var(--tile);color:var(--acc2);font:700 .9rem sans-serif;cursor:pointer}
+.choose .tk{flex-direction:column;margin:0;gap:4px}.choose .tk button{flex:none;padding:3px 10px}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-weight:600}
+@media(max-width:719px){
+ #stage{background:none;border:0;padding:0}
+ .cell{aspect-ratio:1.05;font-size:clamp(.78rem,3.6vw,1rem);border-radius:6px}.board{gap:4px}
+ .step{min-height:46px}.step input{font-size:1.2rem}.sm2{min-height:46px;font-size:.85rem}
+ .bet-btn{padding:12px;font-size:1.3rem}
+}
+.ball.xl.spin{animation:spin .5s linear infinite;filter:blur(1px);box-shadow:0 0 40px rgba(63,207,134,.6)}
+.ball.xl.land{animation:land .6s cubic-bezier(.2,.8,.3,1)}
+.ball.sm.fly{animation:fly .7s cubic-bezier(.2,.8,.3,1)}
+.ball.sm.ph{opacity:.25;background:var(--tile2);border-color:var(--line);box-shadow:none}
+.ball.hit{border-color:var(--acc);box-shadow:0 0 12px var(--acc)}
+.ball{transition:box-shadow .3s}
+@keyframes spin{from{transform:rotate(0) scale(1)}50%{transform:rotate(180deg) scale(1.1)}to{transform:rotate(360deg) scale(1)}}
+@keyframes land{0%{transform:scale(1.5);box-shadow:0 0 70px var(--acc)}55%{transform:scale(.9)}100%{transform:scale(1)}}
+@keyframes fly{0%{transform:translateY(-90px) scale(1.9);opacity:0}50%{opacity:1}100%{transform:none;opacity:1}}
+@media(max-width:719px){
+ .app{padding-top:4px}.top{margin-bottom:5px}.logo{font-size:.95rem}.pill{font-size:.74rem}.pill>*{padding:4px 9px}
+ .timer{font-size:.85rem;margin-bottom:2px}
+ .choose{padding:4px 8px;margin-bottom:6px;gap:8px}
+ .ball.pb{width:28px;font-size:.95rem}.ball.b80,.ball.b10{width:16px;font-size:.52rem}
+ .ct{font-size:.82rem}.cs{font-size:.7rem}.mini{margin-top:2px}.mini button{font-size:.64rem;padding:1px 8px}
+ .q{width:19px;height:19px;font-size:.7rem}.choose .tk{gap:3px}.choose .tk button{padding:2px 8px;font-size:.66rem}
+}
+.choose .tk{display:grid;grid-template-columns:repeat(5,24px);gap:3px}
+.choose .tk button{flex:none;padding:2px 0;font-size:.72rem;border-radius:5px;border-width:1px}
+.choose .tk button.on{border-color:var(--acc);color:var(--acc)}
+.choose .tk button.pl{background:var(--acc);border-color:var(--acc);color:var(--accInk)}
+#modal{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.mhead{display:flex;gap:8px;padding:10px;border-bottom:1px solid var(--line)}
+.mhead button{padding:8px 14px;border:0;border-radius:8px;background:var(--tile2);color:var(--ink);font:700 .9rem "Barlow Condensed",sans-serif;cursor:pointer}
+.mhead button.on{background:var(--acc);color:var(--accInk)}.mhead #mx{margin-left:auto}
+.mbody{flex:1;overflow-y:auto;overflow-x:hidden;padding:12px;width:100%;max-width:640px;margin:0 auto;font-size:.88rem;line-height:1.45}
+.mbody h3{font:800 1.1rem "Barlow Condensed",sans-serif;margin:16px 0 4px}.mbody p{margin:8px 0}
+.mt{border-collapse:collapse;width:100%;table-layout:fixed;font-size:.72rem;text-align:center;margin:8px 0}
+.mt td,.mt th{border:1px solid var(--line);padding:3px 1px;margin:0;word-break:break-all}.mt th{background:var(--tile2);color:var(--muted)}
+.id-ic{width:22px;height:24px;flex:none}
+.pill .id{display:flex;align-items:center;gap:4px;white-space:nowrap}.pill .id .id-ic{width:15px;height:17px}
+.rrow{display:grid;grid-template-columns:104px 1fr;gap:8px;align-items:center;background:var(--tile2);border-radius:8px;padding:6px 8px;margin-bottom:6px}
+.rid{display:flex;align-items:center;gap:6px;color:var(--acc);font-weight:600;font-size:.95rem;line-height:1.15}.rid small{display:block;font-size:.9rem}
+.tkt>.rid{margin-bottom:2px}
+.rnum{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;min-width:0}
+.rnum b{display:flex;align-items:center;justify-content:center;aspect-ratio:1.1;min-width:0;border-radius:4px;background:var(--tile);font-weight:600;font-size:.78rem}
+.rnum b.e{background:#182024}.rnum b.hit{background:var(--acc);color:var(--accInk);font-weight:800}
+.wait{background:var(--tile);border-radius:6px;text-align:center;padding:9px;color:var(--muted);font-weight:600;letter-spacing:.06em}
+.sh{display:flex;justify-content:space-between;align-items:center;color:var(--muted);padding:4px 6px 10px}
+.srt{border:0;background:none;color:var(--acc);font:600 .95rem "Barlow Condensed",sans-serif;cursor:pointer}
+.srow{display:flex;align-items:center;gap:14px;background:var(--tile2);border-radius:8px;padding:10px 12px;margin-bottom:6px}
+.sn{width:34px;height:30px;flex:none;border-radius:6px;background:var(--tile);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:1rem}
+.sl{flex:1;min-width:0}.sl i{display:block;height:2px;background:var(--acc);min-width:2px}
+.sc{min-width:26px;text-align:right;font-size:1rem}
+.top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}.top .pill{justify-self:end}
+.top .timer{margin:0;font-size:1.15rem;white-space:nowrap}
+@media(max-width:719px){
+ .top{grid-template-columns:auto 1fr auto;gap:6px}
+ .top .timer{justify-self:center;font-size:1rem;letter-spacing:.06em}
+ .pill{font-size:.7rem}.pill small{display:none}.pill>*{padding:4px 7px}.pill .id .id-ic{width:12px;height:14px}
+ .logo{font-size:.85rem}
+}
+</style>
+</head>
+<body>
+<a id="mygames-back" href="/" aria-label="Back to MYGAMES" style="position:fixed;top:6px;top:calc(env(safe-area-inset-top, 0px) + 6px);left:6px;left:calc(env(safe-area-inset-left, 0px) + 6px);z-index:2147483647;display:grid;place-items:center;width:24px;height:24px;min-height:24px;padding:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(5,15,32,.58);color:#fff;font:600 15px/1 system-ui,Segoe UI,sans-serif;text-decoration:none;box-shadow:0 1px 5px rgba(0,0,0,.2);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)">←</a>
+
+<div class="app">
+  <header class="top">
+    <div class="logo">YENE<br><span>KENO</span></div>
+    <div class="timer" id="timer">01 : 00</div>
+    <div class="pill"><span><b id="bal">1000.00</b> <small>ETB</small></span><span class="id" id="rid"></span></div>
+  </header>
+  <div class="layout">
+    <section class="card" id="stage">
+      <div id="pickView">
+        
+        <div class="choose">
+          <div class="b3"><i class="ball b80">80</i><i class="ball b10">10</i><div class="ball pb" id="pickBall">0</div></div>
+          <div class="ctx"><div class="ct">Choose up to 10 numbers</div><div class="cs">From 1 to 80</div>
+            <div class="mini"><button id="qp">Quick pick</button><button id="cl">Clear</button></div></div>
+          <div class="rt"><button class="q" id="help" aria-label="Rules and fairness">?</button>
+            </div>
+        </div>
+        <div class="board" id="board" aria-label="Numbers 1 to 80"></div>
+        <div class="bet">
+          <div class="step"><button id="minus" aria-label="Lower bet">−</button><input id="amt" type="number" min="5" max="5000" step="5" value="5" aria-label="Bet amount"><button id="plus" aria-label="Raise bet">+</button></div>
+          <button class="sm2" id="x2">X2</button><button class="sm2" id="max">MAX</button>
+        </div>
+        <button class="bet-btn" id="go">BET</button>
+        <div class="msg" id="msg"></div>
+        <details><summary>Payouts and odds</summary>
+          <table id="ptab"></table><div class="rtp" id="rtp"></div>
+          <div class="note">Up to 10 bets per round. Max 5,000 per bet and 10,000 total per round. Play money only.</div></details>
+      </div>
+      <div id="drawView" class="stage" hidden>
+        <div class="cnt" id="cnt"></div>
+        <div class="ball xl" id="big" style="margin:0 auto">–</div>
+        <div class="balls" id="balls"></div>
+        <div class="phase" id="phase"></div>
+        <div class="msg" id="msg2"></div>
+      </div>
+    </section>
+    <section>
+      <nav class="tabs" id="tabs">
+        <button data-t="game" class="on">GAME</button><button data-t="hist">HISTORY</button><button data-t="res">RESULTS</button><button data-t="stat">STATISTICS</button>
+      </nav>
+      <div id="tc"></div>
+    </section>
+  </div>
+</div>
+<div id="modal" hidden role="dialog" aria-label="Rules and fairness">
+  <div class="mhead"><button id="mr" class="on">RULES</button><button id="mf">FAIRNESS</button><button id="mx" aria-label="Close">✕</button></div>
+  <div class="mbody" id="mb"></div>
+</div>
+<script>
+/* ===== "Server" module: this part belongs on your backend in a real build ===== */
+const PAY = {1:{1:3.5},2:{1:1,2:10},3:{2:2,3:50},4:{2:1.5,3:10,4:80},5:{2:1,3:3,4:30,5:150},6:{3:2,4:15,5:60,6:500},7:{0:1,3:2,4:4,5:20,6:80,7:1000},8:{0:1,4:5,5:15,6:50,7:200,8:2000},9:{0:2,4:2,5:10,6:25,7:125,8:1000,9:5000},10:{0:2,5:5,6:30,7:100,8:300,9:2000,10:10000}};
+const MAX_BET = 5000, MAX_TOTAL = 10000, MAX_PAYOUT = 100000, PICK_MS = 60000, DRAW_MS = 1100, SPIN_MS = 750, RESULT_MS = 5000;
+const enc = new TextEncoder();
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const randHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+async function sha256(s){ return hex(await crypto.subtle.digest('SHA-256', enc.encode(s))); }
+async function sha512(s){ return hex(await crypto.subtle.digest('SHA-512', enc.encode(s))).toUpperCase(); }
+async function hmacRaw(key, msg){
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  return crypto.subtle.sign('HMAC', k, enc.encode(msg));
+}
+/* 20 of 80 without repeats: partial Fisher-Yates fed by HMAC bytes, with rejection sampling (no modulo bias) */
+async function drawKeno(serverSeed, clientSeed, nonce){
+  const nums = Array.from({length: 80}, (_, i) => i + 1);
+  let bytes = [], cur = 0, blk = 0;
+  const nextByte = async () => {
+    if (cur >= bytes.length){ bytes = [...new Uint8Array(await hmacRaw(serverSeed, clientSeed + ':' + nonce + ':' + blk++))]; cur = 0; }
+    return bytes[cur++];
+  };
+  const randInt = async n => { const lim = 256 - (256 % n); let b; do { b = await nextByte(); } while (b >= lim); return b % n; };
+  for (let i = 0; i < 20; i++){ const j = i + await randInt(80 - i); [nums[i], nums[j]] = [nums[j], nums[i]]; }
+  return nums.slice(0, 20);
+}
+function comb(n, k){ let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return r; }
+const pHits = (k, j) => comb(k, j) * comb(80 - k, 20 - j) / comb(80, 20);   // hypergeometric
+const rtpOf = k => Object.entries(PAY[k]).reduce((s, [j, m]) => s + pHits(k, +j) * m, 0);
+
+
+/* ===== Game state ===== */
+const $ = id => document.getElementById(id);
+const fmt = n => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const rint = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+const hms = () => new Date().toTimeString().slice(0, 8);
+const SHIELD = '<svg class="id-ic" viewBox="0 0 24 26" aria-hidden="true"><path d="M12 1 2 5v7c0 6 4.2 10.4 10 13 5.8-2.6 10-7 10-13V5z" fill="#3fcf86"/><path d="M7 12.5l3.5 3.5L17 9.5" fill="none" stroke="#10241b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+let balance = 1000, nonce = 0, round = null, cur = 0, tab = 'game', hist = [], results = [], freq = Array(81).fill(0), clientSeed = 'skyline-client';
+let statSort = false;
+const TICKETS = 10;
+let lastId = 897320000 + rint(2000);   // every round gets its own ID   // bets allowed per round
+const tickets = Array.from({length: TICKETS}, () => ({picks: new Set(), amount: 5, placed: false}));
+try { const b = parseFloat(localStorage.getItem('fk_bal')); if (b > 0) balance = b; } catch(e){}
+const showBal = () => { $('bal').textContent = balance.toFixed(2); try { localStorage.setItem('fk_bal', balance); } catch(e){} };
+function msg(t, cls){ [$('msg'), $('msg2')].forEach(m => { m.textContent = t; m.className = 'msg ' + (cls || ''); }); }
+
+async function prepare(){
+  nonce++; lastId += 84 + rint(10); const id = lastId;
+  const ss = randHex(16), cs = clientSeed, salt = randHex(6);
+  const drawn = await drawKeno(ss, cs, id);
+  const key = id + '_numbers_' + drawn.join(',') + '_Keno_' + ss;   // Key = round id, outcome numbers, game name, random seed
+  const hash = await sha512(key + salt);                                // published before the round
+  tickets.forEach(t => { t.placed = false; t.picks.clear(); t.amount = 5; }); cur = 0;   // new round: empty board, bet amount back to 10
+  const others = fakePlayers();
+  round = { id, serverSeed: ss, clientSeed: cs, nonce, hash, key, salt, drawn, others, phase: 'pick', t0: performance.now(), shown: 0 };
+  render();
+}
+/* ===== Simulated (fake) data, always labelled "simulated" / "sample" in the UI ===== */
+function randPicks(k){ const s = new Set(); while (s.size < k) s.add(1 + rint(80)); return [...s].sort((a, b) => a - b); }
+function fakePlayers(){
+  const amts = [5, 5, 10, 10, 20, 50, 100, 200];
+  return Array.from({length: 6 + rint(7)}, () => ({ name: 'Player ' + (1000 + rint(9000)), picks: randPicks(1 + rint(10)), amount: amts[rint(amts.length)] }));
+}
+function seedHistory(){
+  for (let i = 1; i <= 40; i++){
+    const id = lastId - i * (84 + rint(10)), drawn = randPicks(20);
+    hist.push({ id, time: new Date(Date.now() - i * 65000).toTimeString().slice(0, 8), mine: [], drawn, sim: true });
+  }
+}
+const seen = Array(81).fill(0);
+function marks(){   // real session data: red = drawn most often, blue = not drawn for the longest
+  const m = {}; if (hist.filter(x => !x.sim).length < 3) return m;
+  const all = [...Array(80).keys()].map(i => i + 1);
+  [...all].sort((a, b) => freq[b] - freq[a] || a - b).slice(0, 5).forEach(n => m[n] = 'h');
+  [...all].sort((a, b) => seen[a] - seen[b] || a - b).filter(n => !m[n]).slice(0, 5).forEach(n => m[n] = 'o');
+  return m;
+}
+function checkBet(i, t){
+  const k = t.picks.size, amt = t.amount, other = tickets.reduce((q, x, j) => q + (j !== i && x.placed ? x.amount : 0), 0);
+  if (k < 1 || k > 10) return 'Pick between 1 and 10 numbers.';
+  if (!(amt >= 5)) return 'The minimum bet is 5 birr.';
+  if (amt > MAX_BET) return 'Each bet is limited to 5,000 coins.';
+  if (amt + other > MAX_TOTAL) return 'Total bets per round are limited to 10,000 coins.';
+  if (amt > balance) return 'Not enough coins.';
+  return null;
+}
+function payOf(picks, drawn, amount){
+  const hits = picks.filter(n => drawn.includes(n)).length, mult = PAY[picks.length][hits] || 0;
+  return { hits, mult, pay: Math.min(amount * mult, MAX_PAYOUT) };
+}
+function settle(){
+  const lines = [], bets = []; let total = 0; round.time = hms();
+  tickets.forEach((t, i) => {
+    if (!t.placed) return;
+    const r = payOf([...t.picks], round.drawn, t.amount); balance += r.pay; total += r.pay;
+    bets.push({ i, picks: [...t.picks], amount: t.amount, ...r }); lines.push('Bet ' + (i + 1) + ': ' + r.hits + ' hit' + (r.hits === 1 ? '' : 's') + (r.mult ? ' x' + r.mult + ' = +' + fmt(r.pay) : ', no win'));
+  });
+  round.drawn.forEach(n => { freq[n]++; seen[n] = round.nonce; });
+  showBal(); if (lines.length){ msg(lines.join('\n'), total > 0 ? 'win' : 'lose'); results.unshift({ id: round.id, time: round.time, bets, drawn: round.drawn }); }
+  hist.unshift({ id: round.id, time: round.time, mine: [...new Set(tickets.filter(x => x.placed).flatMap(x => [...x.picks]))], s: round.serverSeed, c: round.clientSeed, drawn: round.drawn, key: round.key, salt: round.salt, hash: round.hash }); hist = hist.slice(0, 100);
+}
+
+let lastSpin = 0;
+function setBig(m){ const b = $('big'); if (b.dataset.m !== m){ b.dataset.m = m; b.className = 'ball xl ' + m; } }
+/* ===== Timer loop ===== */
+const mmss = ms => { const s = Math.ceil(ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ' : ' + String(s % 60).padStart(2, '0'); };
+setInterval(() => {
+  if (!round) return;
+  const now = performance.now(), el = now - round.t0;
+  if (round.phase === 'pick'){
+    $('timer').textContent = mmss(Math.max(0, PICK_MS - el));
+    if (el >= PICK_MS){ round.phase = 'draw'; round.t0 = now; render(); }
+  } else if (round.phase === 'draw'){
+    $('timer').textContent = 'DRAW'; const slot = Math.floor(el / DRAW_MS), spinning = slot < 20 && el % DRAW_MS < SPIN_MS;
+    const n = Math.min(20, spinning ? slot : slot + 1);
+    if (spinning){
+      if (now - lastSpin > 70){ lastSpin = now; $('big').textContent = 1 + rint(80); }
+      setBig('spin'); $('phase').textContent = 'Drawing ball ' + (slot + 1) + ' of 20…';
+    }
+    if (n !== round.shown){ round.shown = n; render(); setBig('land'); }
+    if (el >= 20 * DRAW_MS + 400){ round.phase = 'result'; round.shown = 20; round.t0 = now; settle(); render(); }
+  } else {
+    $('timer').textContent = mmss(Math.max(0, RESULT_MS - el)); $('phase').textContent = 'Next round in ' + Math.ceil(Math.max(0, RESULT_MS - el) / 1000) + 's';
+    if (el >= RESULT_MS){ round = null; msg(''); prepare(); }
+  }
+}, 50);
+
+/* ===== Rendering ===== */
+const cells = [];
+for (let n = 1; n <= 80; n++){
+  const b = document.createElement('button'); b.className = 'cell'; b.textContent = n;
+  b.onclick = () => toggle(n); $('board').appendChild(b); cells.push(b);
+}
+function toggle(n){
+  const t = tickets[cur]; if (t.placed) return msg('This bet is locked until the next round.');
+  if (t.picks.has(n)) t.picks.delete(n);
+  else if (t.picks.size >= 10) return msg('You can pick up to 10 numbers.', 'lose');
+  else t.picks.add(n);
+  msg(''); render();
+}
+const shownNums = () => round ? round.drawn.slice(0, round.shown) : [];
+function render(){
+  const pick = !round || round.phase === 'pick', t = tickets[cur], k = t.picks.size;
+  $('pickView').hidden = !pick; $('drawView').hidden = pick;
+  $('rid').innerHTML = 'ID: ' + (round ? round.id : '…') + SHIELD;
+  const mk = marks();
+  cells.forEach((c, i) => { const n = i + 1; c.className = 'cell' + (tickets[cur].picks.has(n) ? ' p0' : ''); if (mk[n]) c.dataset.d = mk[n]; else delete c.dataset.d; });
+  $('pickBall').textContent = k; 
+  if (document.activeElement !== $('amt')) $('amt').value = t.amount; $('amt').disabled = t.placed;
+  const go = $('go'); go.disabled = !round || t.placed || round.phase !== 'pick';
+  go.textContent = !round ? '…' : t.placed ? (tickets.every(x => x.placed) ? '10 BETS PLACED' : 'BET PLACED') : 'BET';
+  const rows = k ? Object.keys(PAY[k]).map(Number).sort((a, b) => b - a) : [];
+  $('ptab').innerHTML = k ? '<tr><th>HITS</th><th>PAYOUT</th><th>ODDS</th></tr>' + rows.map(j => '<tr><td>' + j + '</td><td>' + fmt(Math.min(t.amount * PAY[k][j], MAX_PAYOUT)) + ' <small>(' + PAY[k][j] + 'x)</small></td><td>1:' + fmt(1 / pHits(k, j)) + '</td></tr>').join('') : '<tr><th>Pick numbers to see payouts</th></tr>';
+  $('rtp').textContent = k ? 'Return to player for ' + k + ' picks: ' + (rtpOf(k) * 100).toFixed(1) + '%' : '';
+  const sh = shownNums();
+  $('cnt').innerHTML = (round ? '#' + round.id + ' &nbsp; ' : '') + '<i>' + String(sh.length).padStart(2, '0') + '</i> / 20';
+  $('big').textContent = sh.length ? sh[sh.length - 1] : '–';
+  const bl = $('balls'); while (bl.children.length < 20) bl.appendChild(document.createElement('i'));
+  const mineSet = new Set(tickets.filter(x => x.placed).flatMap(x => [...x.picks]));
+  [...bl.children].forEach((e, i) => {
+    if (i < sh.length){ if (e.textContent !== String(sh[i])){ e.textContent = sh[i]; e.className = 'ball sm fly' + (mineSet.has(sh[i]) ? ' hit' : ''); } }
+    else if (e.textContent !== '' || !e.className){ e.textContent = ''; e.className = 'ball sm ph'; }
+  });
+  if (round && round.phase === 'draw') $('phase').textContent = 'Drawing…';
+  renderTab(false);
+}
+function ticketHTML(name, picks, bet, res, mine){
+  const sh = shownNums(), done = round && round.phase === 'result', win = done && res && res.pay > 0;
+  const tiles = picks.map(n => '<b class="tl' + (sh.includes(n) ? ' hit' : '') + '">' + n + '</b>').join('') + '<b class="tl em"></b>'.repeat(Math.max(0, 10 - picks.length));
+  const st = done ? (win ? '<span class="w">' + fmt(res.pay) + '</span>' : '<span></span>') : '<span class="wt">Waiting</span>';
+  return '<div class="tkt' + (win ? ' won' : '') + (mine ? ' mine' : '') + '"><div class="nm">' + name + '</div><div class="nums">' + tiles + '</div><div class="ft"><span>Bet ' + fmt(bet) + '</span>' + st + '</div></div>';
+}
+function renderTab(force){
+  const el = $('tc'); if (tab === 'fair' && !force) return;
+  if (tab === 'game'){
+    if (!round){ el.innerHTML = '<div class="note">Starting…</div>'; return; }
+    const mine = tickets.map((t, i) => t.placed ? ticketHTML('You · Bet ' + (i + 1), [...t.picks], t.amount, round.phase === 'result' ? payOf([...t.picks], round.drawn, t.amount) : null, true) : '').join('');
+    const placed = tickets.filter(t => t.placed);
+    const oth = round.others.map(o => ticketHTML(o.name + ' · simulated', o.picks, o.amount, round.phase === 'result' ? payOf(o.picks, round.drawn, o.amount) : null, false)).join('');
+    el.innerHTML = '<div class="cnts"><span>Round<b>#' + round.id + '</b></span><span>My tickets<b>' + placed.length + '</b></span><span>Staked<b>' + fmt(placed.reduce((q, t) => q + t.amount, 0)) + '</b></span><span>Players<b>' + (round.others.length + (placed.length ? 1 : 0)) + '</b></span></div>' +
+      (mine || '<div class="note">No bets in this round yet. Pick numbers and press BET to see your ticket here.</div>') +
+      '<div class="note">Other players below are simulated (not real people).</div>' + oth;
+  } else if (tab === 'hist'){
+    el.innerHTML = results.length ? results.map(r => '<div class="tkt"><div class="rid">' + SHIELD + '<div>' + r.id + '<small>' + r.time + '</small></div></div>' +
+      r.bets.map(b => '<div class="nm" style="margin-top:6px">Bet ' + (b.i + 1) + ' · ' + b.hits + ' hit' + (b.hits === 1 ? '' : 's') + '</div><div class="nums">' +
+        b.picks.map(n => '<b class="tl' + (r.drawn.includes(n) ? ' hit' : '') + '">' + n + '</b>').join('') + '</div><div class="ft"><span>Bet ' + fmt(b.amount) + '</span>' +
+        (b.pay ? '<span class="w">+' + fmt(b.pay) + ' (x' + b.mult + ')</span>' : '<span>No win</span>') + '</div>').join('') + '</div>').join('') : '<div class="note">Place a bet to see your history here.</div>';
+  } else if (tab === 'res'){
+    const row = (id, time, body) => '<div class="rrow"><div class="rid">' + SHIELD + '<div>' + id + (time ? '<small>' + time + '</small>' : '') + '</div></div>' + body + '</div>';
+    const grid = (arr, mine) => '<div class="rnum">' + arr.map(n => '<b' + (mine && mine.includes(n) ? ' class="hit"' : '') + '>' + n + '</b>').join('') + '</div>';
+    let h = '';
+    if (round && round.phase === 'pick') h += row(round.id, '', '<div class="wait">WAIT</div>');
+    else if (round && round.phase === 'draw'){ const sh = shownNums(); h += row(round.id, '', '<div class="rnum">' + sh.map(n => '<b>' + n + '</b>').join('') + '<b class="e"></b>'.repeat(20 - sh.length) + '</div>'); }
+    h += hist.map(r => row(r.id, r.time + (r.sim ? ' · sample' : ''), grid(r.drawn, r.mine))).join('') + (hist.some(r => r.sim) ? '<div class="note">Rounds marked "sample" are simulated demo data. Only your own rounds can be verified in the Fair check.</div>' : '');
+    el.innerHTML = h || '<div class="note">No rounds yet.</div>';
+  } else if (tab === 'stat'){
+    const cnt = Array(81).fill(0); hist.forEach(r => r.drawn.forEach(n => cnt[n]++));
+    const idx = [...Array(80).keys()].map(i => i + 1); if (statSort) idx.sort((a, b) => cnt[b] - cnt[a] || a - b);
+    const mx = Math.max(1, ...cnt);
+    el.innerHTML = '<div class="sh"><span>Last ' + hist.length + ' rounds</span><button class="srt" id="srt">Sort ' + (statSort ? '↓' : '≡') + '</button></div>' +
+      idx.map(n => '<div class="srow"><b class="sn">' + n + '</b><div class="sl"><i style="width:' + (cnt[n] / mx * 100) + '%"></i></div><span class="sc">' + cnt[n] + '</span></div>').join('');
+  } else {
+    el.innerHTML = '<div class="tkt"><div class="nm">Hash code for this round (published before the draw)</div><div class="mono">' + (round ? round.hash : '—') + '</div>' +
+      '<label for="cs">Client seed</label><input class="f" id="cs" value="' + clientSeed.replace(/"/g, '') + '"><div class="note">The 20 numbers are fixed before picks open. After the draw you get the Key and the Salt, and SHA-512 of Key + Salt must equal this hash.</div></div>' +
+      '<div class="tkt"><div class="nm">Verify a round</div>' + hist.map((r, i) => r.sim ? '' : '<button class="chip" data-i="' + i + '">#' + r.id + '</button>').join('') +
+      '<label for="vk">Key</label><input class="f" id="vk"><label for="vs">Salt</label><input class="f" id="vs"><label for="vc">Client seed used in that round</label><input class="f" id="vc">' +
+      '<button class="bet-btn" id="vb" style="font-size:1.2rem;padding:10px">CHECK RESULT</button><div class="note" id="vo"></div></div>';
+  }
+}
+$('tabs').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  tab = b.dataset.t; [...$('tabs').children].forEach(x => x.className = x === b ? 'on' : ''); renderTab(true);
+};
+$('tc').onclick = async e => {
+  if (e.target.closest('#srt')){ statSort = !statSort; return renderTab(true); }
+  const c = e.target.closest('[data-i]');
+  if (c){ const r = hist[+c.dataset.i]; $('vk').value = r.key; $('vs').value = r.salt; $('vc').value = r.c; $('vo').innerHTML = 'Hash published before that round:<br><span class="mono">' + r.hash + '</span>'; }
+  if (e.target.id === 'vb'){
+    const key = $('vk').value.trim(), salt = $('vs').value.trim(), cs = $('vc').value.trim();
+    if (!key || !salt) return void ($('vo').textContent = 'Fill in the Key and the Salt.');
+    const h = await sha512(key + salt), m = key.match(/^(\d+)_numbers_([\d,]+)_Keno_([0-9a-f]+)$/i);
+    let out = 'SHA-512 of Key + Salt:<br><span class="mono">' + h + '</span><br>Compare it with the hash code shown before that round.';
+    if (m && cs){ const d = await drawKeno(m[3], cs, parseInt(m[1])); out += '<br>Numbers rebuilt from the seed inside the Key: <b>' + (d.join(',') === m[2] ? 'match' : 'DO NOT match') + '</b>'; }
+    $('vo').innerHTML = out;
+  }
+};
+$('tc').oninput = e => { if (e.target.id === 'cs') clientSeed = e.target.value.trim() || 'skyline-client'; };
+
+/* ===== Bet controls ===== */
+
+$('amt').oninput = () => { tickets[cur].amount = Math.floor(parseFloat($('amt').value) * 100) / 100 || 0; };
+const stepOf = a => a >= 1000 ? 500 : a >= 100 ? 100 : a >= 20 ? 10 : 5;
+const setAmt = v => { const t = tickets[cur]; if (!t.placed){ t.amount = Math.max(5, Math.min(MAX_BET, v)); render(); } };
+$('minus').onclick = () => setAmt(tickets[cur].amount - stepOf(tickets[cur].amount));
+$('plus').onclick = () => setAmt(tickets[cur].amount + stepOf(tickets[cur].amount));
+$('x2').onclick = () => setAmt(tickets[cur].amount * 2);
+$('max').onclick = () => setAmt(Math.floor(balance));
+let mtab = 'r';
+function rulesHTML(){
+  const cols = [1,2,3,4,5,6,7,8,9,10], r = cols.map(k => rtpOf(k) * 100);
+  let t = '<div style="overflow-x:hidden"><table class="mt"><tr><th></th>' + cols.map(c => '<th>' + c + '</th>').join('') + '</tr>';
+  for (let h = 0; h <= 10; h++) t += '<tr><th>' + h + '</th>' + cols.map(c => '<td>' + (PAY[c][h] || '') + '</td>').join('') + '</tr>';
+  t += '<tr><th>RTP</th>' + r.map(x => '<td>' + x.toFixed(1) + '</td>').join('') + '</tr></table></div>';
+  return '<p><b>RTP:</b> between ' + Math.min(...r).toFixed(1) + '% and ' + Math.max(...r).toFixed(1) + '%, depending on how many numbers you pick (last row of the table, in %).</p>' +
+    '<p><b>Max win:</b> 100 000 coins per bet.</p>' +
+    '<p>Keno is a game where you bet on balls numbered 1 to 80 by choosing a combination of 1 to 10 numbers. In each round 20 of the 80 balls are drawn one after another by a random number generator.</p>' +
+    '<h3>How to play</h3><p>A round has 60 seconds for picking, then the draw. During the pick time:</p><p>- Choose your numbers<br>- Set the bet amount<br>- Press the BET button</p>' +
+    '<p>You can place up to 10 bets per round. Each bet is limited to 5 000 coins and all bets together to 10 000 coins per round. After you press BET, the board is cleared so you can add another bet. Clear removes the numbers you have selected.</p>' +
+    '<p>On the number board, HOT and COLD numbers are marked with a red and a blue dot after 3 finished rounds. Red numbers were drawn most often in this session and blue numbers have not been drawn for the longest time. They do not predict the next draw.</p>' +
+    '<h3>Payments</h3><p>Every winning combination has odds that are multiplied by your bet amount. The win depends on the number of numbers you picked (columns) and how many of them were drawn (rows).</p>' + t +
+    '<p>This is a play-money game that runs in your browser. In a real server version, bets accepted by the server would be settled even if you disconnect.</p>';
+}
+function fairHTML(){
+  const r = hist.find(x => !x.sim);
+  return '<h3>About fairness</h3><p>Before each round you get a Hash code, an encrypted text combination of a Key. The outcome of the round is decided before it starts and is only shown to you in coded form.</p>' +
+    '<p>After the round you get the Key and the Salt. Anyone can combine them and run SHA-512 to check that the result equals the Hash code published before the round. So the outcome could not change during the round.</p>' +
+    '<p><b>Salt</b> is a random sequence of letters and numbers.</p><p><b>Key</b> is a text of four parts: the round ID, the outcome numbers, the word Keno, and a random seed. Format: <span class="mono">897321642_numbers_5,17,...,63_Keno_seed</span></p>' +
+    '<p>Hash code = SHA-512 of the Key followed directly by the Salt, written in upper case. You can check it on any site that calculates SHA-512, or in the Fair tab.</p>' +
+    '<p>The 20 numbers are also built from the seed inside the Key plus your client seed (HMAC-SHA256, with a bias-free shuffle), so the verifier can rebuild them and compare.</p>' +
+    (r ? '<p>Last finished round:</p><div class="mono">Key: ' + r.key + '</div><div class="mono">Salt: ' + r.salt + '</div><div class="mono">Hash: ' + r.hash + '</div>' : '<p>Finish a round to see a real Key, Salt and Hash here.</p>');
+}
+function paintModal(){ $('mr').className = mtab === 'r' ? 'on' : ''; $('mf').className = mtab === 'f' ? 'on' : ''; $('mb').innerHTML = mtab === 'r' ? rulesHTML() : fairHTML(); $('mb').scrollTop = 0; }
+$('help').onclick = () => { mtab = 'r'; $('modal').hidden = false; paintModal(); };
+$('mr').onclick = () => { mtab = 'r'; paintModal(); }; $('mf').onclick = () => { mtab = 'f'; paintModal(); };
+$('mx').onclick = () => { $('modal').hidden = true; };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('modal').hidden = true; });
+$('cl').onclick = () => { if (!tickets[cur].placed){ tickets[cur].picks.clear(); render(); } };
+$('qp').onclick = () => {
+  const t = tickets[cur]; if (t.placed) return;
+  const k = t.picks.size || 10; t.picks.clear(); while (t.picks.size < k) t.picks.add(1 + rint(80)); render();
+};
+$('go').onclick = () => {
+  if (!round || round.phase !== 'pick') return;
+  const t = tickets[cur], err = checkBet(cur, t);
+  if (err) return msg(err, 'lose');
+  balance -= t.amount; t.placed = true; showBal();
+  const nxt = tickets.findIndex(x => !x.placed);
+  msg(nxt >= 0 ? 'Bet ' + (cur + 1) + ' placed. Choose numbers to add another bet.' : 'All ' + TICKETS + ' bets placed.');
+  if (nxt >= 0) cur = nxt;
+  render();
+};
+
+showBal(); seedHistory(); render(); prepare();
+</script>
+<script src="/static/online-bridge.js"></script></body>
+</html>

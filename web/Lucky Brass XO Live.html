@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script id="tg-online-seed">(function(){var q=new URLSearchParams(location.search),room=q.get('room');window.__TG_ONLINE_ROOM=!!room;if(!room)return;var seed=2166136261;for(var c of room)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;Math.random=function(){seed+=0x6D2B79F5;var t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}})();</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lucky Brass XO Live</title>
+<meta name="claude:search" content="Two-player online XO (tic-tac-toe) with stake rooms of 10, 20, 50 and 100 Birr. Join a waiting table or create one, take turns against a real opponent with a 20 second move timer, winner takes both stakes. Play-money wallet, dark navy and gold look.">
+<link href="https://fonts.googleapis.com/css2?family=Limelight&family=DM+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#070b14;--pan:#0e1422;--pan2:#151c2e;--gold:#f5b81c;--cyan:#22d3ee;--green:#22c55e;--red:#ef4444;--tx:#e8ecf5;--mu:#8a94ab;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:13px 'DM Sans',system-ui,sans-serif;min-height:100vh}
+#app{max-width:480px;margin:0 auto;padding:12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.logo{font-family:'Limelight',Georgia,serif;font-size:19px;color:var(--gold)}.logo i{font-style:normal;color:var(--cyan)}
+.pill{border:1px solid #2a3350;background:var(--pan);border-radius:999px;padding:5px 12px;font-weight:700;white-space:nowrap}
+.hero{display:flex;align-items:center;gap:8px;margin:0 0 2px}
+.hero h2{flex:1;margin:0;text-align:center;color:var(--gold);font-size:16px;padding-right:56px}
+.home,.back{background:var(--pan);border:1px solid #2a3350;color:var(--tx);border-radius:10px;padding:5px 10px;font:700 11px 'DM Sans',sans-serif;cursor:pointer}
+.sub{text-align:center;color:var(--mu);margin:0 0 10px;font-size:11px}
+.rooms{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-width:340px;margin:0 auto}
+.room{background:var(--pan);border:1px solid #232c45;border-radius:12px;padding:6px 4px;text-align:center;color:var(--tx);font:inherit;cursor:pointer}
+.ic{width:26px;height:26px;border-radius:50%;margin:0 auto 2px;display:grid;place-items:center;font-size:13px}
+.amt{font-family:'Limelight',Georgia,serif;font-size:15px;line-height:1.1}
+.mu{color:var(--mu);font-size:9px}.mu b{color:var(--tx)}
+.dv{height:1px;background:#232c45;margin:3px 20px}.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:4px}
+.tag{display:inline-block;margin:3px 0;border-radius:999px;padding:1px 6px;font-weight:700;font-size:9px;background:#0c2e1a;color:var(--green);border:1px solid #14532d}
+.chips{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:8px 0}
+.chip{border:1px solid;border-radius:999px;padding:4px 10px;font-weight:700;font-size:12px}
+.c1{color:var(--gold);border-color:#6b5513;background:#2a2209}.c2{color:var(--cyan);border-color:#0e5a68;background:#082a31}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:300px;margin:14px auto}
+.cell{aspect-ratio:1;border:1px solid #232c45;border-radius:14px;background:var(--pan);font:400 48px 'Limelight',Georgia,serif;color:var(--tx);cursor:pointer;padding:0}
+.cell:disabled{cursor:default}
+.cell.X{color:var(--cyan)}.cell.O{color:var(--gold)}.cell.w{background:#1d2a1d;border-color:var(--green)}
+.cell.can:hover{background:var(--pan2)}
+.banner{text-align:center;border-radius:14px;padding:10px;font-weight:700;background:#1d1a08;border:1px solid var(--gold);color:var(--gold);margin:6px 0}
+.banner.w{background:#0c2e1a;border-color:var(--green);color:var(--green)}.banner.l{background:#33120f;border-color:#7f1d1d;color:#f87171}
+.cta{display:block;width:100%;max-width:300px;margin:10px auto 0;padding:12px;border:0;border-radius:14px;background:linear-gradient(90deg,#ffd000,#ff9500);color:#1a1200;font:700 14px 'DM Sans',sans-serif;cursor:pointer}
+.cta.g{background:var(--pan);color:var(--tx);border:1px solid #2a3350}
+.msg{text-align:center;color:#f87171;min-height:16px;margin-top:6px}
+.spin{width:34px;height:34px;border:3px solid #232c45;border-top-color:var(--gold);border-radius:50%;margin:20px auto 8px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.cust{display:flex;gap:6px;max-width:340px;margin:12px auto 0}.cust input{flex:1;min-width:0;background:var(--pan);border:1px solid #2a3350;border-radius:10px;color:var(--tx);padding:9px 10px;font:inherit}
+.cust .cta{margin:0;width:auto;max-width:none;padding:9px 14px}
+.lst{max-width:340px;margin:10px auto 0}.lst h3{font-size:11px;color:var(--mu);margin:0 0 4px;font-weight:600}
+.tb{display:flex;justify-content:space-between;width:100%;background:var(--pan);border:1px solid #232c45;border-radius:10px;color:var(--tx);padding:8px 10px;margin-bottom:4px;font:700 12px 'DM Sans',sans-serif;cursor:pointer}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body>
+<a id="mygames-back" href="/" aria-label="Back to MYGAMES" style="position:fixed;top:6px;top:calc(env(safe-area-inset-top, 0px) + 6px);left:6px;left:calc(env(safe-area-inset-left, 0px) + 6px);z-index:2147483647;display:grid;place-items:center;width:24px;height:24px;min-height:24px;padding:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(5,15,32,.58);color:#fff;font:600 15px/1 system-ui,Segoe UI,sans-serif;text-decoration:none;box-shadow:0 1px 5px rgba(0,0,0,.2);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)">←</a>
+
+<div id="app"></div>
+<script>
+(function(){
+var STAKES=[10,20,50,100],ICON=['🎯','🕹️','💎','👑'],COL=['#f5b81c','#4ade80','#38bdf8','#d946ef'];
+var MOVE_T=20000,WAIT_T=45000,BOT_AFTER=8000;
+var app=document.getElementById('app'),db=null,uid=null,unsubG=null,unsubW=null;
+var S={screen:'lobby',i:0,st:10,amt:'',wallet:500,paid:{},G:null,wq:[],waitStart:0,msg:''};
+try{var w=parseInt(localStorage.getItem('bb-wallet'),10);if(w>=0)S.wallet=w;S.paid=JSON.parse(localStorage.getItem('xo-paid')||'{}')}catch(e){}
+function save(){try{localStorage.setItem('bb-wallet',S.wallet);localStorage.setItem('xo-paid',JSON.stringify(S.paid))}catch(e){}}
+var L=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+function winLine(b){for(var i=0;i<8;i++){var l=L[i];if(b[l[0]]!=='-'&&b[l[0]]===b[l[1]]&&b[l[1]]===b[l[2]])return l}return null}
+function result(b){var l=winLine(b);if(l)return b[l[0]];return b.indexOf('-')<0?'D':''}
+function put(b,c,m){return b.slice(0,c)+m+b.slice(c+1)}
+function other(m){return m==='X'?'O':'X'}
+function head(){return '<header><div class="logo">LUCKY BRASS <i>XO</i></div><div class="pill">👛 '+S.wallet+' Birr</div></header>'}
+function waitingCount(i){var now=Date.now();return S.wq.filter(function(x){return x.stake===STAKES[i]&&x.p1!==uid&&now-x.created<WAIT_T}).length}
+
+function lobby(){
+  var h=head()+'<div class="hero"><button class="home" data-a="home">‹ Home</button><h2>Choose your stake</h2></div><p class="sub">Pick a stake or set your own amount. Winner takes both stakes.</p><div class="rooms">';
+  STAKES.forEach(function(st,i){var n=waitingCount(i);
+    h+='<button class="room" data-a="room" data-i="'+i+'"><div class="ic" style="background:'+COL[i]+';box-shadow:0 0 22px '+COL[i]+'99">'+ICON[i]+'</div><div class="amt" style="color:'+COL[i]+'">'+st+'</div><div class="mu">BIRR</div><div class="dv"></div>'+
+      '<div class="mu"><span class="dot"></span>'+n+' waiting</div><div class="mu" style="margin-top:3px">🏆 <b>'+st*2+'</b> ETB</div><span class="tag">● '+(n?'Join a table':'Open a table')+'</span></button>'});
+  var now=Date.now(),open=S.wq.filter(function(x){return x.p1!==uid&&now-x.created<WAIT_T&&STAKES.indexOf(x.stake)<0}).sort(function(a,b){return a.stake-b.stake}).slice(0,6);
+  h+='</div><div class="cust"><input id="amt" type="text" inputmode="numeric" placeholder="Your own amount (min 5)" aria-label="Custom stake in Birr" value="'+S.amt+'"><button class="cta" data-a="custom">Create table</button></div>';
+  if(open.length){h+='<div class="lst"><h3>Open tables from other players</h3>';open.forEach(function(x){h+='<button class="tb" data-a="tbl" data-s="'+x.stake+'"><span>'+x.stake+' Birr table</span><span>🏆 '+x.stake*2+' · Join</span></button>'});h+='</div>'}
+  return h+'<div class="msg">'+S.msg+'</div>'}
+function waitScreen(){
+  var el=Date.now()-S.waitStart,left=Math.max(0,Math.ceil((WAIT_T-el)/1000));
+  return head()+'<div class="hero"><b style="flex:1;text-align:center;color:var(--gold)">'+S.st+' Birr table</b></div><div class="spin"></div><div class="sub">Looking for an opponent… '+left+'s</div>'+
+    (el>BOT_AFTER?'<button class="cta" data-a="bot">Play against a bot instead</button>':'')+'<button class="cta g" data-a="cancel">Cancel and get my stake back</button><div class="msg">'+S.msg+'</div>'}
+function gameScreen(){
+  var G=S.G,line=winLine(G.board),over=G.status==='done',my=G.turn===G.mine&&!over;
+  var left=Math.max(0,Math.ceil((MOVE_T-(Date.now()-G.moveAt))/1000));
+  var h=head()+'<div class="chips"><span class="chip c1">'+G.stake+' ETB each</span><span class="chip c2">🏆 '+G.stake*2+' ETB</span><span class="chip c1">You: '+G.mine+'</span></div>';
+  if(over){var win=G.winner===G.mine,dr=G.winner==='D';
+    h+='<div class="banner '+(dr?'':win?'w':'l')+'">'+(dr?'Draw. Stake refunded.':win?'🎉 You won '+G.stake*2+' Birr'+(G.timeout?' (opponent ran out of time)':''):'You lost'+(G.timeout?' (time ran out)':'')+'. Better luck next round.')+'</div>'}
+  else h+='<div class="banner">'+(my?'Your turn · '+left+'s':'Opponent’s turn · '+left+'s')+(G.vs==='bot'?' (bot)':'')+'</div>';
+  h+='<div class="board">';
+  for(var c=0;c<9;c++){var v=G.board[c];
+    h+='<button class="cell '+(v==='-'?(my?'can':''):v)+(line&&line.indexOf(c)>-1?' w':'')+'" data-a="mv" data-c="'+c+'"'+(v!=='-'||!my?' disabled':'')+' aria-label="Cell '+(c+1)+'">'+(v==='-'?'':v)+'</button>'}
+  h+='</div>';
+  if(over)h+='<button class="cta" data-a="again">Play again · '+G.stake+' Birr</button><button class="cta g" data-a="lobby">Back to lobby</button>';
+  return h+'<div class="msg">'+S.msg+'</div>'}
+
+var sig='';
+function draw(force){
+  tick();
+  if(!force&&document.activeElement&&document.activeElement.id==='amt')return;
+  var G=S.G,sg=[S.screen,S.wallet,S.msg,S.wq.length,(S.screen==='lobby'?0:Math.floor(Date.now()/1000)),G?G.board+G.turn+G.status+G.winner:''].join('~');
+  if(sg===sig&&!force)return;sig=sg;
+  app.innerHTML=S.screen==='lobby'?lobby():S.screen==='wait'?waitScreen():gameScreen()}
+
+function settle(){var G=S.G;if(!G||G.status!=='done'||S.paid[G.id])return;S.paid[G.id]=1;
+  if(G.winner==='D')S.wallet+=G.stake;else if(G.winner===G.mine)S.wallet+=G.stake*2;save()}
+function tick(){
+  var G=S.G,now=Date.now();
+  if(S.screen==='wait'&&now-S.waitStart>WAIT_T){cancel('No opponent found. Your stake was refunded.');return}
+  if(G&&G.status==='playing'&&now-G.moveAt>MOVE_T){
+    if(G.vs==='bot'){G.status='done';G.winner=G.turn===G.mine?other(G.mine):G.mine;G.timeout=true}
+    else if(G.turn!==G.mine&&db){G.moveAt=now;try{db.doc('xo/'+G.id).update({status:'done',winner:G.mine,timeout:true})}catch(e){}}}
+  settle()}
+
+function detach(){if(unsubG){try{unsubG()}catch(e){}unsubG=null}}
+async function cancel(msg){
+  var G=S.G;detach();
+  if(G&&G.vs==='human'&&db){try{await db.doc('xo/'+G.id).update({status:'cancelled'})}catch(e){}}
+  if(S.screen==='wait'){S.wallet+=S.st;save()}
+  S.G=null;S.screen='lobby';S.msg=msg||'';draw(true)}
+function attach(id){
+  detach();
+  unsubG=db.doc('xo/'+id).onSnapshot(function(sn){var x=sn.data();if(!x)return;
+    if(x.status==='cancelled'&&S.screen==='wait')return;
+    S.G={vs:'human',id:id,stake:x.stake,mine:x.p1===uid?'X':'O',board:x.board,turn:x.turn,status:x.status,winner:x.winner,moveAt:x.moveAt,created:x.created,timeout:!!x.timeout};
+    if(x.status==='playing'||x.status==='done')S.screen='game';
+    draw()},function(){})}
+async function find(st){
+  if(S.wallet<st){S.msg='Not enough Birr for this table.';draw(true);return}
+  S.wallet-=st;save();S.st=st;S.screen='wait';S.waitStart=Date.now();S.G=null;S.msg='';draw(true);
+  if(!db)return;
+  try{
+    var snap=await db.collection('xo').where('status','==','waiting').get(),now=Date.now(),
+      cand=snap.docs.filter(function(d){var x=d.data();return x&&x.stake===st&&x.p1!==uid&&now-x.created<WAIT_T});
+    for(var k=0;k<cand.length;k++){var ref=db.doc('xo/'+cand[k].id);
+      var cur=await ref.get();if(!cur.exists||cur.data().status!=='waiting')continue;
+      await ref.update({p2:uid,status:'playing',moveAt:Date.now()});
+      var chk=await ref.get();if(chk.data().p2===uid){attach(cand[k].id);return}}
+    var nr=db.collection('xo').doc();
+    await nr.set({stake:st,p1:uid,p2:'',board:'---------',turn:'X',status:'waiting',winner:'',created:Date.now(),moveAt:Date.now()});
+    attach(nr.id)}
+  catch(e){S.wallet+=st;save();S.screen='lobby';S.msg='Could not reach the table server. Stake refunded.';draw(true)}}
+async function toBot(){
+  var G=S.G;detach();
+  if(G&&G.vs==='human'&&db){try{await db.doc('xo/'+G.id).update({status:'cancelled'})}catch(e){}}
+  S.G={vs:'bot',id:'bot'+Date.now(),stake:S.st,mine:Math.random()<.5?'X':'O',board:'---------',turn:'X',status:'playing',winner:'',moveAt:Date.now()};
+  S.screen='game';draw(true);if(S.G.mine==='O')setTimeout(botMove,700)}
+function botMove(){
+  var G=S.G;if(!G||G.vs!=='bot'||G.status!=='playing'||G.turn===G.mine)return;
+  var b=G.board,m=G.turn,o=other(m),free=[],best=-1;
+  for(var c=0;c<9;c++)if(b[c]==='-')free.push(c);
+  [m,o].forEach(function(p){if(best>-1)return;free.forEach(function(c){if(best<0&&winLine(put(b,c,p)))best=c})});
+  if(best<0)best=b[4]==='-'?4:free[Math.floor(Math.random()*free.length)];
+  apply(best,m);draw(true)}
+function apply(c,m){
+  var G=S.G;G.board=put(G.board,c,m);var r=result(G.board);G.turn=other(m);G.moveAt=Date.now();
+  if(r){G.status='done';G.winner=r}}
+function move(c){
+  var G=S.G;if(!G||G.status!=='playing'||G.turn!==G.mine||G.board[c]!=='-')return;
+  var m=G.mine;apply(c,m);
+  if(G.vs==='bot'){draw(true);setTimeout(botMove,600);return}
+  var u={board:G.board,turn:G.turn,moveAt:G.moveAt};if(G.status==='done')u.winner=G.winner,u.status='done';
+  try{db.doc('xo/'+G.id).update(u)}catch(e){S.msg='Move not sent. Check your connection.'}
+  draw(true)}
+
+app.addEventListener('click',function(e){
+  var b=e.target.closest('[data-a]');if(!b)return;var a=b.dataset.a;S.msg='';
+  if(a==='room')find(STAKES[+b.dataset.i]);
+  else if(a==='tbl')find(+b.dataset.s);
+  else if(a==='custom'){var v=parseInt(S.amt,10);if(!(v>=5))S.msg='Minimum stake is 5 Birr.';else if(v>S.wallet)S.msg='Not enough Birr.';else if(v>100000)S.msg='Maximum stake is 100000 Birr.';else{find(v);return}draw(true)}
+  else if(a==='home'||a==='lobby'){detach();S.G=null;S.screen='lobby';draw(true)}
+  else if(a==='cancel')cancel('');
+  else if(a==='bot')toBot();
+  else if(a==='again'){var s=S.st;detach();S.G=null;find(s)}
+  else if(a==='mv')move(+b.dataset.c);
+});
+app.addEventListener('input',function(e){if(e.target.id==='amt'){S.amt=e.target.value.replace(/\D/g,'').slice(0,6)}});
+window.addEventListener('tg-game-state',function(ev){var x=ev.detail;if(!x||x.kind!=='xo')return;var q=new URLSearchParams(location.search),pid=q.get('pid'),player=(x.players||[]).find(function(v){return v.id===pid}),winner=x.winner_id?(x.players||[]).find(function(v){return v.id===x.winner_id}):null;S.st=parseInt(x.stake,10)||0;S.G={vs:'python',id:q.get('room')||'room',stake:S.st,mine:player?player.mark:'X',board:x.board,turn:x.turn,status:x.status,winner:winner?winner.mark:(x.status==='done'?'D':''),moveAt:Date.now(),timeout:false};S.screen='game';draw(true)});if(window.__TG_ONLINE_ROOM){S.screen='wait';S.msg='Waiting for the room to connect';draw(true)}else{draw(true)};setInterval(function(){draw()},300);
+(async function(){try{if(window.claude&&claude.use){var u=await claude.use('user');if(u)uid=await u.id();db=await claude.use('db')}}catch(e){}
+  if(!uid){try{uid=localStorage.getItem('bb-uid');if(!uid){uid='p'+Math.random().toString(36).slice(2,9);localStorage.setItem('bb-uid',uid)}}catch(e){uid='p'+Math.random().toString(36).slice(2,9)}}
+  if(db){try{unsubW=db.collection('xo').where('status','==','waiting').onSnapshot(function(sn){S.wq=sn.docs.map(function(d){return d.data()}).filter(Boolean);draw()},function(){})}catch(e){}}})();
+})();
+</script>
+<script src="/static/online-bridge.js"></script></body>
+</html>

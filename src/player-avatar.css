@@ -1,3 +1,0 @@
-.player-avatar{position:relative;display:grid;place-items:center;flex:0 0 auto;overflow:hidden;width:38px;height:38px;border:1px solid #ffffff22;border-radius:50%;background:linear-gradient(145deg,#33475c,#182536);color:#e8f1fa;font-size:12px;font-weight:800;line-height:1;text-transform:uppercase}
-.player-avatar-fallback{display:grid;place-items:center;width:100%;height:100%}
-.player-avatar>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
