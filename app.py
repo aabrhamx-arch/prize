@@ -10,12 +10,14 @@ import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qsl
+from decimal import Decimal
 
 from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
+from storage import RoomStore
 
 APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
@@ -23,6 +25,7 @@ load_dotenv(APP_DIR / ".env")
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 OWNER_ID = os.getenv("OWNER_TELEGRAM_ID", "").strip()
 APP_ENV = os.getenv("APP_ENV", "development").lower()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 # Game-specific room settings shown before a match starts.
 GAME_CONFIG = {
@@ -80,6 +83,61 @@ class Room:
     input_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 rooms: dict[str, Room] = {}
+room_store = RoomStore(DATABASE_URL) if DATABASE_URL else None
+
+
+def room_record(room: Room) -> dict:
+    return {
+        "code": room.code,
+        "game_id": room.game_id,
+        "host_id": room.host_id,
+        "mode": room.mode,
+        "stake": room.stake,
+        "option": room.option,
+        "private": room.private,
+        "max_players": room.max_players,
+        "created_at": room.created_at,
+        "status": room.status,
+        "players": [
+            {"player_id": p.player_id, "name": p.name, "seat": p.seat, "token": p.token}
+            for p in room.players
+        ],
+        "state": room.state,
+    }
+
+
+async def persist_room(room: Room) -> None:
+    if room_store:
+        await room_store.save_room(room_record(room))
+
+
+@app.on_event("startup")
+async def initialize_room_database():
+    if not room_store:
+        return
+    await room_store.connect()
+    for saved in await room_store.load_rooms():
+        room = Room(
+            code=saved["code"],
+            game_id=saved["game_id"],
+            host_id=saved["host_id"],
+            mode=saved["mode"],
+            stake=saved["stake"],
+            option=saved["option"],
+            private=saved["private"],
+            max_players=saved["max_players"],
+            created_at=saved["created_at"],
+            status=saved["status"],
+            players=[Player(**player) for player in saved["players"]],
+            state=saved["state"],
+        )
+        rooms[room.code] = room
+
+
+@app.on_event("shutdown")
+async def close_room_database():
+    if room_store:
+        await room_store.close()
 
 class RoomCreate(BaseModel):
     game_id: str
@@ -88,6 +146,55 @@ class RoomCreate(BaseModel):
     option: str
     private: bool = False
     max_players: int = Field(ge=2, le=20)
+
+
+class MemberInput(BaseModel):
+    telegram_id: str = Field(min_length=3, max_length=32)
+    name: str = Field(min_length=1, max_length=80)
+    username: str = Field(default="", max_length=80)
+
+
+class BalanceAdjustment(BaseModel):
+    amount: Decimal = Field(gt=0, le=Decimal("10000000"))
+    direction: str
+    reason: str = Field(min_length=2, max_length=240)
+
+
+class PartnerInput(BaseModel):
+    telegram_id: str = Field(min_length=3, max_length=32)
+    name: str = Field(min_length=1, max_length=80)
+    role: str
+
+
+class GameControlInput(BaseModel):
+    enabled: bool
+    maintenance_message: str = Field(default="In maintenance", max_length=240)
+
+
+class TelebirrInput(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    number: str = Field(min_length=6, max_length=24)
+
+
+class AdInput(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(default="", max_length=500)
+    image_url: str = Field(default="", max_length=1000)
+    target_url: str = Field(default="", max_length=1000)
+
+
+class WalletRequest(BaseModel):
+    amount: Decimal = Field(gt=0, le=Decimal("10000000"))
+    reference: str = Field(default="", max_length=160)
+    phone: str = Field(default="", max_length=24)
+
+
+class PaymentDecision(BaseModel):
+    approve: bool
+
+
+class AdToggle(BaseModel):
+    active: bool
 
 
 def verify_telegram_init_data(raw: str) -> dict:
@@ -111,7 +218,8 @@ def verify_telegram_init_data(raw: str) -> dict:
         raise HTTPException(status_code=401, detail="Telegram session expired. Reopen the game.")
     if not user.get("id"):
         raise HTTPException(status_code=401, detail="Telegram user is missing.")
-    return {"id": str(user["id"]), "name": user.get("username") or user.get("first_name") or "Player"}
+    return {"id": str(user["id"]), "name": user.get("username") or user.get("first_name") or "Player",
+            "username": user.get("username") or ""}
 
 
 def actor(request: Request) -> dict:
@@ -122,7 +230,7 @@ def actor(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Telegram authentication is required.")
     player_id = request.headers.get("x-player-id") or "guest-" + secrets.token_hex(5)
     name = request.headers.get("x-player-name") or "Guest"
-    return {"id": player_id[:80], "name": name[:40]}
+    return {"id": player_id[:80], "name": name[:40], "username": ""}
 
 
 def is_owner(request: Request) -> dict:
@@ -131,6 +239,35 @@ def is_owner(request: Request) -> dict:
     user = actor(request)
     if user["id"] != OWNER_ID:
         raise HTTPException(status_code=403, detail="Only the bot owner can open this page.")
+    return user
+
+
+def require_store() -> RoomStore:
+    if not room_store:
+        raise HTTPException(status_code=503, detail="Wallet and owner controls require the Neon DATABASE_URL setting.")
+    return room_store
+
+
+async def game_controls() -> dict[str, dict]:
+    return await room_store.game_controls() if room_store else {}
+
+
+async def ensure_game_enabled(game_id: str) -> None:
+    if game_id not in GAME_CONFIG:
+        raise HTTPException(status_code=404, detail="Unknown game.")
+    control = (await game_controls()).get(game_id, {})
+    if control.get("enabled", True) is False:
+        raise HTTPException(status_code=423, detail=control.get("maintenance_message") or "In maintenance")
+
+
+async def require_payment_role(request: Request, kind: str) -> dict:
+    user = actor(request)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        return user
+    role = await require_store().partner_role(user["id"])
+    required = "payment_approver" if kind == "deposit" else "withdraw_approver"
+    if role != required:
+        raise HTTPException(status_code=403, detail="This partner account does not have permission for this request type.")
     return user
 
 
@@ -158,41 +295,122 @@ def new_player_token() -> str:
 
 
 @app.get("/api/health")
-def health():
-    return {"status": "ok", "online_auth": bool(BOT_TOKEN), "owner_configured": bool(OWNER_ID)}
+async def health():
+    database = "not_configured"
+    if room_store:
+        database = "connected" if await room_store.healthcheck() else "unavailable"
+    return {
+        "status": "ok" if database in {"connected", "not_configured"} else "degraded",
+        "database": database,
+        "online_auth": bool(BOT_TOKEN),
+        "owner_configured": bool(OWNER_ID),
+    }
 
 @app.get("/api/games")
-def list_games():
-    return [{"id": key, **value, "color": GAME_COLORS[key], "online_ready": key in ONLINE_READY} for key, value in GAME_CONFIG.items()]
+async def list_games():
+    controls = await game_controls()
+    return [{"id": key, **value, "color": GAME_COLORS[key], "online_ready": key in ONLINE_READY,
+             "enabled": controls.get(key, {}).get("enabled", True),
+             "maintenance_message": controls.get(key, {}).get("maintenance_message", "In maintenance")}
+            for key, value in GAME_CONFIG.items()]
+
+
+@app.get("/api/me")
+async def member_profile(request: Request):
+    user = actor(request)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        return {"role": "owner", "name": user["name"], "balance": None, "locked": 0}
+    store = require_store()
+    member = await store.ensure_member(user["id"], user["name"], user.get("username", ""))
+    partner_role = await store.partner_role(user["id"])
+    return {"role": partner_role or "member", **member}
+
+
+@app.get("/api/public/payment-settings")
+async def public_payment_settings():
+    return await require_store().payment_settings()
+
+
+@app.get("/api/public/ads")
+async def public_ads():
+    return await require_store().list_ads(active_only=True)
+
+
+@app.post("/api/wallet/deposits")
+async def request_deposit(data: WalletRequest, request: Request):
+    user = actor(request)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        raise HTTPException(status_code=403, detail="Owner accounts do not use the player wallet.")
+    if not data.reference.strip():
+        raise HTTPException(status_code=400, detail="Enter the TeleBirr transaction reference.")
+    if data.amount < Decimal("50"):
+        raise HTTPException(status_code=400, detail="The minimum deposit is Br 50.")
+    store = require_store()
+    await store.ensure_member(user["id"], user["name"], user.get("username", ""))
+    try:
+        return await store.create_payment(user["id"], "deposit", data.amount.quantize(Decimal("0.01")), reference=data.reference.strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if "already" in str(exc) else 400, detail=str(exc))
+
+
+@app.post("/api/wallet/withdrawals")
+async def request_withdrawal(data: WalletRequest, request: Request):
+    user = actor(request)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        raise HTTPException(status_code=403, detail="Owner accounts do not use the player wallet.")
+    if not data.phone.strip():
+        raise HTTPException(status_code=400, detail="Enter the TeleBirr number to receive the withdrawal.")
+    if data.amount < Decimal("100"):
+        raise HTTPException(status_code=400, detail="The minimum withdrawal is Br 100.")
+    store = require_store()
+    await store.ensure_member(user["id"], user["name"], user.get("username", ""))
+    try:
+        return await store.create_payment(user["id"], "withdraw", data.amount.quantize(Decimal("0.01")), phone=data.phone.strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/wallet/history")
+async def member_history(request: Request):
+    user = actor(request)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        raise HTTPException(status_code=403, detail="Owner accounts do not use the player wallet.")
+    store = require_store()
+    await store.ensure_member(user["id"], user["name"], user.get("username", ""))
+    requests = await store.payment_requests(user_id=user["id"], limit=100)
+    ledger = await store.ledger_history(limit=100, telegram_id=user["id"])
+    return {"requests": requests, "ledger": ledger}
 
 @app.get("/api/rooms")
-def list_rooms(game_id: str):
-    if game_id not in GAME_CONFIG:
-        raise HTTPException(status_code=404, detail="Unknown game.")
+async def list_rooms(game_id: str):
+    await ensure_game_enabled(game_id)
     return [room_view(r) for r in rooms.values() if r.game_id == game_id and r.status == "waiting" and not r.private]
 
 @app.get("/api/rooms/{code}")
-def get_room(code: str):
+async def get_room(code: str):
     room = rooms.get(code.upper())
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
+    await ensure_game_enabled(room.game_id)
     return room_view(room)
 
 @app.post("/api/rooms")
 async def create_room(data: RoomCreate, request: Request):
-    if data.game_id not in GAME_CONFIG:
-        raise HTTPException(status_code=404, detail="Unknown game.")
+    await ensure_game_enabled(data.game_id)
+    user = actor(request)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        raise HTTPException(status_code=403, detail="The owner manages games from the owner page and cannot join a game.")
     config = GAME_CONFIG[data.game_id]
     if data.mode not in config["modes"] or data.stake not in config["stakes"] or data.option not in config["options"]:
         raise HTTPException(status_code=400, detail="Choose one of the available game settings.")
     if not config["min"] <= data.max_players <= config["max"]:
         raise HTTPException(status_code=400, detail="Invalid player count for this game.")
-    user = actor(request)
     code = new_code()
     player_token = new_player_token()
     seats = config.get("seats", [f"Player {i}" for i in range(1, data.max_players + 1)])
     room = Room(code, data.game_id, user["id"], data.mode, data.stake, data.option, data.private, data.max_players)
     room.players.append(Player(user["id"], user["name"], seats[0], player_token))
+    await persist_room(room)
     rooms[code] = room
     return {**room_view(room), "player_token": player_token, "player_id": user["id"]}
 
@@ -202,6 +420,9 @@ async def join_room(code: str, request: Request):
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
     user = actor(request)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        raise HTTPException(status_code=403, detail="The owner manages games from the owner page and cannot join a game.")
+    await ensure_game_enabled(room.game_id)
     for player in room.players:
         if player.player_id == user["id"]:
             return {**room_view(room), "player_token": player.token, "player_id": player.player_id}
@@ -212,6 +433,11 @@ async def join_room(code: str, request: Request):
     seats = GAME_CONFIG[room.game_id].get("seats", [f"Player {i}" for i in range(1, room.max_players + 1)])
     token = new_player_token()
     room.players.append(Player(user["id"], user["name"], seats[len(room.players)], token))
+    try:
+        await persist_room(room)
+    except Exception:
+        room.players.pop()
+        raise
     return {**room_view(room), "player_token": token, "player_id": user["id"]}
 
 @app.post("/api/rooms/{code}/start")
@@ -219,7 +445,10 @@ async def start_room(code: str, request: Request):
     room = rooms.get(code.upper())
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
+    await ensure_game_enabled(room.game_id)
     user = actor(request)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        raise HTTPException(status_code=403, detail="The owner manages games and cannot play.")
     if user["id"] != room.host_id:
         raise HTTPException(status_code=403, detail="Only the room creator can start it.")
     if len(room.players) < GAME_CONFIG[room.game_id]["min"]:
@@ -229,6 +458,7 @@ async def start_room(code: str, request: Request):
         room.state = {"kind": "xo", "board": "---------", "turn": "X", "turn_player_id": room.players[0].player_id,
                       "status": "playing", "winner_id": None, "stake": room.stake,
                       "players": [{"id": p.player_id, "name": p.name, "mark": "X" if i == 0 else "O"} for i, p in enumerate(room.players[:2])]}
+    await persist_room(room)
     await broadcast(room, {"type": "room_started", "room": room_view(room)})
     if room.game_id == "xo":
         await broadcast(room, {"type": "game_state", "state": room.state})
@@ -251,6 +481,14 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
     if not room or not player:
         await websocket.close(code=4403)
         return
+    try:
+        await ensure_game_enabled(room.game_id)
+    except HTTPException:
+        await websocket.close(code=1013, reason="In maintenance")
+        return
+    if OWNER_ID and player.player_id == OWNER_ID:
+        await websocket.close(code=4403, reason="Owner accounts cannot play")
+        return
     await websocket.accept()
     room.sockets.add(websocket)
     await websocket.send_json({"type": "room", "room": room_view(room)})
@@ -259,6 +497,12 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
     await broadcast(room, {"type": "room", "room": room_view(room)})
     try:
         while True:
+            try:
+                await ensure_game_enabled(room.game_id)
+            except HTTPException:
+                await websocket.close(code=1013, reason="In maintenance")
+                room.sockets.discard(websocket)
+                break
             message = await websocket.receive_json()
             if not isinstance(message, dict) or len(json.dumps(message)) > 12000:
                 continue
@@ -267,6 +511,7 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
                 if player.player_id != room.host_id:
                     continue
                 room.state = message.get("state") if isinstance(message.get("state"), dict) else None
+                await persist_room(room)
                 await broadcast(room, {"type": "game_state", "state": room.state})
             elif kind == "game_action":
                 if room.status != "started":
@@ -294,6 +539,7 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
                             next_player = next((p for p in state["players"] if p["id"] != player.player_id), None)
                             state["turn"] = "O" if mark == "X" else "X"
                             state["turn_player_id"] = next_player["id"] if next_player else player.player_id
+                        await persist_room(room)
                         await broadcast(room, {"type": "game_state", "state": state})
                 else:
                     await broadcast(room, {"type": "game_action", "player": {"id": player.player_id, "name": player.name, "seat": player.seat}, "action": action})
@@ -316,6 +562,205 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
         room.sockets.discard(websocket)
         await broadcast(room, {"type": "room", "room": room_view(room)})
 
+
+@app.get("/api/owner/summary")
+async def owner_summary(request: Request):
+    is_owner(request)
+    store = require_store()
+    summary, members, payments, ledger, partners, ads, settings, controls = await asyncio.gather(
+        store.owner_summary(), store.list_members(limit=250), store.payment_requests(limit=300),
+        store.ledger_history(limit=400), store.list_partners(), store.list_ads(),
+        store.payment_settings(), store.game_controls(),
+    )
+    controls = {key: {"enabled": controls.get(key, {}).get("enabled", True),
+                      "maintenance_message": controls.get(key, {}).get("maintenance_message", "In maintenance")}
+                for key in GAME_CONFIG}
+    summary.update({"members_list": members, "payments": payments, "ledger": ledger,
+                   "partners": partners, "ads": ads, "payment_settings": settings,
+                   "games": controls, "rooms": [room_view(r) for r in rooms.values()]})
+    return summary
+
+
+@app.get("/api/owner/members")
+async def owner_members(request: Request, search: str = ""):
+    is_owner(request)
+    return await require_store().list_members(search=search, limit=250)
+
+
+@app.post("/api/owner/members")
+async def owner_add_member(data: MemberInput, request: Request):
+    owner = is_owner(request)
+    if OWNER_ID and data.telegram_id == OWNER_ID:
+        raise HTTPException(status_code=400, detail="The owner is not a player member.")
+    return await require_store().add_member(data.telegram_id, data.name, data.username)
+
+
+@app.post("/api/owner/members/{telegram_id}/adjust")
+async def owner_adjust_member(telegram_id: str, data: BalanceAdjustment, request: Request):
+    owner = is_owner(request)
+    if data.direction not in {"credit", "debit"}:
+        raise HTTPException(status_code=400, detail="Direction must be credit or debit.")
+    amount = data.amount.quantize(Decimal("0.01"))
+    if data.direction == "debit":
+        amount = -amount
+    try:
+        return await require_store().adjust_balance(telegram_id, amount, data.reason, owner["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/owner/payments")
+async def owner_payments(request: Request, kind: str | None = None, pending: bool = False):
+    is_owner(request)
+    if kind not in {None, "deposit", "withdraw"}:
+        raise HTTPException(status_code=400, detail="Unknown request type.")
+    return await require_store().payment_requests(kind=kind, pending_only=pending, limit=300)
+
+
+@app.post("/api/owner/payments/{request_id}/decision")
+async def owner_decide_payment(request_id: int, data: PaymentDecision, request: Request):
+    owner = is_owner(request)
+    try:
+        return await require_store().decide_payment(request_id, data.approve, owner["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@app.get("/api/owner/ledger")
+async def owner_ledger(request: Request, offset: int = 0, limit: int = 400):
+    is_owner(request)
+    limit = max(1, min(limit, 1000))
+    items = await require_store().ledger_history(limit=limit, offset=max(0, offset))
+    return {"items": items, "offset": max(0, offset), "limit": limit, "more": len(items) == limit}
+
+
+@app.get("/api/owner/payment-settings")
+async def owner_get_payment_settings(request: Request):
+    is_owner(request)
+    return await require_store().payment_settings()
+
+
+@app.put("/api/owner/payment-settings")
+async def owner_update_payment_settings(data: TelebirrInput, request: Request):
+    is_owner(request)
+    number = "".join(c for c in data.number if c.isdigit() or c == "+")
+    if len(number) < 6 or number.count("+") > 1 or ("+" in number and not number.startswith("+")):
+        raise HTTPException(status_code=400, detail="Enter a valid TeleBirr number.")
+    return await require_store().set_payment_settings(data.name.strip(), number)
+
+
+@app.get("/api/owner/games")
+async def owner_games(request: Request):
+    is_owner(request)
+    controls = await game_controls()
+    return [{"id": key, "name": value["name"], "enabled": controls.get(key, {}).get("enabled", True),
+             "maintenance_message": controls.get(key, {}).get("maintenance_message", "In maintenance")}
+            for key, value in GAME_CONFIG.items()]
+
+
+@app.put("/api/owner/games/{game_id}")
+async def owner_set_game(game_id: str, data: GameControlInput, request: Request):
+    is_owner(request)
+    if game_id not in GAME_CONFIG:
+        raise HTTPException(status_code=404, detail="Unknown game.")
+    message = data.maintenance_message.strip() or "In maintenance"
+    await require_store().set_game_control(game_id, data.enabled, message)
+    if not data.enabled:
+        for room in list(rooms.values()):
+            if room.game_id != game_id:
+                continue
+            await broadcast(room, {"type": "maintenance", "message": message})
+            for socket in list(room.sockets):
+                try:
+                    await socket.close(code=1013, reason=message[:120])
+                except Exception:
+                    pass
+            room.sockets.clear()
+    return {"id": game_id, "enabled": data.enabled, "maintenance_message": message}
+
+
+@app.get("/api/owner/ads")
+async def owner_ads(request: Request):
+    is_owner(request)
+    return await require_store().list_ads()
+
+
+@app.post("/api/owner/ads")
+async def owner_create_ad(data: AdInput, request: Request):
+    owner = is_owner(request)
+    return await require_store().create_ad(data.title.strip(), data.body.strip(), data.image_url.strip(), data.target_url.strip(), owner["id"])
+
+
+@app.put("/api/owner/ads/{ad_id}")
+async def owner_toggle_ad(ad_id: int, data: AdToggle, request: Request):
+    is_owner(request)
+    try:
+        await require_store().set_ad_active(ad_id, data.active)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return {"id": ad_id, "active": data.active}
+
+
+@app.delete("/api/owner/ads/{ad_id}")
+async def owner_delete_ad(ad_id: int, request: Request):
+    is_owner(request)
+    await require_store().delete_ad(ad_id)
+    return {"deleted": ad_id}
+
+
+@app.get("/api/owner/partners")
+async def owner_partners(request: Request):
+    is_owner(request)
+    return await require_store().list_partners()
+
+
+@app.post("/api/owner/partners")
+async def owner_add_partner(data: PartnerInput, request: Request):
+    owner = is_owner(request)
+    if OWNER_ID and data.telegram_id == OWNER_ID:
+        raise HTTPException(status_code=400, detail="The owner account cannot be assigned as a partner.")
+    if data.role not in {"payment_approver", "withdraw_approver"}:
+        raise HTTPException(status_code=400, detail="Choose one permission: payment approver or withdrawal approver.")
+    return await require_store().set_partner(data.telegram_id, data.name.strip(), data.role, owner["id"])
+
+
+@app.delete("/api/owner/partners/{telegram_id}")
+async def owner_delete_partner(telegram_id: str, request: Request):
+    is_owner(request)
+    await require_store().delete_partner(telegram_id)
+    return {"deleted": telegram_id}
+
+
+@app.get("/api/partner/me")
+async def partner_profile(request: Request):
+    user = actor(request)
+    role = await require_store().partner_role(user["id"])
+    if role not in {"payment_approver", "withdraw_approver"}:
+        raise HTTPException(status_code=403, detail="This Telegram account is not an active partner.")
+    return {"name": user["name"], "role": role}
+
+
+@app.get("/api/partner/requests")
+async def partner_requests(request: Request):
+    user = actor(request)
+    role = await require_store().partner_role(user["id"])
+    kind = "deposit" if role == "payment_approver" else "withdraw" if role == "withdraw_approver" else None
+    if not kind:
+        raise HTTPException(status_code=403, detail="This Telegram account is not an active partner.")
+    return await require_store().payment_requests(kind=kind, pending_only=True, limit=300)
+
+
+@app.post("/api/partner/requests/{request_id}/decision")
+async def partner_decide_request(request_id: int, data: PaymentDecision, request: Request):
+    kind = await require_store().payment_kind(request_id)
+    if not kind:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    user = await require_payment_role(request, kind)
+    try:
+        return await require_store().decide_payment(request_id, data.approve, user["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
 @app.get("/api/owner/rooms")
 def owner_rooms(request: Request):
     is_owner(request)
@@ -324,9 +769,12 @@ def owner_rooms(request: Request):
 @app.post("/api/owner/rooms/{code}/close")
 async def owner_close_room(code: str, request: Request):
     is_owner(request)
-    room = rooms.pop(code.upper(), None)
+    room = rooms.get(code.upper())
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
+    if room_store:
+        await room_store.delete_room(room.code)
+    rooms.pop(room.code, None)
     await broadcast(room, {"type": "room_closed", "code": room.code})
     return {"closed": room.code}
 
@@ -344,17 +792,38 @@ def lobby(game_id: str):
 def owner_page():
     return FileResponse(WEB_DIR / "owner.html")
 
+
+@app.get("/partner")
+def partner_page():
+    return FileResponse(WEB_DIR / "partner.html")
+
 @app.get("/play/{game_id}")
-def play_game(game_id: str, room: str, token: str):
+async def play_game(game_id: str, room: str, token: str):
     if game_id not in GAME_FILES:
         raise HTTPException(status_code=404, detail="Unknown game.")
     current = rooms.get(room.upper())
     if not current or current.game_id != game_id or current.status != "started" or not any(p.token == token for p in current.players):
         return RedirectResponse(f"/lobby/{game_id}")
-    return FileResponse(WEB_DIR / GAME_FILES[game_id])
+    if OWNER_ID and any(p.token == token and p.player_id == OWNER_ID for p in current.players):
+        return RedirectResponse("/owner")
+    try:
+        await ensure_game_enabled(game_id)
+    except HTTPException:
+        return RedirectResponse(f"/lobby/{game_id}")
+    page = (WEB_DIR / GAME_FILES[game_id]).read_text(encoding="utf-8")
+    watcher = '''<script>(function(){const gameId=__GAME__;async function check(){try{const r=await fetch('/api/games',{cache:'no-store'});const all=await r.json();const game=all.find(x=>x.id===gameId);let cover=document.getElementById('ab-prize-maintenance');if(game&&!game.enabled){if(!cover){cover=document.createElement('div');cover.id='ab-prize-maintenance';cover.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-content:center;text-align:center;padding:24px;background:rgba(5,10,18,.96);color:#f5f7fb;font:600 16px system-ui';const title=document.createElement('strong');title.textContent='In maintenance';title.style.cssText='display:block;color:#ffd477;font-size:28px;margin-bottom:8px';const note=document.createElement('span');note.id='ab-prize-maintenance-message';cover.append(title,note);(document.body||document.documentElement).appendChild(cover)}const note=document.getElementById('ab-prize-maintenance-message');if(note)note.textContent=game.maintenance_message||'This game is temporarily unavailable.'}else if(cover)cover.remove()}catch{}}check();setInterval(check,2500)})();</script>'''.replace("__GAME__", json.dumps(game_id))
+    if "</head>" in page.lower():
+        import re
+        page = re.sub(r"</head>", lambda _: watcher + "</head>", page, count=1, flags=re.IGNORECASE)
+    else:
+        page = watcher + page
+    return HTMLResponse(page)
 
 @app.get("/{filename:path}")
 def static_file(filename: str):
+    game_id = next((key for key, game_file in GAME_FILES.items() if filename == game_file), None)
+    if game_id:
+        return RedirectResponse(f"/lobby/{game_id}")
     target = (WEB_DIR / filename).resolve()
     if WEB_DIR.resolve() not in target.parents or not target.is_file():
         raise HTTPException(status_code=404, detail="Page not found.")

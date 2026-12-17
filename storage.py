@@ -1,0 +1,407 @@
+from __future__ import annotations
+
+import json
+import secrets
+from pathlib import Path
+from typing import Any
+from decimal import Decimal
+
+from psycopg_pool import AsyncConnectionPool
+
+
+APP_DIR = Path(__file__).resolve().parent
+
+
+def _decode_json(value: Any, fallback: Any) -> Any:
+    if value is None:
+        return fallback
+    if isinstance(value, (dict, list)):
+        return value
+    return json.loads(value)
+
+
+class RoomStore:
+    """PostgreSQL persistence for game rooms, member wallets, and admin data."""
+
+    def __init__(self, database_url: str) -> None:
+        self.pool = AsyncConnectionPool(
+            conninfo=database_url,
+            min_size=1,
+            max_size=6,
+            open=False,
+            kwargs={"autocommit": True},
+        )
+
+    async def connect(self) -> None:
+        await self.pool.open()
+        await self.pool.wait(timeout=20)
+        for path in sorted((APP_DIR / "migrations").glob("*.sql")):
+            migration = path.read_text(encoding="utf-8")
+            async with self.pool.connection() as connection:
+                await connection.execute(migration)
+
+    async def close(self) -> None:
+        await self.pool.close()
+
+    async def healthcheck(self) -> bool:
+        try:
+            async with self.pool.connection() as connection:
+                row = await (await connection.execute("SELECT 1")).fetchone()
+            return bool(row and row[0] == 1)
+        except Exception:
+            return False
+
+    async def load_rooms(self) -> list[dict[str, Any]]:
+        query = """
+            SELECT code, game_id, host_id, mode, stake, option, is_private,
+                   max_players, EXTRACT(EPOCH FROM created_at), status, players, state
+            FROM game_rooms
+            WHERE status IN ('waiting', 'started')
+            ORDER BY created_at
+        """
+        async with self.pool.connection() as connection:
+            cursor = await connection.execute(query)
+            rows = await cursor.fetchall()
+
+        return [
+            {
+                "code": row[0],
+                "game_id": row[1],
+                "host_id": row[2],
+                "mode": row[3],
+                "stake": row[4],
+                "option": row[5],
+                "private": row[6],
+                "max_players": row[7],
+                "created_at": float(row[8]),
+                "status": row[9],
+                "players": _decode_json(row[10], []),
+                "state": _decode_json(row[11], None),
+            }
+            for row in rows
+        ]
+
+    async def save_room(self, room: dict[str, Any]) -> None:
+        query = """
+            INSERT INTO game_rooms (
+                code, game_id, host_id, mode, stake, option, is_private,
+                max_players, created_at, status, players, state
+            ) VALUES (
+                %s, %s, %s, %s, %s, %s, %s, %s, to_timestamp(%s), %s,
+                %s::jsonb, %s::jsonb
+            )
+            ON CONFLICT (code) DO UPDATE SET
+                game_id = EXCLUDED.game_id,
+                host_id = EXCLUDED.host_id,
+                mode = EXCLUDED.mode,
+                stake = EXCLUDED.stake,
+                option = EXCLUDED.option,
+                is_private = EXCLUDED.is_private,
+                max_players = EXCLUDED.max_players,
+                created_at = EXCLUDED.created_at,
+                status = EXCLUDED.status,
+                players = EXCLUDED.players,
+                state = EXCLUDED.state
+        """
+        async with self.pool.connection() as connection:
+            await connection.execute(
+                query,
+                (
+                    room["code"],
+                    room["game_id"],
+                    room["host_id"],
+                    room["mode"],
+                    room["stake"],
+                    room["option"],
+                    room["private"],
+                    room["max_players"],
+                    room["created_at"],
+                    room["status"],
+                    json.dumps(room["players"]),
+                    json.dumps(room["state"]) if room["state"] is not None else None,
+                ),
+            )
+
+    async def delete_room(self, code: str) -> None:
+        async with self.pool.connection() as connection:
+            await connection.execute("DELETE FROM game_rooms WHERE code = %s", (code,))
+
+    @staticmethod
+    def _money(value: Any) -> float:
+        return float(value or 0)
+
+    @staticmethod
+    def _member(row: Any) -> dict[str, Any]:
+        return {
+            "telegram_id": row[0], "member_no": row[1], "name": row[2],
+            "username": row[3], "balance": float(row[4]), "locked": float(row[5]),
+            "created_at": row[6].timestamp() if hasattr(row[6], "timestamp") else row[6],
+        }
+
+    async def ensure_member(self, telegram_id: str, name: str, username: str = "") -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            for _ in range(8):
+                member_no = f"{secrets.randbelow(90_000_000) + 10_000_000}"
+                try:
+                    async with connection.transaction():
+                        await connection.execute(
+                            """INSERT INTO members (telegram_id, member_no, display_name, username)
+                               VALUES (%s, %s, %s, %s) ON CONFLICT (telegram_id) DO UPDATE
+                               SET display_name = EXCLUDED.display_name,
+                                   username = NULLIF(EXCLUDED.username, '')""",
+                            (telegram_id, member_no, name[:80], username[:80]),
+                        )
+                        row = await (await connection.execute(
+                            """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at
+                               FROM members WHERE telegram_id = %s""", (telegram_id,)
+                        )).fetchone()
+                    return self._member(row)
+                except Exception as exc:
+                    if getattr(exc, "sqlstate", None) != "23505":
+                        raise
+            raise RuntimeError("Could not assign a unique member number.")
+
+    async def add_member(self, telegram_id: str, name: str, username: str = "") -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            member_no = f"{secrets.randbelow(90_000_000) + 10_000_000}"
+            await connection.execute(
+                """INSERT INTO members (telegram_id, member_no, display_name, username)
+                   VALUES (%s, %s, %s, %s)
+                   ON CONFLICT (telegram_id) DO UPDATE SET display_name = EXCLUDED.display_name,
+                     username = NULLIF(EXCLUDED.username, '')""",
+                (telegram_id, member_no, name[:80], username[:80]),
+            )
+            row = await (await connection.execute(
+                """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at
+                   FROM members WHERE telegram_id = %s""", (telegram_id,)
+            )).fetchone()
+            return self._member(row)
+
+    async def member(self, telegram_id: str) -> dict[str, Any] | None:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at
+                   FROM members WHERE telegram_id = %s""", (telegram_id,)
+            )).fetchone()
+        return self._member(row) if row else None
+
+    async def list_members(self, search: str = "", limit: int = 250) -> list[dict[str, Any]]:
+        query = """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at
+                   FROM members WHERE (%s = '' OR telegram_id ILIKE %s OR member_no ILIKE %s
+                     OR display_name ILIKE %s OR COALESCE(username,'') ILIKE %s)
+                   ORDER BY created_at DESC LIMIT %s"""
+        like = f"%{search[:80]}%"
+        async with self.pool.connection() as connection:
+            rows = await (await connection.execute(query, (search, like, like, like, like, limit))).fetchall()
+        return [self._member(row) for row in rows]
+
+    async def adjust_balance(self, telegram_id: str, amount: Decimal, reason: str, actor_id: str) -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                row = await (await connection.execute(
+                    "UPDATE members SET balance = balance + %s WHERE telegram_id = %s AND balance + %s >= 0 RETURNING balance",
+                    (amount, telegram_id, amount),
+                )).fetchone()
+                if not row:
+                    exists = await (await connection.execute("SELECT 1 FROM members WHERE telegram_id=%s", (telegram_id,))).fetchone()
+                    raise ValueError("Balance cannot go below zero." if exists else "Member not found.")
+                await connection.execute(
+                    "INSERT INTO wallet_ledger (telegram_id, entry_type, amount, fee_amount, note, actor_id) VALUES (%s,'owner_adjustment',%s,0,%s,%s)",
+                    (telegram_id, amount, reason[:240], actor_id),
+                )
+        return await self.member(telegram_id)
+
+    async def set_partner(self, telegram_id: str, name: str, role: str, actor_id: str) -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            await connection.execute(
+                """INSERT INTO partners (telegram_id, display_name, role, created_by)
+                   VALUES (%s, %s, %s, %s) ON CONFLICT (telegram_id) DO UPDATE
+                   SET display_name = EXCLUDED.display_name, role = EXCLUDED.role""",
+                (telegram_id, name[:80], role, actor_id),
+            )
+        return {"telegram_id": telegram_id, "name": name[:80], "role": role}
+
+    async def list_partners(self) -> list[dict[str, Any]]:
+        async with self.pool.connection() as connection:
+            rows = await (await connection.execute(
+                "SELECT telegram_id, display_name, role, created_at FROM partners ORDER BY created_at DESC"
+            )).fetchall()
+        return [{"telegram_id": r[0], "name": r[1], "role": r[2], "created_at": r[3].timestamp()} for r in rows]
+
+    async def partner_role(self, telegram_id: str) -> str | None:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute("SELECT role FROM partners WHERE telegram_id=%s", (telegram_id,))).fetchone()
+        return row[0] if row else None
+
+    async def delete_partner(self, telegram_id: str) -> None:
+        async with self.pool.connection() as connection:
+            await connection.execute("DELETE FROM partners WHERE telegram_id=%s", (telegram_id,))
+
+    async def game_controls(self) -> dict[str, dict[str, Any]]:
+        async with self.pool.connection() as connection:
+            rows = await (await connection.execute("SELECT game_id, enabled, maintenance_message FROM game_controls")).fetchall()
+        return {r[0]: {"enabled": r[1], "maintenance_message": r[2]} for r in rows}
+
+    async def set_game_control(self, game_id: str, enabled: bool, message: str) -> None:
+        async with self.pool.connection() as connection:
+            await connection.execute(
+                """INSERT INTO game_controls (game_id, enabled, maintenance_message) VALUES (%s,%s,%s)
+                   ON CONFLICT (game_id) DO UPDATE SET enabled=EXCLUDED.enabled,
+                   maintenance_message=EXCLUDED.maintenance_message, updated_at=now()""",
+                (game_id, enabled, message[:240]),
+            )
+
+    async def payment_settings(self) -> dict[str, str]:
+        async with self.pool.connection() as connection:
+            rows = await (await connection.execute(
+                "SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('telebirr_name','telebirr_number')"
+            )).fetchall()
+        result = {r[0]: r[1] for r in rows}
+        return {"telebirr_name": result.get("telebirr_name", ""), "telebirr_number": result.get("telebirr_number", "")}
+
+    async def set_payment_settings(self, name: str, number: str) -> dict[str, str]:
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                await connection.executemany(
+                    """INSERT INTO app_settings (setting_key, setting_value) VALUES (%s,%s)
+                       ON CONFLICT (setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=now()""",
+                    [("telebirr_name", name[:80]), ("telebirr_number", number[:24])],
+                )
+        return {"telebirr_name": name[:80], "telebirr_number": number[:24]}
+
+    async def create_ad(self, title: str, body: str, image_url: str, target_url: str, actor_id: str) -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                """INSERT INTO adverts (title, body, image_url, target_url, created_by)
+                   VALUES (%s,%s,%s,%s,%s) RETURNING id, title, body, image_url, target_url, active, created_at""",
+                (title[:120], body[:500], image_url[:1000], target_url[:1000], actor_id),
+            )).fetchone()
+        return self._ad(row)
+
+    @staticmethod
+    def _ad(row: Any) -> dict[str, Any]:
+        return {"id": row[0], "title": row[1], "body": row[2], "image_url": row[3], "target_url": row[4], "active": row[5], "created_at": row[6].timestamp()}
+
+    async def list_ads(self, active_only: bool = False) -> list[dict[str, Any]]:
+        async with self.pool.connection() as connection:
+            rows = await (await connection.execute(
+                "SELECT id, title, body, image_url, target_url, active, created_at FROM adverts WHERE (%s=false OR active=true) ORDER BY created_at DESC",
+                (active_only,),
+            )).fetchall()
+        return [self._ad(r) for r in rows]
+
+    async def set_ad_active(self, ad_id: int, active: bool) -> None:
+        async with self.pool.connection() as connection:
+            result = await connection.execute("UPDATE adverts SET active=%s WHERE id=%s", (active, ad_id))
+            if result.rowcount == 0:
+                raise ValueError("Advertisement not found.")
+
+    async def delete_ad(self, ad_id: int) -> None:
+        async with self.pool.connection() as connection:
+            await connection.execute("DELETE FROM adverts WHERE id=%s", (ad_id,))
+
+    async def create_payment(self, telegram_id: str, kind: str, amount: Decimal, reference: str = "", phone: str = "") -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                if kind == "withdraw":
+                    row = await (await connection.execute(
+                        "UPDATE members SET balance=balance-%s, locked=locked+%s WHERE telegram_id=%s AND balance >= %s RETURNING balance",
+                        (amount, amount, telegram_id, amount),
+                    )).fetchone()
+                    if not row:
+                        raise ValueError("Not enough available balance.")
+                if reference:
+                    duplicate = await (await connection.execute("SELECT 1 FROM payment_requests WHERE reference=%s", (reference,))).fetchone()
+                    if duplicate:
+                        raise ValueError("This transaction reference has already been submitted.")
+                row = await (await connection.execute(
+                    """INSERT INTO payment_requests (telegram_id, kind, amount, reference, phone)
+                       VALUES (%s,%s,%s,NULLIF(%s,''),NULLIF(%s,''))
+                       RETURNING id, telegram_id, kind, amount, reference, phone, status, created_at""",
+                    (telegram_id, kind, amount, reference[:160], phone[:24]),
+                )).fetchone()
+                if kind == "withdraw":
+                    await connection.execute(
+                        "INSERT INTO wallet_ledger (telegram_id, entry_type, amount, fee_amount, note, reference_id) VALUES (%s,'withdraw_lock',0,0,%s,%s)",
+                        (telegram_id, f"Withdrawal request {row[0]}", row[0]),
+                    )
+        return self._payment(row)
+
+    @staticmethod
+    def _payment(row: Any) -> dict[str, Any]:
+        return {"id": row[0], "telegram_id": row[1], "kind": row[2], "amount": float(row[3]), "reference": row[4], "phone": row[5], "status": row[6], "created_at": row[7].timestamp(), "member_name": row[8] if len(row) > 8 else ""}
+
+    async def payment_requests(self, kind: str | None = None, pending_only: bool = False, user_id: str | None = None, limit: int = 300) -> list[dict[str, Any]]:
+        async with self.pool.connection() as connection:
+            rows = await (await connection.execute(
+                """SELECT p.id, p.telegram_id, p.kind, p.amount, p.reference, p.phone, p.status, p.created_at, m.display_name
+                   FROM payment_requests p JOIN members m USING (telegram_id)
+                   WHERE (%s::text IS NULL OR p.kind=%s) AND (%s::boolean=false OR p.status='pending')
+                     AND (%s::text IS NULL OR p.telegram_id=%s)
+                   ORDER BY p.created_at DESC LIMIT %s""",
+                (kind, kind, pending_only, user_id, user_id, limit),
+            )).fetchall()
+        return [self._payment(r) for r in rows]
+
+    async def payment_kind(self, request_id: int) -> str | None:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                "SELECT kind FROM payment_requests WHERE id=%s", (request_id,)
+            )).fetchone()
+        return row[0] if row else None
+
+    async def decide_payment(self, request_id: int, approve: bool, actor_id: str) -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                row = await (await connection.execute(
+                    """SELECT id, telegram_id, kind, amount, reference, phone, status, created_at
+                       FROM payment_requests WHERE id=%s FOR UPDATE""", (request_id,)
+                )).fetchone()
+                if not row:
+                    raise ValueError("Payment request not found.")
+                if row[6] != "pending":
+                    raise ValueError("This request has already been reviewed.")
+                status = "approved" if approve else "rejected"
+                amount, user_id, kind = row[3], row[1], row[2]
+                if kind == "deposit" and approve:
+                    await connection.execute("UPDATE members SET balance=balance+%s WHERE telegram_id=%s", (amount, user_id))
+                    ledger_type, ledger_amount, note = "deposit_credit", amount, f"Deposit approved #{request_id}"
+                elif kind == "withdraw" and approve:
+                    await connection.execute("UPDATE members SET locked=locked-%s WHERE telegram_id=%s", (amount, user_id))
+                    ledger_type, ledger_amount, note = "withdraw_paid", -amount, f"Withdrawal approved #{request_id}"
+                elif kind == "withdraw":
+                    await connection.execute("UPDATE members SET balance=balance+%s, locked=locked-%s WHERE telegram_id=%s", (amount, amount, user_id))
+                    ledger_type, ledger_amount, note = "withdraw_refund", amount, f"Withdrawal rejected #{request_id}; funds released"
+                else:
+                    ledger_type, ledger_amount, note = "deposit_rejected", Decimal("0"), f"Deposit rejected #{request_id}"
+                await connection.execute(
+                    "INSERT INTO wallet_ledger (telegram_id, entry_type, amount, fee_amount, note, reference_id, actor_id) VALUES (%s,%s,%s,0,%s,%s,%s)",
+                    (user_id, ledger_type, ledger_amount, note, request_id, actor_id),
+                )
+                updated = await (await connection.execute(
+                    """UPDATE payment_requests SET status=%s, reviewed_by=%s, reviewed_at=now()
+                       WHERE id=%s RETURNING id, telegram_id, kind, amount, reference, phone, status, created_at""",
+                    (status, actor_id, request_id),
+                )).fetchone()
+        return self._payment(updated)
+
+    async def ledger_history(self, limit: int = 400, telegram_id: str | None = None, offset: int = 0) -> list[dict[str, Any]]:
+        async with self.pool.connection() as connection:
+            rows = await (await connection.execute(
+                """SELECT l.id, l.telegram_id, m.display_name, l.entry_type, l.amount, l.fee_amount,
+                          l.note, l.reference_id, l.actor_id, l.created_at
+                   FROM wallet_ledger l JOIN members m USING (telegram_id)
+                   WHERE (%s::text IS NULL OR l.telegram_id=%s)
+                   ORDER BY l.created_at DESC LIMIT %s OFFSET %s""", (telegram_id, telegram_id, limit, max(0, offset))
+            )).fetchall()
+        return [{"id": r[0], "telegram_id": r[1], "member_name": r[2], "type": r[3], "amount": float(r[4]), "fee": float(r[5]), "note": r[6], "reference_id": r[7], "actor_id": r[8], "created_at": r[9].timestamp()} for r in rows]
+
+    async def owner_summary(self) -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                """SELECT (SELECT count(*) FROM members),
+                          (SELECT count(*) FROM payment_requests WHERE status='pending'),
+                          (SELECT COALESCE(sum(fee_amount),0) FROM wallet_ledger),
+                          (SELECT COALESCE(sum(balance),0) FROM members)"""
+            )).fetchone()
+        return {"members": row[0], "pending_requests": row[1], "service_fees": float(row[2]), "wallet_balances": float(row[3])}
