@@ -243,7 +243,7 @@ class RoomStore:
     async def set_partner(self, telegram_id: str, name: str, role: str, actor_id: str, username: str = "", phone: str = "") -> dict[str, Any]:
         async with self.pool.connection() as connection:
             await connection.execute(
-                """INSERT INTO partners (telegram_id, display_name, role, created_by, username, phone)
+                """INSERT INTO owner_partners (telegram_id, display_name, role, created_by, username, phone)
                    VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (telegram_id) DO UPDATE
                    SET display_name = EXCLUDED.display_name, role = EXCLUDED.role,
                        username = EXCLUDED.username, phone = EXCLUDED.phone""",
@@ -254,18 +254,18 @@ class RoomStore:
     async def list_partners(self) -> list[dict[str, Any]]:
         async with self.pool.connection() as connection:
             rows = await (await connection.execute(
-                "SELECT telegram_id, display_name, role, created_at, username, phone FROM partners ORDER BY created_at DESC"
+                "SELECT telegram_id, display_name, role, created_at, username, phone FROM owner_partners ORDER BY created_at DESC"
             )).fetchall()
         return [{"telegram_id": r[0], "name": r[1], "role": r[2], "created_at": r[3].timestamp(), "username": r[4], "phone": r[5]} for r in rows]
 
     async def partner_role(self, telegram_id: str) -> str | None:
         async with self.pool.connection() as connection:
-            row = await (await connection.execute("SELECT role FROM partners WHERE telegram_id=%s", (telegram_id,))).fetchone()
+            row = await (await connection.execute("SELECT role FROM owner_partners WHERE telegram_id=%s", (telegram_id,))).fetchone()
         return row[0] if row else None
 
     async def delete_partner(self, telegram_id: str) -> None:
         async with self.pool.connection() as connection:
-            await connection.execute("DELETE FROM partners WHERE telegram_id=%s", (telegram_id,))
+            await connection.execute("DELETE FROM owner_partners WHERE telegram_id=%s", (telegram_id,))
 
     async def game_controls(self) -> dict[str, dict[str, Any]]:
         async with self.pool.connection() as connection:
@@ -393,7 +393,7 @@ class RoomStore:
                           COALESCE(reviewer_member.display_name, reviewer_partner.display_name, p.reviewed_by, '')
                    FROM payment_requests p JOIN members m USING (telegram_id)
                    LEFT JOIN members reviewer_member ON reviewer_member.telegram_id=p.reviewed_by
-                   LEFT JOIN partners reviewer_partner ON reviewer_partner.telegram_id=p.reviewed_by
+                   LEFT JOIN owner_partners reviewer_partner ON reviewer_partner.telegram_id=p.reviewed_by
                    WHERE (%s::text IS NULL OR p.kind=%s) AND (%s::boolean=false OR p.status='pending')
                      AND (%s::text IS NULL OR p.telegram_id=%s)
                    ORDER BY p.created_at DESC LIMIT %s""",
@@ -451,7 +451,7 @@ class RoomStore:
                           COALESCE(actor_member.display_name, actor_partner.display_name, l.actor_id, 'System')
                    FROM wallet_ledger l JOIN members m USING (telegram_id)
                    LEFT JOIN members actor_member ON actor_member.telegram_id=l.actor_id
-                   LEFT JOIN partners actor_partner ON actor_partner.telegram_id=l.actor_id
+                   LEFT JOIN owner_partners actor_partner ON actor_partner.telegram_id=l.actor_id
                    WHERE (%s::text IS NULL OR l.telegram_id=%s)
                      AND (%s::text='all' OR l.created_at >= CASE %s::text
                            WHEN 'day' THEN date_trunc('day', now())
