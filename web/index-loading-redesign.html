@@ -346,7 +346,7 @@ let balance = null, memberProfile = null, gameAvailability = {}, paymentSettings
 const apiHeaders = () => { const h={"Content-Type":"application/json"}; if(tg?.initData) h["X-Telegram-InitData"]=tg.initData; else { let id=localStorage.getItem("tg-game-player"); if(!id){id="guest-"+crypto.randomUUID();localStorage.setItem("tg-game-player",id)} h["X-Player-ID"]=id; h["X-Player-Name"]=tg?.initDataUnsafe?.user?.username||tg?.initDataUnsafe?.user?.first_name||"Guest"; } return h; };
 async function apiRequest(url, method="GET", data) { const r=await fetch(url,{method,headers:apiHeaders(),body:data?JSON.stringify(data):undefined,cache:"no-store"});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.detail||"Could not connect to the wallet service");return d; }
 async function loadBalance() {
-  try { memberProfile=await apiRequest("/api/me"); balance=Number.isFinite(Number(memberProfile.balance))?Number(memberProfile.balance):null;
+  try { memberProfile=await apiRequest("/api/me"); if(memberProfile.role==="owner"){location.replace("/owner");return} balance=Number.isFinite(Number(memberProfile.balance))?Number(memberProfile.balance):null;
     document.getElementById("managementLink").hidden=memberProfile.role!=="owner";document.getElementById("partnerLink").hidden=memberProfile.role!=="payment_approver"&&memberProfile.role!=="withdraw_approver";
     if(memberProfile.role==="owner"){balance=null;document.getElementById("uid").textContent="Owner · game access disabled"}
     else if(memberProfile.member_no){document.getElementById("uid").textContent="Member #"+memberProfile.member_no}
