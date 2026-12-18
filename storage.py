@@ -239,14 +239,30 @@ class RoomStore:
 
     async def game_controls(self) -> dict[str, dict[str, Any]]:
         async with self.pool.connection() as connection:
-            rows = await (await connection.execute("SELECT game_id, enabled, maintenance_message FROM game_controls")).fetchall()
+            key_column = await self._game_control_key_column(connection)
+            rows = await (await connection.execute(
+                f"SELECT {key_column}, enabled, maintenance_message FROM game_controls"
+            )).fetchall()
         return {r[0]: {"enabled": r[1], "maintenance_message": r[2]} for r in rows}
+
+    async def _game_control_key_column(self, connection: Any) -> str:
+        rows = await (await connection.execute(
+            """SELECT column_name FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'game_controls'
+                 AND column_name IN ('game_id', 'game_key')
+               ORDER BY CASE column_name WHEN 'game_id' THEN 0 ELSE 1 END"""
+        )).fetchall()
+        for row in rows:
+            if row[0] in {"game_id", "game_key"}:
+                return row[0]
+        raise RuntimeError("game_controls has neither a game_id nor game_key column")
 
     async def set_game_control(self, game_id: str, enabled: bool, message: str) -> None:
         async with self.pool.connection() as connection:
+            key_column = await self._game_control_key_column(connection)
             await connection.execute(
-                """INSERT INTO game_controls (game_id, enabled, maintenance_message) VALUES (%s,%s,%s)
-                   ON CONFLICT (game_id) DO UPDATE SET enabled=EXCLUDED.enabled,
+                f"""INSERT INTO game_controls ({key_column}, enabled, maintenance_message) VALUES (%s,%s,%s)
+                   ON CONFLICT ({key_column}) DO UPDATE SET enabled=EXCLUDED.enabled,
                    maintenance_message=EXCLUDED.maintenance_message, updated_at=now()""",
                 (game_id, enabled, message[:240]),
             )
