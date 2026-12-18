@@ -324,6 +324,18 @@ class RoomStore:
             )).fetchone()
         return self._ad(row)
 
+    async def update_ad(self, ad_id: int, title: str, body: str, image_url: str, target_url: str) -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                """UPDATE adverts SET title=%s, body=%s, image_url=%s, target_url=%s
+                   WHERE id=%s
+                   RETURNING id, title, body, image_url, target_url, active, created_at""",
+                (title[:120], body[:500], image_url[:4_200_000], target_url[:1000], ad_id),
+            )).fetchone()
+        if not row:
+            raise ValueError("Advertisement not found.")
+        return self._ad(row)
+
     @staticmethod
     def _ad(row: Any) -> dict[str, Any]:
         return {"id": row[0], "title": row[1], "body": row[2], "image_url": row[3], "target_url": row[4], "active": row[5], "created_at": row[6].timestamp()}

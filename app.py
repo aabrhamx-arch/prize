@@ -689,7 +689,12 @@ async def owner_ads(request: Request):
 @app.post("/api/owner/ads")
 async def owner_create_ad(data: AdInput, request: Request):
     owner = is_owner(request)
-    image_url = data.image_url.strip()
+    image_url = validate_ad_image(data.image_url)
+    return await require_store().create_ad(data.title.strip(), data.body.strip(), image_url, data.target_url.strip(), owner["id"])
+
+
+def validate_ad_image(raw_image: str) -> str:
+    image_url = raw_image.strip()
     if image_url.startswith("data:"):
         try:
             header, payload = image_url.split(",", 1)
@@ -702,7 +707,17 @@ async def owner_create_ad(data: AdInput, request: Request):
     elif image_url:
         if urlsplit(image_url).scheme not in {"http", "https"}:
             raise HTTPException(status_code=400, detail="Ad image must be an uploaded image or an HTTP(S) link.")
-    return await require_store().create_ad(data.title.strip(), data.body.strip(), image_url, data.target_url.strip(), owner["id"])
+    return image_url
+
+
+@app.patch("/api/owner/ads/{ad_id}")
+async def owner_update_ad(ad_id: int, data: AdInput, request: Request):
+    is_owner(request)
+    image_url = validate_ad_image(data.image_url)
+    try:
+        return await require_store().update_ad(ad_id, data.title.strip(), data.body.strip(), image_url, data.target_url.strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
 @app.put("/api/owner/ads/{ad_id}")
