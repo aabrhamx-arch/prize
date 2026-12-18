@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import base64
+import binascii
 import json
 import os
 import secrets
@@ -9,7 +11,7 @@ import time
 import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 from decimal import Decimal
 
 from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -161,8 +163,8 @@ class BalanceAdjustment(BaseModel):
 
 
 class PartnerInput(BaseModel):
-    telegram_id: str = Field(min_length=3, max_length=32)
-    name: str = Field(min_length=1, max_length=80)
+    username: str = Field(min_length=1, max_length=80)
+    phone: str = Field(min_length=6, max_length=24)
     role: str
 
 
@@ -179,7 +181,7 @@ class TelebirrInput(BaseModel):
 class AdInput(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     body: str = Field(default="", max_length=500)
-    image_url: str = Field(default="", max_length=1000)
+    image_url: str = Field(default="", max_length=4_200_000)
     target_url: str = Field(default="", max_length=1000)
 
 
@@ -601,10 +603,14 @@ async def owner_adjust_member(telegram_id: str, data: BalanceAdjustment, request
 
 @app.get("/api/owner/payments")
 async def owner_payments(request: Request, kind: str | None = None, pending: bool = False):
-    is_owner(request)
+    owner = is_owner(request)
     if kind not in {None, "deposit", "withdraw"}:
         raise HTTPException(status_code=400, detail="Unknown request type.")
-    return await require_store().payment_requests(kind=kind, pending_only=pending, limit=300)
+    items = await require_store().payment_requests(kind=kind, pending_only=pending, limit=300)
+    for item in items:
+        if item["reviewed_by"] == owner["id"]:
+            item["reviewer_name"] = "Owner"
+    return items
 
 
 @app.post("/api/owner/payments/{request_id}/decision")
@@ -617,10 +623,15 @@ async def owner_decide_payment(request_id: int, data: PaymentDecision, request: 
 
 
 @app.get("/api/owner/ledger")
-async def owner_ledger(request: Request, offset: int = 0, limit: int = 400):
-    is_owner(request)
+async def owner_ledger(request: Request, offset: int = 0, limit: int = 400, period: str = "all"):
+    owner = is_owner(request)
+    if period not in {"all", "day", "week", "month", "year"}:
+        raise HTTPException(status_code=400, detail="Choose a valid transaction period.")
     limit = max(1, min(limit, 1000))
-    items = await require_store().ledger_history(limit=limit, offset=max(0, offset))
+    items = await require_store().ledger_history(limit=limit, offset=max(0, offset), period=period)
+    for item in items:
+        if item["actor_id"] == owner["id"]:
+            item["actor_name"] = "Owner"
     return {"items": items, "offset": max(0, offset), "limit": limit, "more": len(items) == limit}
 
 
@@ -678,7 +689,20 @@ async def owner_ads(request: Request):
 @app.post("/api/owner/ads")
 async def owner_create_ad(data: AdInput, request: Request):
     owner = is_owner(request)
-    return await require_store().create_ad(data.title.strip(), data.body.strip(), data.image_url.strip(), data.target_url.strip(), owner["id"])
+    image_url = data.image_url.strip()
+    if image_url.startswith("data:"):
+        try:
+            header, payload = image_url.split(",", 1)
+            if header not in {"data:image/png;base64", "data:image/jpeg;base64", "data:image/webp;base64", "data:image/gif;base64"}:
+                raise ValueError
+            if len(base64.b64decode(payload, validate=True)) > 3 * 1024 * 1024:
+                raise HTTPException(status_code=413, detail="Ad images must be 3 MB or smaller.")
+        except (ValueError, binascii.Error):
+            raise HTTPException(status_code=400, detail="Choose a valid PNG, JPEG, WebP, or GIF image.")
+    elif image_url:
+        if urlsplit(image_url).scheme not in {"http", "https"}:
+            raise HTTPException(status_code=400, detail="Ad image must be an uploaded image or an HTTP(S) link.")
+    return await require_store().create_ad(data.title.strip(), data.body.strip(), image_url, data.target_url.strip(), owner["id"])
 
 
 @app.put("/api/owner/ads/{ad_id}")
@@ -707,11 +731,22 @@ async def owner_partners(request: Request):
 @app.post("/api/owner/partners")
 async def owner_add_partner(data: PartnerInput, request: Request):
     owner = is_owner(request)
-    if OWNER_ID and data.telegram_id == OWNER_ID:
-        raise HTTPException(status_code=400, detail="The owner account cannot be assigned as a partner.")
     if data.role not in {"payment_approver", "withdraw_approver"}:
         raise HTTPException(status_code=400, detail="Choose one permission: payment approver or withdrawal approver.")
-    return await require_store().set_partner(data.telegram_id, data.name.strip(), data.role, owner["id"])
+    username = data.username.strip().lstrip("@")
+    if not username:
+        raise HTTPException(status_code=400, detail="Enter the partner's Telegram username.")
+    phone = "".join(char for char in data.phone if char.isdigit() or char == "+")
+    if len("".join(char for char in phone if char.isdigit())) < 6:
+        raise HTTPException(status_code=400, detail="Enter a valid partner phone number.")
+    store = require_store()
+    try:
+        member = await store.resolve_member_contact(username, phone)
+        if OWNER_ID and member["telegram_id"] == OWNER_ID:
+            raise HTTPException(status_code=400, detail="The owner account cannot be assigned as a partner.")
+        return await store.set_partner(member["telegram_id"], member["name"], data.role, owner["id"], username, phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.delete("/api/owner/partners/{telegram_id}")

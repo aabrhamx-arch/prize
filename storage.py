@@ -136,6 +136,7 @@ class RoomStore:
             "telegram_id": row[0], "member_no": row[1], "name": row[2],
             "username": row[3], "balance": float(row[4]), "locked": float(row[5]),
             "created_at": row[6].timestamp() if hasattr(row[6], "timestamp") else row[6],
+            "phone": row[7] if len(row) > 7 else "",
         }
 
     async def ensure_member(self, telegram_id: str, name: str, username: str = "") -> dict[str, Any]:
@@ -152,7 +153,7 @@ class RoomStore:
                             (telegram_id, member_no, name[:80], username[:80]),
                         )
                         row = await (await connection.execute(
-                            """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at
+                            """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at, phone
                                FROM members WHERE telegram_id = %s""", (telegram_id,)
                         )).fetchone()
                     return self._member(row)
@@ -172,7 +173,7 @@ class RoomStore:
                 (telegram_id, member_no, name[:80], username[:80]),
             )
             row = await (await connection.execute(
-                """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at
+                """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at, phone
                    FROM members WHERE telegram_id = %s""", (telegram_id,)
             )).fetchone()
             return self._member(row)
@@ -180,20 +181,48 @@ class RoomStore:
     async def member(self, telegram_id: str) -> dict[str, Any] | None:
         async with self.pool.connection() as connection:
             row = await (await connection.execute(
-                """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at
+                """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at, phone
                    FROM members WHERE telegram_id = %s""", (telegram_id,)
             )).fetchone()
         return self._member(row) if row else None
 
     async def list_members(self, search: str = "", limit: int = 250, offset: int = 0) -> list[dict[str, Any]]:
-        query = """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at
+        query = """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at, phone
                    FROM members WHERE (%s = '' OR telegram_id ILIKE %s OR member_no ILIKE %s
-                     OR display_name ILIKE %s OR COALESCE(username,'') ILIKE %s)
+                     OR display_name ILIKE %s OR COALESCE(username,'') ILIKE %s OR COALESCE(phone,'') ILIKE %s)
                    ORDER BY created_at DESC LIMIT %s OFFSET %s"""
         like = f"%{search[:80]}%"
         async with self.pool.connection() as connection:
-            rows = await (await connection.execute(query, (search, like, like, like, like, limit, max(0, offset)))).fetchall()
+            rows = await (await connection.execute(query, (search, like, like, like, like, like, limit, max(0, offset)))).fetchall()
         return [self._member(row) for row in rows]
+
+    async def resolve_member_contact(self, username: str, phone: str) -> dict[str, Any]:
+        username = username.strip().lstrip("@").lower()
+        phone = phone.strip()
+        digits = "".join(char for char in phone if char.isdigit())
+        if len(digits) < 6:
+            raise ValueError("Enter a valid partner phone number.")
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                rows = await (await connection.execute(
+                    """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at, phone
+                       FROM members WHERE lower(COALESCE(username, ''))=%s LIMIT 2 FOR UPDATE""",
+                    (username,),
+                )).fetchall()
+                if not rows:
+                    raise ValueError("No registered member has that Telegram username.")
+                if len(rows) != 1:
+                    raise ValueError("That username matches multiple members. Use a unique Telegram username.")
+                member = self._member(rows[0])
+                known_digits = "".join(char for char in (member["phone"] or "") if char.isdigit())
+                if known_digits and known_digits != digits:
+                    raise ValueError("The phone number does not match this member profile.")
+                await connection.execute(
+                    "UPDATE members SET phone=%s WHERE telegram_id=%s AND COALESCE(phone,'')=''",
+                    (phone[:24], member["telegram_id"]),
+                )
+                member["phone"] = member["phone"] or phone[:24]
+        return member
 
     async def adjust_balance(self, telegram_id: str, amount: Decimal, reason: str, actor_id: str) -> dict[str, Any]:
         async with self.pool.connection() as connection:
@@ -211,22 +240,23 @@ class RoomStore:
                 )
         return await self.member(telegram_id)
 
-    async def set_partner(self, telegram_id: str, name: str, role: str, actor_id: str) -> dict[str, Any]:
+    async def set_partner(self, telegram_id: str, name: str, role: str, actor_id: str, username: str = "", phone: str = "") -> dict[str, Any]:
         async with self.pool.connection() as connection:
             await connection.execute(
-                """INSERT INTO partners (telegram_id, display_name, role, created_by)
-                   VALUES (%s, %s, %s, %s) ON CONFLICT (telegram_id) DO UPDATE
-                   SET display_name = EXCLUDED.display_name, role = EXCLUDED.role""",
-                (telegram_id, name[:80], role, actor_id),
+                """INSERT INTO partners (telegram_id, display_name, role, created_by, username, phone)
+                   VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (telegram_id) DO UPDATE
+                   SET display_name = EXCLUDED.display_name, role = EXCLUDED.role,
+                       username = EXCLUDED.username, phone = EXCLUDED.phone""",
+                (telegram_id, name[:80], role, actor_id, username[:80], phone[:24]),
             )
-        return {"telegram_id": telegram_id, "name": name[:80], "role": role}
+        return {"telegram_id": telegram_id, "name": name[:80], "username": username[:80], "phone": phone[:24], "role": role}
 
     async def list_partners(self) -> list[dict[str, Any]]:
         async with self.pool.connection() as connection:
             rows = await (await connection.execute(
-                "SELECT telegram_id, display_name, role, created_at FROM partners ORDER BY created_at DESC"
+                "SELECT telegram_id, display_name, role, created_at, username, phone FROM partners ORDER BY created_at DESC"
             )).fetchall()
-        return [{"telegram_id": r[0], "name": r[1], "role": r[2], "created_at": r[3].timestamp()} for r in rows]
+        return [{"telegram_id": r[0], "name": r[1], "role": r[2], "created_at": r[3].timestamp(), "username": r[4], "phone": r[5]} for r in rows]
 
     async def partner_role(self, telegram_id: str) -> str | None:
         async with self.pool.connection() as connection:
@@ -290,7 +320,7 @@ class RoomStore:
             row = await (await connection.execute(
                 """INSERT INTO adverts (title, body, image_url, target_url, created_by)
                    VALUES (%s,%s,%s,%s,%s) RETURNING id, title, body, image_url, target_url, active, created_at""",
-                (title[:120], body[:500], image_url[:1000], target_url[:1000], actor_id),
+                (title[:120], body[:500], image_url[:4_200_000], target_url[:1000], actor_id),
             )).fetchone()
         return self._ad(row)
 
@@ -321,8 +351,8 @@ class RoomStore:
             async with connection.transaction():
                 if kind == "withdraw":
                     row = await (await connection.execute(
-                        "UPDATE members SET balance=balance-%s, locked=locked+%s WHERE telegram_id=%s AND balance >= %s RETURNING balance",
-                        (amount, amount, telegram_id, amount),
+                        "UPDATE members SET balance=balance-%s, locked=locked+%s, phone=COALESCE(NULLIF(%s,''),phone) WHERE telegram_id=%s AND balance >= %s RETURNING balance",
+                        (amount, amount, phone[:24], telegram_id, amount),
                     )).fetchone()
                     if not row:
                         raise ValueError("Not enough available balance.")
@@ -345,13 +375,25 @@ class RoomStore:
 
     @staticmethod
     def _payment(row: Any) -> dict[str, Any]:
-        return {"id": row[0], "telegram_id": row[1], "kind": row[2], "amount": float(row[3]), "reference": row[4], "phone": row[5], "status": row[6], "created_at": row[7].timestamp(), "member_name": row[8] if len(row) > 8 else "", "member_no": row[9] if len(row) > 9 else ""}
+        return {
+            "id": row[0], "telegram_id": row[1], "kind": row[2], "amount": float(row[3]),
+            "reference": row[4], "phone": row[5], "status": row[6],
+            "created_at": row[7].timestamp(), "member_name": row[8] if len(row) > 8 else "",
+            "member_no": row[9] if len(row) > 9 else "",
+            "reviewed_by": row[10] if len(row) > 10 else None,
+            "reviewed_at": row[11].timestamp() if len(row) > 11 and row[11] else None,
+            "reviewer_name": row[12] if len(row) > 12 else "",
+        }
 
     async def payment_requests(self, kind: str | None = None, pending_only: bool = False, user_id: str | None = None, limit: int = 300) -> list[dict[str, Any]]:
         async with self.pool.connection() as connection:
             rows = await (await connection.execute(
-                """SELECT p.id, p.telegram_id, p.kind, p.amount, p.reference, p.phone, p.status, p.created_at, m.display_name, m.member_no
+                """SELECT p.id, p.telegram_id, p.kind, p.amount, p.reference, p.phone, p.status, p.created_at,
+                          m.display_name, m.member_no, p.reviewed_by, p.reviewed_at,
+                          COALESCE(reviewer_member.display_name, reviewer_partner.display_name, p.reviewed_by, '')
                    FROM payment_requests p JOIN members m USING (telegram_id)
+                   LEFT JOIN members reviewer_member ON reviewer_member.telegram_id=p.reviewed_by
+                   LEFT JOIN partners reviewer_partner ON reviewer_partner.telegram_id=p.reviewed_by
                    WHERE (%s::text IS NULL OR p.kind=%s) AND (%s::boolean=false OR p.status='pending')
                      AND (%s::text IS NULL OR p.telegram_id=%s)
                    ORDER BY p.created_at DESC LIMIT %s""",
@@ -401,16 +443,26 @@ class RoomStore:
                 )).fetchone()
         return self._payment(updated)
 
-    async def ledger_history(self, limit: int = 400, telegram_id: str | None = None, offset: int = 0) -> list[dict[str, Any]]:
+    async def ledger_history(self, limit: int = 400, telegram_id: str | None = None, offset: int = 0, period: str = "all") -> list[dict[str, Any]]:
         async with self.pool.connection() as connection:
             rows = await (await connection.execute(
                 """SELECT l.id, l.telegram_id, m.display_name, l.entry_type, l.amount, l.fee_amount,
-                          l.note, l.reference_id, l.actor_id, l.created_at
+                          l.note, l.reference_id, l.actor_id, l.created_at,
+                          COALESCE(actor_member.display_name, actor_partner.display_name, l.actor_id, 'System')
                    FROM wallet_ledger l JOIN members m USING (telegram_id)
+                   LEFT JOIN members actor_member ON actor_member.telegram_id=l.actor_id
+                   LEFT JOIN partners actor_partner ON actor_partner.telegram_id=l.actor_id
                    WHERE (%s::text IS NULL OR l.telegram_id=%s)
-                   ORDER BY l.created_at DESC LIMIT %s OFFSET %s""", (telegram_id, telegram_id, limit, max(0, offset))
+                     AND (%s::text='all' OR l.created_at >= CASE %s::text
+                           WHEN 'day' THEN date_trunc('day', now())
+                           WHEN 'week' THEN date_trunc('week', now())
+                           WHEN 'month' THEN date_trunc('month', now())
+                           WHEN 'year' THEN date_trunc('year', now())
+                           ELSE '-infinity'::timestamptz END)
+                   ORDER BY l.created_at DESC LIMIT %s OFFSET %s""",
+                (telegram_id, telegram_id, period, period, limit, max(0, offset))
             )).fetchall()
-        return [{"id": r[0], "telegram_id": r[1], "member_name": r[2], "type": r[3], "amount": float(r[4]), "fee": float(r[5]), "note": r[6], "reference_id": r[7], "actor_id": r[8], "created_at": r[9].timestamp()} for r in rows]
+        return [{"id": r[0], "telegram_id": r[1], "member_name": r[2], "type": r[3], "amount": float(r[4]), "fee": float(r[5]), "note": r[6], "reference_id": r[7], "actor_id": r[8], "created_at": r[9].timestamp(), "actor_name": r[10]} for r in rows]
 
     async def owner_summary(self) -> dict[str, Any]:
         async with self.pool.connection() as connection:
