@@ -7,14 +7,44 @@
   if (!roomCode || !token || !playerId) return;
 
   window.__TG_ONLINE_ROOM = true;
+  window.__TG_PLAYER_ID = playerId;
+  if (gameId === 'pool') {
+    window.__TG_POOL_SERVER = true;
+    const subtitle = document.querySelector('header .sub');
+    if (subtitle) subtitle.textContent = 'Online 8-ball · 180 seconds per shot · 3 timeouts loses';
+    const newGame = document.getElementById('new');
+    if (newGame) newGame.hidden = true;
+  }
   const me = {id: playerId, name: 'Player', seat: ''};
-  let socket, room = {status:'connecting', players:[]}, dragTarget = null;
+  let socket, room = {status:'connecting', players:[]}, dragTarget = null, gameState = null;
   const badge = document.createElement('div');
   badge.id = 'tg-online-badge';
-  badge.innerHTML = '<b>● ONLINE</b><span>Connecting…</span>';
-  badge.style.cssText = 'position:fixed;z-index:2147483647;right:7px;top:7px;max-width:170px;padding:5px 8px;border:1px solid #ffffff30;border-radius:9px;background:#08111ddd;color:#fff;font:700 9px/1.35 system-ui,sans-serif;box-shadow:0 2px 10px #0006;pointer-events:none;backdrop-filter:blur(6px)';
+  badge.innerHTML = '<b>● ONLINE</b><span>Connecting…</span><small id="tg-online-wallet">Wallet: loading…</small>';
+  badge.style.cssText = 'position:fixed;z-index:2147483647;right:7px;top:7px;max-width:190px;padding:6px 9px;border:1px solid #ffffff30;border-radius:9px;background:#08111ddd;color:#fff;font:700 9px/1.35 system-ui,sans-serif;box-shadow:0 2px 10px #0006;pointer-events:none;backdrop-filter:blur(6px)';
   document.body.appendChild(badge);
   const setStatus = (text) => { badge.querySelector('span').textContent = text; };
+  const tg = window.Telegram?.WebApp;
+  const walletHeaders = () => {
+    const headers = {};
+    if (tg?.initData) headers['X-Telegram-InitData'] = tg.initData;
+    else if (localStorage.getItem('tg-game-player')) headers['X-Player-ID'] = localStorage.getItem('tg-game-player');
+    headers['X-Player-Name'] = tg?.initDataUnsafe?.user?.username || tg?.initDataUnsafe?.user?.first_name || 'Player';
+    return headers;
+  };
+  async function refreshWallet() {
+    try {
+      const response = await fetch('/api/me', {headers:walletHeaders(), cache:'no-store'});
+      if (!response.ok) throw new Error();
+      const profile = await response.json();
+      window.dispatchEvent(new CustomEvent('tg-wallet-update', {detail:profile}));
+      const wallet = badge.querySelector('#tg-online-wallet');
+      if (wallet) wallet.textContent = profile.role === 'owner' ? 'Owner account' :
+        'Available: Br ' + Number(profile.balance || 0).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    } catch {
+      const wallet = badge.querySelector('#tg-online-wallet');
+      if (wallet) wallet.textContent = 'Wallet unavailable';
+    }
+  }
 
   function pathFor(node) {
     const path = [];
@@ -43,6 +73,10 @@
     if (!socket || socket.readyState !== WebSocket.OPEN || !room || room.status !== 'started') return false;
     socket.send(JSON.stringify({type:'game_action', action}));
     return true;
+  }
+  function poolTurn() {
+    return room?.status === 'started' && gameState?.status === 'playing' &&
+      gameState?.phase === 'aim' && gameState?.turn_player_id === playerId;
   }
   function consume(event) { event.preventDefault(); event.stopImmediatePropagation(); }
   function relayEvent(event, kind, pathOverride) {
@@ -131,6 +165,11 @@
 
   window.addEventListener('click', event => {
     if (!event.isTrusted || isUi(event.target) || event.target.closest?.('canvas')) return;
+    if (gameId === 'pool') {
+      if (event.target.closest?.('#snd')) return;
+      consume(event);
+      return;
+    }
     if (!room || room.status !== 'started') { consume(event); setStatus('Waiting for room sync'); return; }
     if (gameId === 'xo') {
       const cell = event.target.closest?.('[data-a="mv"]');
@@ -145,6 +184,11 @@
     consume(event);
   }, true);
   window.addEventListener('pointerdown', event => {
+    if (gameId === 'pool') {
+      if (!event.isTrusted || isUi(event.target)) return;
+      if (!poolTurn()) consume(event);
+      return;
+    }
     if (!event.isTrusted || isUi(event.target) || !event.target.closest?.('canvas')) return;
     if (!room || room.status !== 'started') { consume(event); setStatus('Waiting for room sync'); return; }
     dragTarget = event.target.closest('canvas');
@@ -177,6 +221,14 @@
   document.addEventListener('change', event => {
     if (event.isTrusted && room?.status === 'started' && !isUi(event.target)) relayEvent(event, 'change');
   }, true);
+  window.addEventListener('tg-pool-shot-intent', event => {
+    if (!poolTurn()) return;
+    if (!sendAction({kind:'pool_shot', ...(event.detail || {})})) setStatus('Room connection unavailable');
+  });
+  window.addEventListener('tg-pool-place-intent', event => {
+    if (!poolTurn()) return;
+    if (!sendAction({kind:'pool_place', ...(event.detail || {})})) setStatus('Room connection unavailable');
+  });
 
   fetch('/api/rooms/' + encodeURIComponent(roomCode)).then(r => r.ok ? r.json() : Promise.reject()).then(publishRoom).catch(() => setStatus('Room unavailable'));
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -188,7 +240,18 @@
     let message; try { message = JSON.parse(event.data); } catch { return; }
     if (message.type === 'room') publishRoom(message.room);
     else if (message.type === 'game_input') applyRemote(message.input);
-    else if (message.type === 'game_state') window.dispatchEvent(new CustomEvent('tg-game-state', {detail:message.state}));
-    else if (message.type === 'room_closed') { setStatus('Room closed'); location.href = '/lobby/' + encodeURIComponent(location.pathname.split('/').pop()); }
+    else if (message.type === 'game_state') {
+      if (gameId === 'pool') gameState = message.state;
+      window.dispatchEvent(new CustomEvent('tg-game-state', {detail:message.state}));
+      if (message.state?.settlement) {
+        const result = message.state.settlement;
+        setStatus(result.winner_id ? (result.winner_id === playerId ? 'You won Br ' + result.payout : 'Match finished') : 'Draw · stake refunded');
+        refreshWallet();
+      }
+    }
+    else if (message.type === 'error') setStatus(message.message || 'Game server error');
+    else if (message.type === 'room_closed') { setStatus(message.message || 'Room closed'); location.href = '/lobby/' + encodeURIComponent(location.pathname.split('/').pop()); }
   };
+  refreshWallet();
+  setInterval(refreshWallet, 12000);
 })();

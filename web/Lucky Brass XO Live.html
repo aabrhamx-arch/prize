@@ -59,7 +59,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 var STAKES=[10,20,50,100],ICON=['🎯','🕹️','💎','👑'],COL=['#f5b81c','#4ade80','#38bdf8','#d946ef'];
 var MOVE_T=20000,WAIT_T=45000,BOT_AFTER=8000;
 var app=document.getElementById('app'),db=null,uid=null,unsubG=null,unsubW=null;
-var S={screen:'lobby',i:0,st:10,amt:'',wallet:500,paid:{},G:null,wq:[],waitStart:0,msg:''};
+var S={screen:'lobby',i:0,st:10,amt:'',wallet:500,serverBalance:null,paid:{},G:null,wq:[],waitStart:0,msg:''};
 try{var w=parseInt(localStorage.getItem('bb-wallet'),10);if(w>=0)S.wallet=w;S.paid=JSON.parse(localStorage.getItem('xo-paid')||'{}')}catch(e){}
 function save(){try{localStorage.setItem('bb-wallet',S.wallet);localStorage.setItem('xo-paid',JSON.stringify(S.paid))}catch(e){}}
 var L=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
@@ -67,7 +67,7 @@ function winLine(b){for(var i=0;i<8;i++){var l=L[i];if(b[l[0]]!=='-'&&b[l[0]]===
 function result(b){var l=winLine(b);if(l)return b[l[0]];return b.indexOf('-')<0?'D':''}
 function put(b,c,m){return b.slice(0,c)+m+b.slice(c+1)}
 function other(m){return m==='X'?'O':'X'}
-function head(){return '<header><div class="logo">LUCKY BRASS <i>XO</i></div><div class="pill">👛 '+S.wallet+' Birr</div></header>'}
+function head(){var purse=window.__TG_ONLINE_ROOM?'AB Prize · '+(S.serverBalance===null?'wallet syncing':'Br '+Number(S.serverBalance).toLocaleString()):S.wallet+' Birr';return '<header><div class="logo">LUCKY BRASS <i>XO</i></div><div class="pill">👛 '+purse+'</div></header>'}
 function waitingCount(i){var now=Date.now();return S.wq.filter(function(x){return x.stake===STAKES[i]&&x.p1!==uid&&now-x.created<WAIT_T}).length}
 
 function lobby(){
@@ -86,9 +86,11 @@ function waitScreen(){
 function gameScreen(){
   var G=S.G,line=winLine(G.board),over=G.status==='done',my=G.turn===G.mine&&!over;
   var left=Math.max(0,Math.ceil((MOVE_T-(Date.now()-G.moveAt))/1000));
-  var h=head()+'<div class="chips"><span class="chip c1">'+G.stake+' ETB each</span><span class="chip c2">🏆 '+G.stake*2+' ETB</span><span class="chip c1">You: '+G.mine+'</span></div>';
+  var online=!!window.__TG_ONLINE_ROOM,paid=!online||!!G.wagered;
+  var prize=!paid?'Friendly match':G.settlement&&G.settlement.result==='win'?'🏆 Br '+G.settlement.payout+' net':G.settlement&&G.settlement.result==='draw'?'🏆 Br '+G.settlement.pot+' refunded':'🏆 Br '+G.stake*2+' pot';
+  var h=head()+'<div class="chips"><span class="chip c1">'+(paid?'Br '+G.stake+' each':'FREE match')+'</span><span class="chip c2">'+prize+'</span><span class="chip c1">You: '+G.mine+'</span></div>';
   if(over){var win=G.winner===G.mine,dr=G.winner==='D';
-    h+='<div class="banner '+(dr?'':win?'w':'l')+'">'+(dr?'Draw. Stake refunded.':win?'🎉 You won '+G.stake*2+' Birr'+(G.timeout?' (opponent ran out of time)':''):'You lost'+(G.timeout?' (time ran out)':'')+'. Better luck next round.')+'</div>'}
+    h+='<div class="banner '+(dr?'':win?'w':'l')+'">'+(!paid?(dr?'Draw match.':win?'🎉 You won the match!':'You lost the match.'):(dr?'Draw. Stake refunded.':win?'🎉 You won '+(G.settlement?G.settlement.payout:G.stake*2)+' Birr'+(G.settlement?' after the Br '+G.settlement.fee+' service fee.':'')+(G.timeout?' (opponent ran out of time)':''):'You lost'+(G.timeout?' (time ran out)':'')+'. Better luck next round.'))+'</div>'}
   else h+='<div class="banner">'+(my?'Your turn · '+left+'s':'Opponent’s turn · '+left+'s')+(G.vs==='bot'?' (bot)':'')+'</div>';
   h+='<div class="board">';
   for(var c=0;c<9;c++){var v=G.board[c];
@@ -106,7 +108,7 @@ function draw(force){
   app.innerHTML=S.screen==='lobby'?lobby():S.screen==='wait'?waitScreen():gameScreen()}
 
 function settle(){var G=S.G;if(!G||G.status!=='done'||S.paid[G.id])return;S.paid[G.id]=1;
-  if(G.winner==='D')S.wallet+=G.stake;else if(G.winner===G.mine)S.wallet+=G.stake*2;save()}
+  if(!window.__TG_ONLINE_ROOM){if(G.winner==='D')S.wallet+=G.stake;else if(G.winner===G.mine)S.wallet+=G.stake*2;save()}}
 function tick(){
   var G=S.G,now=Date.now();
   if(S.screen==='wait'&&now-S.waitStart>WAIT_T){cancel('No opponent found. Your stake was refunded.');return}
@@ -178,7 +180,8 @@ app.addEventListener('click',function(e){
   else if(a==='mv')move(+b.dataset.c);
 });
 app.addEventListener('input',function(e){if(e.target.id==='amt'){S.amt=e.target.value.replace(/\D/g,'').slice(0,6)}});
-window.addEventListener('tg-game-state',function(ev){var x=ev.detail;if(!x||x.kind!=='xo')return;var q=new URLSearchParams(location.search),pid=q.get('pid'),player=(x.players||[]).find(function(v){return v.id===pid}),winner=x.winner_id?(x.players||[]).find(function(v){return v.id===x.winner_id}):null;S.st=parseInt(x.stake,10)||0;S.G={vs:'python',id:q.get('room')||'room',stake:S.st,mine:player?player.mark:'X',board:x.board,turn:x.turn,status:x.status,winner:winner?winner.mark:(x.status==='done'?'D':''),moveAt:Date.now(),timeout:false};S.screen='game';draw(true)});if(window.__TG_ONLINE_ROOM){S.screen='wait';S.msg='Waiting for the room to connect';draw(true)}else{draw(true)};setInterval(function(){draw()},300);
+ window.addEventListener('tg-wallet-update',function(ev){if(!window.__TG_ONLINE_ROOM)return;S.serverBalance=Number(ev.detail?.balance||0);draw(true)});
+ window.addEventListener('tg-game-state',function(ev){var x=ev.detail;if(!x||x.kind!=='xo')return;var q=new URLSearchParams(location.search),pid=q.get('pid'),player=(x.players||[]).find(function(v){return v.id===pid}),winner=x.winner_id?(x.players||[]).find(function(v){return v.id===x.winner_id}):null;S.st=parseInt(x.stake,10)||0;var moveAt=x.turn_deadline?Date.now()-(20-Math.max(0,x.turn_deadline-Date.now()/1000))*1000:Date.now();S.G={vs:'python',id:q.get('room')||'room',stake:S.st,wagered:x.stake!=='FREE',mine:player?player.mark:'X',board:x.board,turn:x.turn,status:x.status,winner:winner?winner.mark:(x.status==='done'?'D':''),settlement:x.settlement||null,moveAt:moveAt,timeout:!!x.timeout};S.screen='game';draw(true)});if(window.__TG_ONLINE_ROOM){S.screen='wait';S.msg='Waiting for the room to connect';draw(true)}else{draw(true)};setInterval(function(){draw()},300);
 (async function(){try{if(window.claude&&claude.use){var u=await claude.use('user');if(u)uid=await u.id();db=await claude.use('db')}}catch(e){}
   if(!uid){try{uid=localStorage.getItem('bb-uid');if(!uid){uid='p'+Math.random().toString(36).slice(2,9);localStorage.setItem('bb-uid',uid)}}catch(e){uid='p'+Math.random().toString(36).slice(2,9)}}
   if(db){try{unsubW=db.collection('xo').where('status','==','waiting').onSnapshot(function(sn){S.wq=sn.docs.map(function(d){return d.data()}).filter(Boolean);draw()},function(){})}catch(e){}}})();

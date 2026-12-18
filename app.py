@@ -9,6 +9,7 @@ import os
 import secrets
 import time
 import asyncio
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -21,13 +22,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from storage import RoomStore
+import pool_engine
 
 APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
 load_dotenv(APP_DIR / ".env")
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 OWNER_ID = os.getenv("OWNER_TELEGRAM_ID", "").strip()
-APP_ENV = os.getenv("APP_ENV", "development").lower()
+APP_ENV = os.getenv("APP_ENV", "production").lower()
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 # Game-specific room settings shown before a match starts.
@@ -49,6 +51,12 @@ GAME_CONFIG = {
 }
 GAME_COLORS = {"kangaroo":"#f5b83d","royal":"#e9a83c","skyline":"#55e8ff","zone":"#39b8ff","keno":"#62e5aa","fruit":"#ff72a9","flick":"#53d8ff","bingo":"#e9b647","xo":"#f4cb54","checkers":"#d2a45e","chess":"#7db8ff","pool":"#40d2a2","carrom":"#ee9a48","ludo":"#54e5b6"}
 ONLINE_READY = set(GAME_CONFIG)
+# A game is eligible for wallet stakes only after every move and result is
+# checked by the server. The other games keep free rooms until that work lands.
+MONEY_READY = {"xo", "pool"}
+ROOM_FEE_RATE = Decimal("0.10")
+ROOM_WAIT_TTL_SECONDS = 10 * 60
+XO_TURN_TIMEOUT_SECONDS = 20
 GAME_FILES = {
     "kangaroo": "Spot_Kick_House_Edge.html", "royal": "Royal Spin.html",
     "skyline": "Skyline Crash – play-money crash game.html", "zone": "Zone Strike (1).html",
@@ -82,11 +90,13 @@ class Room:
     status: str = "waiting"
     players: list[Player] = field(default_factory=list)
     state: dict | None = None
+    escrowed: bool = False
     sockets: set[WebSocket] = field(default_factory=set)
     input_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 rooms: dict[str, Room] = {}
 room_store = RoomStore(DATABASE_URL) if DATABASE_URL else None
+room_cleanup_task: asyncio.Task | None = None
 
 
 def room_record(room: Room) -> dict:
@@ -106,6 +116,7 @@ def room_record(room: Room) -> dict:
             for p in room.players
         ],
         "state": room.state,
+        "escrowed": room.escrowed,
     }
 
 
@@ -116,7 +127,9 @@ async def persist_room(room: Room) -> None:
 
 @app.on_event("startup")
 async def initialize_room_database():
+    global room_cleanup_task
     if not room_store:
+        room_cleanup_task = asyncio.create_task(expire_waiting_rooms())
         return
     await room_store.connect()
     for saved in await room_store.load_rooms():
@@ -133,14 +146,208 @@ async def initialize_room_database():
             status=saved["status"],
             players=[Player(**player) for player in saved["players"]],
             state=saved["state"],
+            escrowed=saved.get("escrowed", False),
         )
         rooms[room.code] = room
+    room_cleanup_task = asyncio.create_task(expire_waiting_rooms())
 
 
 @app.on_event("shutdown")
 async def close_room_database():
+    global room_cleanup_task
+    if room_cleanup_task:
+        room_cleanup_task.cancel()
+        try:
+            await room_cleanup_task
+        except asyncio.CancelledError:
+            pass
     if room_store:
         await room_store.close()
+
+
+async def expire_waiting_rooms():
+    while True:
+        await asyncio.sleep(1)
+        now = time.time()
+        for room in list(rooms.values()):
+            if room.status == "started" and room.game_id == "xo":
+                await expire_xo_turn(room, now)
+            elif room.status == "started" and room.game_id == "pool":
+                state = room.state
+                if isinstance(state, dict) and state.get("phase") == "resolving":
+                    if now >= float(state.get("resolve_retry_at") or 0):
+                        await resolve_pool_shot(room)
+                else:
+                    await expire_pool_turn(room, now)
+            if room.status == "waiting" and now - room.created_at >= ROOM_WAIT_TTL_SECONDS:
+                async with room.input_lock:
+                    if room.status != "waiting" or time.time() - room.created_at < ROOM_WAIT_TTL_SECONDS:
+                        continue
+                    try:
+                        if room.escrowed:
+                            await require_store().cancel_wagered_room(room.code)
+                        else:
+                            room.status = "cancelled"
+                            await persist_room(room)
+                    except Exception:
+                        continue
+                    room.status = "cancelled"
+                await broadcast(room, {"type": "room_closed", "code": room.code,
+                                       "message": "Room expired; any locked stake was refunded."})
+                for socket in list(room.sockets):
+                    try:
+                        await socket.close(code=1000, reason="Room expired")
+                    except Exception:
+                        pass
+                room.sockets.clear()
+
+
+async def finish_xo_room(room: Room, state: dict) -> None:
+    if room.escrowed:
+        state["settlement"] = await require_store().settle_wagered_room(
+            room.code, state.get("winner_id"), state, ROOM_FEE_RATE
+        )
+    room.state = state
+    room.status = "finished"
+    if not room.escrowed:
+        await persist_room(room)
+
+
+async def expire_xo_turn(room: Room, now: float) -> None:
+    state = room.state
+    if not isinstance(state, dict) or state.get("status") != "playing" or now < float(state.get("turn_deadline", now + 1)):
+        return
+    async with room.input_lock:
+        state = room.state
+        if room.status != "started" or not isinstance(state, dict) or state.get("status") != "playing" or time.time() < float(state.get("turn_deadline", time.time() + 1)):
+            return
+        loser_id = state.get("turn_player_id")
+        winner = next((p for p in room.players if p.player_id != loser_id), None)
+        if not winner:
+            return
+        final_state = dict(state)
+        final_state.update({"status": "done", "winner_id": winner.player_id,
+                            "timeout": True, "turn_deadline": None})
+        try:
+            await finish_xo_room(room, final_state)
+        except Exception as exc:
+            retry_state = dict(state)
+            retry_state["turn_deadline"] = time.time() + 5
+            room.state = retry_state
+            try:
+                await persist_room(room)
+            except Exception:
+                pass
+            await broadcast(room, {"type": "error", "message": f"Could not settle this match yet; retrying. {str(exc)[:120]}"})
+            return
+    await broadcast(room, {"type": "room", "room": room_view(room)})
+    await broadcast(room, {"type": "game_state", "state": room.state})
+
+
+async def finish_pool_room(room: Room, state: dict) -> None:
+    if room.escrowed:
+        state["settlement"] = await require_store().settle_wagered_room(
+            room.code, state.get("winner_id"), state, ROOM_FEE_RATE
+        )
+    room.state = state
+    room.status = "finished"
+    if not room.escrowed:
+        await persist_room(room)
+
+
+async def resolve_pool_shot(room: Room) -> None:
+    """Resume a durable pool shot intent and settle it only from server simulation."""
+    async with room.input_lock:
+        durable_state = room.state
+        if (room.status != "started" or not isinstance(durable_state, dict)
+                or durable_state.get("phase") != "resolving"
+                or time.time() < float(durable_state.get("resolve_retry_at") or 0)):
+            return
+        params = durable_state.get("pending_shot")
+        if (not isinstance(params, list) or len(params) != 4
+                or any(type(value) not in (int, float) or not math.isfinite(value) for value in params)):
+            await broadcast(room, {"type": "error", "message": "A saved shot could not be resumed. Contact support before leaving the room."})
+            return
+
+        before = dict(durable_state)
+        before.pop("pending_shot", None)
+        before.pop("resolve_retry_at", None)
+        before["phase"] = "aim"
+        # The shot was accepted before its deadline. Give the deterministic
+        # simulation a fresh internal deadline when resuming after a restart.
+        before["turn_deadline"] = time.time() + pool_engine.TURN_SECONDS
+        moving_state = dict(before)
+        moving_state["phase"] = "moving"
+        moving_state["turn_deadline"] = None
+        moving_state["message"] = f"Player {before['turn_index'] + 1} shot."
+        room.state = moving_state
+        await broadcast(room, {"type": "game_state", "state": moving_state})
+        try:
+            final_state, frames = await asyncio.to_thread(
+                pool_engine.simulate_shot, before, params[0], params[1], params[2], params[3], 2
+            )
+            for frame in frames[1:-1]:
+                frame["turn_deadline"] = None
+                await asyncio.sleep(1 / 30)
+                await broadcast(room, {"type": "game_state", "state": frame})
+            if final_state.get("status") == "done":
+                await finish_pool_room(room, final_state)
+            else:
+                room.state = final_state
+                await persist_room(room)
+        except Exception as exc:
+            retry_state = dict(durable_state)
+            retry_state["resolve_retry_at"] = time.time() + 5
+            room.state = retry_state
+            try:
+                await persist_room(room)
+            except Exception:
+                pass
+            await broadcast(room, {"type": "error", "message": f"Shot is safely queued and will retry. {str(exc)[:120]}"})
+            return
+
+    if room.status == "finished":
+        await broadcast(room, {"type": "room", "room": room_view(room)})
+    await broadcast(room, {"type": "game_state", "state": room.state})
+
+
+async def expire_pool_turn(room: Room, now: float) -> None:
+    state = room.state
+    if not isinstance(state, dict) or state.get("status") != "playing" or state.get("phase") != "aim" or now < float(state.get("turn_deadline") or now + 1):
+        return
+    async with room.input_lock:
+        state = room.state
+        if room.status != "started" or not isinstance(state, dict) or state.get("status") != "playing" or state.get("phase") != "aim" or time.time() < float(state.get("turn_deadline") or time.time() + 1):
+            return
+        final_state = pool_engine.timeout_turn(state)
+        try:
+            if final_state.get("status") == "done":
+                await finish_pool_room(room, final_state)
+            else:
+                room.state = final_state
+                await persist_room(room)
+        except Exception as exc:
+            retry_state = dict(state)
+            retry_state["turn_deadline"] = time.time() + 5
+            room.state = retry_state
+            try:
+                await persist_room(room)
+            except Exception:
+                pass
+            await broadcast(room, {"type": "error", "message": f"Could not process the timed turn yet; retrying. {str(exc)[:120]}"})
+            return
+    if room.status == "finished":
+        await broadcast(room, {"type": "room", "room": room_view(room)})
+    await broadcast(room, {"type": "game_state", "state": room.state})
+
+
+class RoomCreate(BaseModel):
+    game_id: str
+    mode: str
+    stake: str
+    option: str
+    private: bool = False
+    max_players: int = Field(ge=2, le=20)
 
 class MemberInput(BaseModel):
     telegram_id: str = Field(min_length=3, max_length=32)
@@ -269,7 +476,8 @@ def room_view(room: Room, include_players: bool = True) -> dict:
     result = {"code": room.code, "game_id": room.game_id, "game_name": GAME_CONFIG[room.game_id]["name"],
               "mode": room.mode, "stake": room.stake, "option": room.option, "private": room.private,
               "max_players": room.max_players, "status": room.status, "player_count": len(room.players),
-              "created_at": room.created_at, "host_id": room.host_id}
+              "created_at": room.created_at, "host_id": room.host_id,
+              "escrowed": room.escrowed, "money_ready": room.game_id in MONEY_READY}
     result["host_name"] = next((p.name for p in room.players if p.player_id == room.host_id), "Host")
     if include_players:
         result["players"] = [{"id": p.player_id, "name": p.name, "seat": p.seat} for p in room.players]
@@ -304,6 +512,9 @@ async def health():
 async def list_games():
     controls = await game_controls()
     return [{"id": key, **value, "color": GAME_COLORS[key], "online_ready": key in ONLINE_READY,
+             "money_ready": key in MONEY_READY,
+             "money_note": ("Wallet stakes use server-validated results with a 10% service fee." if key in MONEY_READY
+                            else "Free online rooms are available. Wallet stakes unlock after server-side game validation."),
              "enabled": controls.get(key, {}).get("enabled", True),
              "maintenance_message": controls.get(key, {}).get("maintenance_message", "In maintenance")}
             for key, value in GAME_CONFIG.items()]
@@ -378,19 +589,53 @@ async def member_history(request: Request):
 @app.get("/api/rooms")
 async def list_rooms(game_id: str):
     await ensure_game_enabled(game_id)
-    return [room_view(r) for r in rooms.values() if r.game_id == game_id and r.status == "waiting" and not r.private]
+    return [room_view(r) for r in rooms.values() if r.game_id == game_id and r.status == "waiting" and not r.private
+            and (r.stake == "FREE" or r.escrowed)]
 
 @app.get("/api/rooms/{code}")
 async def get_room(code: str):
     room = rooms.get(code.upper())
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
-    await ensure_game_enabled(room.game_id)
+    if room.status == "waiting":
+        await ensure_game_enabled(room.game_id)
     return room_view(room)
 
 @app.post("/api/rooms")
-async def create_room():
-    raise HTTPException(status_code=410, detail="Room creation is disabled. Join an open room or join by code.")
+async def create_room(data: RoomCreate, request: Request):
+    await ensure_game_enabled(data.game_id)
+    user = actor(request)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        raise HTTPException(status_code=403, detail="The owner manages games and cannot join a game.")
+    config = GAME_CONFIG[data.game_id]
+    if data.mode not in config["modes"] or data.stake not in config["stakes"] or data.option not in config["options"]:
+        raise HTTPException(status_code=400, detail="Choose one of the available game settings.")
+    if not config["min"] <= data.max_players <= config["max"]:
+        raise HTTPException(status_code=400, detail="Invalid player count for this game.")
+    if data.stake != "FREE" and data.game_id not in MONEY_READY:
+        raise HTTPException(status_code=409, detail="Paid rooms are not enabled for this game yet. Choose FREE play.")
+    code = new_code()
+    while code in rooms:
+        code = new_code()
+    seats = config.get("seats", [f"Player {i}" for i in range(1, data.max_players + 1)])
+    token = new_player_token()
+    stake = Decimal(data.stake) if data.stake != "FREE" else Decimal("0")
+    room = Room(code, data.game_id, user["id"], data.mode, data.stake, data.option,
+                data.private, data.max_players, escrowed=bool(stake))
+    room.players.append(Player(user["id"], user["name"], seats[0], token))
+    try:
+        if stake:
+            store = require_store()
+            await store.ensure_member(user["id"], user["name"], user.get("username", ""))
+            await store.create_wagered_room(room_record(room), stake)
+        else:
+            if room_store:
+                await room_store.ensure_member(user["id"], user["name"], user.get("username", ""))
+            await persist_room(room)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    rooms[code] = room
+    return {**room_view(room), "player_token": token, "player_id": user["id"]}
 
 @app.post("/api/rooms/{code}/join")
 async def join_room(code: str, request: Request):
@@ -401,21 +646,42 @@ async def join_room(code: str, request: Request):
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="The owner manages games from the owner page and cannot join a game.")
     await ensure_game_enabled(room.game_id)
-    for player in room.players:
-        if player.player_id == user["id"]:
-            return {**room_view(room), "player_token": player.token, "player_id": player.player_id}
-    if room.status != "waiting":
-        raise HTTPException(status_code=409, detail="This game has already started.")
-    if len(room.players) >= room.max_players:
-        raise HTTPException(status_code=409, detail="This room is full.")
-    seats = GAME_CONFIG[room.game_id].get("seats", [f"Player {i}" for i in range(1, room.max_players + 1)])
-    token = new_player_token()
-    room.players.append(Player(user["id"], user["name"], seats[len(room.players)], token))
-    try:
-        await persist_room(room)
-    except Exception:
-        room.players.pop()
-        raise
+    async with room.input_lock:
+        if room.status in {"cancelled", "finished"}:
+            raise HTTPException(status_code=409, detail="This room is closed.")
+        for player in room.players:
+            if player.player_id == user["id"]:
+                return {**room_view(room), "player_token": player.token, "player_id": player.player_id}
+        if room.status != "waiting":
+            raise HTTPException(status_code=409, detail="This game has already started.")
+        if len(room.players) >= room.max_players:
+            raise HTTPException(status_code=409, detail="This room is full.")
+        if room.stake != "FREE" and not room.escrowed:
+            raise HTTPException(status_code=409, detail="This legacy room has no locked wallet stakes. Create a new room.")
+        seats = GAME_CONFIG[room.game_id].get("seats", [f"Player {i}" for i in range(1, room.max_players + 1)])
+        token = new_player_token()
+        player = Player(user["id"], user["name"], seats[len(room.players)], token)
+        appended = False
+        try:
+            if room.escrowed:
+                store = require_store()
+                await store.ensure_member(user["id"], user["name"], user.get("username", ""))
+                await store.join_wagered_room(room.code, user["id"],
+                                              {"player_id": player.player_id, "name": player.name,
+                                               "seat": player.seat, "token": player.token},
+                                              Decimal(room.stake))
+            room.players.append(player)
+            appended = True
+            if not room.escrowed:
+                await persist_room(room)
+        except ValueError as exc:
+            if appended:
+                room.players.remove(player)
+            raise HTTPException(status_code=409, detail=str(exc))
+        except Exception:
+            if appended and player in room.players:
+                room.players.remove(player)
+            raise
     return {**room_view(room), "player_token": token, "player_id": user["id"]}
 
 @app.post("/api/rooms/{code}/start")
@@ -429,18 +695,106 @@ async def start_room(code: str, request: Request):
         raise HTTPException(status_code=403, detail="The owner manages games and cannot play.")
     if user["id"] != room.host_id:
         raise HTTPException(status_code=403, detail="Only the room creator can start it.")
-    if len(room.players) < GAME_CONFIG[room.game_id]["min"]:
-        raise HTTPException(status_code=409, detail="Waiting for more players.")
-    room.status = "started"
-    if room.game_id == "xo":
-        room.state = {"kind": "xo", "board": "---------", "turn": "X", "turn_player_id": room.players[0].player_id,
-                      "status": "playing", "winner_id": None, "stake": room.stake,
-                      "players": [{"id": p.player_id, "name": p.name, "mark": "X" if i == 0 else "O"} for i, p in enumerate(room.players[:2])]}
-    await persist_room(room)
+    async with room.input_lock:
+        if room.status != "waiting":
+            raise HTTPException(status_code=409, detail="This room has already started or closed.")
+        if len(room.players) < GAME_CONFIG[room.game_id]["min"]:
+            raise HTTPException(status_code=409, detail="Waiting for more players.")
+        if room.stake != "FREE" and (not room.escrowed or room.game_id not in MONEY_READY):
+            raise HTTPException(status_code=409, detail="This room is not set up for wallet stakes. Create a new FREE room.")
+        if room.escrowed and len(room.players) != room.max_players:
+            raise HTTPException(status_code=409, detail="Every paid seat must be filled before the room can start.")
+        room.status = "started"
+        if room.game_id == "xo":
+            room.state = {"kind": "xo", "board": "---------", "turn": "X", "turn_player_id": room.players[0].player_id,
+                          "status": "playing", "winner_id": None, "stake": room.stake,
+                          "turn_deadline": time.time() + XO_TURN_TIMEOUT_SECONDS, "timeout": False,
+                          "players": [{"id": p.player_id, "name": p.name, "mark": "X" if i == 0 else "O"} for i, p in enumerate(room.players[:2])]}
+        elif room.game_id == "pool":
+            room.state = pool_engine.new_state(
+                [{"id": p.player_id, "name": p.name} for p in room.players[:2]], room.stake
+            )
+        try:
+            await persist_room(room)
+        except Exception:
+            room.status = "waiting"
+            room.state = None
+            raise
     await broadcast(room, {"type": "room_started", "room": room_view(room)})
-    if room.game_id == "xo":
+    if room.game_id in {"xo", "pool"}:
         await broadcast(room, {"type": "game_state", "state": room.state})
     return room_view(room)
+
+
+@app.post("/api/rooms/{code}/cancel")
+async def cancel_room(code: str, request: Request):
+    room = rooms.get(code.upper())
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found.")
+    user = actor(request)
+    if user["id"] != room.host_id:
+        raise HTTPException(status_code=403, detail="Only the room creator can cancel it.")
+    async with room.input_lock:
+        if room.status != "waiting":
+            raise HTTPException(status_code=409, detail="Only a waiting room can be cancelled.")
+        try:
+            if room.escrowed:
+                await require_store().cancel_wagered_room(room.code)
+            else:
+                room.status = "cancelled"
+                await persist_room(room)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        room.status = "cancelled"
+    await broadcast(room, {"type": "room_closed", "code": room.code, "message": "Room cancelled; any locked stake was refunded."})
+    for socket in list(room.sockets):
+        try:
+            await socket.close(code=1000, reason="Room cancelled")
+        except Exception:
+            pass
+    room.sockets.clear()
+    return {"cancelled": room.code, "refunded": room.escrowed}
+
+
+@app.post("/api/rooms/{code}/leave")
+async def leave_room(code: str, request: Request):
+    room = rooms.get(code.upper())
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found.")
+    user = actor(request)
+    async with room.input_lock:
+        if room.status != "waiting":
+            raise HTTPException(status_code=409, detail="Started matches cannot be left from the waiting room.")
+        player = next((p for p in room.players if p.player_id == user["id"]), None)
+        if not player:
+            raise HTTPException(status_code=403, detail="You are not seated in this room.")
+        try:
+            if user["id"] == room.host_id:
+                if room.escrowed:
+                    await require_store().cancel_wagered_room(room.code)
+                else:
+                    room.status = "cancelled"
+                    await persist_room(room)
+                room.status = "cancelled"
+            else:
+                if room.escrowed:
+                    await require_store().leave_wagered_room(room.code, user["id"])
+                player_index = room.players.index(player)
+                room.players.remove(player)
+                if not room.escrowed:
+                    try:
+                        await persist_room(room)
+                    except Exception:
+                        room.players.insert(player_index, player)
+                        raise
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+    if room.status == "cancelled":
+        await broadcast(room, {"type": "room_closed", "code": room.code,
+                               "message": "Room cancelled; any locked stake was refunded."})
+    else:
+        await broadcast(room, {"type": "room", "room": room_view(room)})
+    return {"cancelled": room.code, "refunded": room.escrowed, "left": user["id"]}
 
 async def broadcast(room: Room, message: dict):
     dead = []
@@ -459,11 +813,12 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
     if not room or not player:
         await websocket.close(code=4403)
         return
-    try:
-        await ensure_game_enabled(room.game_id)
-    except HTTPException:
-        await websocket.close(code=1013, reason="In maintenance")
-        return
+    if room.status == "waiting":
+        try:
+            await ensure_game_enabled(room.game_id)
+        except HTTPException:
+            await websocket.close(code=1013, reason="In maintenance")
+            return
     if OWNER_ID and player.player_id == OWNER_ID:
         await websocket.close(code=4403, reason="Owner accounts cannot play")
         return
@@ -475,18 +830,12 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
     await broadcast(room, {"type": "room", "room": room_view(room)})
     try:
         while True:
-            try:
-                await ensure_game_enabled(room.game_id)
-            except HTTPException:
-                await websocket.close(code=1013, reason="In maintenance")
-                room.sockets.discard(websocket)
-                break
             message = await websocket.receive_json()
             if not isinstance(message, dict) or len(json.dumps(message)) > 12000:
                 continue
             kind = message.get("type")
             if kind == "game_state":
-                if player.player_id != room.host_id:
+                if player.player_id != room.host_id or room.game_id in MONEY_READY:
                     continue
                 room.state = message.get("state") if isinstance(message.get("state"), dict) else None
                 await persist_room(room)
@@ -495,12 +844,58 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
                 if room.status != "started":
                     continue
                 action = message.get("action")
-                if room.game_id == "xo" and isinstance(action, dict) and action.get("kind") == "xo_move":
+                if room.game_id == "pool" and isinstance(action, dict) and action.get("kind") == "pool_place":
+                    async with room.input_lock:
+                        state = room.state
+                        if not isinstance(state, dict) or state.get("status") != "playing" or state.get("turn_player_id") != player.player_id or not state.get("placing"):
+                            continue
+                        x, y = action.get("x"), action.get("y")
+                        if type(x) not in (int, float) or type(y) not in (int, float) or not math.isfinite(x) or not math.isfinite(y):
+                            continue
+                        try:
+                            state = pool_engine.place_cue(state, x, y)
+                            room.state = state
+                            await persist_room(room)
+                        except ValueError as exc:
+                            await websocket.send_json({"type": "error", "message": str(exc)})
+                            continue
+                        await broadcast(room, {"type": "game_state", "state": state})
+                elif room.game_id == "pool" and isinstance(action, dict) and action.get("kind") == "pool_shot":
+                    async with room.input_lock:
+                        before = room.state
+                        if not isinstance(before, dict) or before.get("status") != "playing" or before.get("phase") != "aim" or before.get("placing") or before.get("turn_player_id") != player.player_id:
+                            continue
+                        params = [action.get("angle"), action.get("power"), action.get("spin", 0), action.get("side_spin", 0)]
+                        if any(type(value) not in (int, float) or not math.isfinite(value) for value in params):
+                            continue
+                        try:
+                            resolving_state = dict(before)
+                            resolving_state.update({"phase": "resolving", "turn_deadline": None,
+                                                    "pending_shot": params, "resolve_retry_at": 0})
+                            room.state = resolving_state
+                            await persist_room(room)
+                        except Exception as exc:
+                            retry_state = dict(room.state) if isinstance(room.state, dict) else dict(before)
+                            retry_state["phase"] = "resolving"
+                            retry_state["pending_shot"] = params
+                            retry_state["turn_deadline"] = None
+                            retry_state["resolve_retry_at"] = time.time() + 5
+                            room.state = retry_state
+                            try:
+                                await persist_room(room)
+                            except Exception:
+                                pass
+                            await websocket.send_json({"type": "error", "message": f"Shot safely queued for retry. {str(exc)[:120]}"})
+                            continue
+                    await resolve_pool_shot(room)
+                elif room.game_id == "xo" and isinstance(action, dict) and action.get("kind") == "xo_move":
                     index = action.get("index")
                     async with room.input_lock:
                         state = room.state
-                        if not isinstance(index, int) or not 0 <= index < 9 or not isinstance(state, dict) or state.get("status") != "playing" or state.get("turn_player_id") != player.player_id or state["board"][index] != "-":
+                        previous_state = state
+                        if type(index) is not int or not 0 <= index < 9 or not isinstance(state, dict) or state.get("status") != "playing" or state.get("turn_player_id") != player.player_id or state["board"][index] != "-":
                             continue
+                        state = dict(state)
                         mark = state["turn"]
                         board = list(state["board"])
                         board[index] = mark
@@ -517,12 +912,26 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
                             next_player = next((p for p in state["players"] if p["id"] != player.player_id), None)
                             state["turn"] = "O" if mark == "X" else "X"
                             state["turn_player_id"] = next_player["id"] if next_player else player.player_id
-                        await persist_room(room)
+                        state["timeout"] = False
+                        state["turn_deadline"] = None if state["status"] == "done" else time.time() + XO_TURN_TIMEOUT_SECONDS
+                        if state["status"] == "done":
+                            try:
+                                await finish_xo_room(room, state)
+                            except Exception as exc:
+                                room.status = "started"
+                                room.state = previous_state
+                                await websocket.send_json({"type": "error", "message": f"Wallet settlement failed; move was not completed: {str(exc)[:180]}"})
+                                continue
+                        else:
+                            room.state = state
+                            await persist_room(room)
+                        if room.status == "finished":
+                            await broadcast(room, {"type": "room", "room": room_view(room)})
                         await broadcast(room, {"type": "game_state", "state": state})
-                else:
+                elif room.game_id not in MONEY_READY:
                     await broadcast(room, {"type": "game_action", "player": {"id": player.player_id, "name": player.name, "seat": player.seat}, "action": action})
             elif kind == "game_input":
-                if room.status != "started":
+                if room.status != "started" or room.game_id in MONEY_READY:
                     continue
                 action = message.get("input")
                 if not isinstance(action, dict) or action.get("kind") not in {"click", "pointerdown", "pointermove", "pointerup", "keydown", "input", "change"}:
@@ -644,9 +1053,22 @@ async def owner_set_game(game_id: str, data: GameControlInput, request: Request)
     await require_store().set_game_control(game_id, data.enabled, message)
     if not data.enabled:
         for room in list(rooms.values()):
-            if room.game_id != game_id:
+            if room.game_id != game_id or room.status != "waiting":
                 continue
-            await broadcast(room, {"type": "maintenance", "message": message})
+            async with room.input_lock:
+                if room.status != "waiting":
+                    continue
+                try:
+                    if room.escrowed:
+                        await require_store().cancel_wagered_room(room.code)
+                    else:
+                        room.status = "cancelled"
+                        await persist_room(room)
+                except Exception as exc:
+                    raise HTTPException(status_code=503, detail=f"Game disabled, but room {room.code} could not be safely refunded yet: {str(exc)[:120]}")
+                room.status = "cancelled"
+            await broadcast(room, {"type": "room_closed", "code": room.code,
+                                   "message": f"{message}. Any locked waiting-room stake was refunded."})
             for socket in list(room.sockets):
                 try:
                     await socket.close(code=1013, reason=message[:120])
@@ -788,9 +1210,17 @@ async def owner_close_room(code: str, request: Request):
     room = rooms.get(code.upper())
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
-    if room_store:
-        await room_store.delete_room(room.code)
-    rooms.pop(room.code, None)
+    if room.status != "waiting":
+        raise HTTPException(status_code=409, detail="Only a waiting room can be closed. Started matches keep their wallet stakes until the server records a result.")
+    try:
+        if room.escrowed:
+            await require_store().cancel_wagered_room(room.code)
+        else:
+            room.status = "cancelled"
+            await persist_room(room)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    room.status = "cancelled"
     await broadcast(room, {"type": "room_closed", "code": room.code})
     return {"closed": room.code}
 
@@ -802,7 +1232,7 @@ def home():
 def lobby(game_id: str):
     if game_id not in GAME_CONFIG:
         raise HTTPException(status_code=404, detail="Unknown game.")
-    return RedirectResponse(f"/game/{game_id}")
+    return FileResponse(WEB_DIR / "lobby.html")
 
 @app.get("/owner")
 def owner_page():
@@ -837,14 +1267,8 @@ def game_page_html(game_id: str) -> str:
 async def direct_game(game_id: str):
     if game_id not in GAME_FILES:
         raise HTTPException(status_code=404, detail="Unknown game.")
-    try:
-        await ensure_game_enabled(game_id)
-    except HTTPException as exc:
-        if exc.status_code != 423:
-            raise
-        message = html_escape(str(exc.detail or "This game is temporarily unavailable."))
-        return HTMLResponse(f"<!doctype html><html lang='en'><meta name='viewport' content='width=device-width,initial-scale=1'><title>In maintenance</title><body style='margin:0;min-height:100vh;display:grid;place-content:center;background:#080f1c;color:#f5f7fb;font:16px system-ui;text-align:center;padding:24px'><h1 style='color:#ffd477'>In maintenance</h1><p>{message}</p><a style='color:#8fdcff' href='/'>Back to games</a></body></html>")
-    return HTMLResponse(game_page_html(game_id))
+    await ensure_game_enabled(game_id)
+    return RedirectResponse(f"/lobby/{game_id}")
 
 @app.get("/play/{game_id}")
 async def play_game(game_id: str, room: str, token: str):
@@ -855,17 +1279,18 @@ async def play_game(game_id: str, room: str, token: str):
         return RedirectResponse(f"/lobby/{game_id}")
     if OWNER_ID and any(p.token == token and p.player_id == OWNER_ID for p in current.players):
         return RedirectResponse("/owner")
-    try:
-        await ensure_game_enabled(game_id)
-    except HTTPException:
-        return RedirectResponse(f"/lobby/{game_id}")
+    if current.status == "waiting":
+        try:
+            await ensure_game_enabled(game_id)
+        except HTTPException:
+            return RedirectResponse(f"/lobby/{game_id}")
     return HTMLResponse(game_page_html(game_id))
 
 @app.get("/{filename:path}")
 def static_file(filename: str):
     game_id = next((key for key, game_file in GAME_FILES.items() if filename == game_file), None)
     if game_id:
-        return RedirectResponse(f"/game/{game_id}")
+        return RedirectResponse(f"/lobby/{game_id}")
     target = (WEB_DIR / filename).resolve()
     if WEB_DIR.resolve() not in target.parents or not target.is_file():
         raise HTTPException(status_code=404, detail="Page not found.")

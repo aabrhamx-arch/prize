@@ -54,7 +54,7 @@ class RoomStore:
     async def load_rooms(self) -> list[dict[str, Any]]:
         query = """
             SELECT code, game_id, host_id, mode, stake, option, is_private,
-                   max_players, EXTRACT(EPOCH FROM created_at), status, players, state
+                   max_players, EXTRACT(EPOCH FROM created_at), status, players, state, escrowed
             FROM game_rooms
             WHERE status IN ('waiting', 'started')
             ORDER BY created_at
@@ -77,6 +77,7 @@ class RoomStore:
                 "status": row[9],
                 "players": _decode_json(row[10], []),
                 "state": _decode_json(row[11], None),
+                "escrowed": row[12],
             }
             for row in rows
         ]
@@ -85,10 +86,10 @@ class RoomStore:
         query = """
             INSERT INTO game_rooms (
                 code, game_id, host_id, mode, stake, option, is_private,
-                max_players, created_at, status, players, state
+                max_players, created_at, status, players, state, escrowed
             ) VALUES (
                 %s, %s, %s, %s, %s, %s, %s, %s, to_timestamp(%s), %s,
-                %s::jsonb, %s::jsonb
+                %s::jsonb, %s::jsonb, %s
             )
             ON CONFLICT (code) DO UPDATE SET
                 game_id = EXCLUDED.game_id,
@@ -101,7 +102,8 @@ class RoomStore:
                 created_at = EXCLUDED.created_at,
                 status = EXCLUDED.status,
                 players = EXCLUDED.players,
-                state = EXCLUDED.state
+                state = EXCLUDED.state,
+                escrowed = EXCLUDED.escrowed
         """
         async with self.pool.connection() as connection:
             await connection.execute(
@@ -119,8 +121,191 @@ class RoomStore:
                     room["status"],
                     json.dumps(room["players"]),
                     json.dumps(room["state"]) if room["state"] is not None else None,
+                    bool(room.get("escrowed", False)),
                 ),
             )
+
+    async def create_wagered_room(self, room: dict[str, Any], stake: Decimal) -> None:
+        """Create a room and lock its host's wallet stake in one transaction."""
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                debited = await (await connection.execute(
+                    """UPDATE members SET balance=balance-%s, locked=locked+%s
+                       WHERE telegram_id=%s AND balance >= %s RETURNING telegram_id""",
+                    (stake, stake, room["host_id"], stake),
+                )).fetchone()
+                if not debited:
+                    exists = await (await connection.execute(
+                        "SELECT 1 FROM members WHERE telegram_id=%s", (room["host_id"],)
+                    )).fetchone()
+                    raise ValueError("Not enough available wallet balance." if exists else "Wallet member was not found.")
+                await connection.execute(
+                    """INSERT INTO game_rooms (
+                           code, game_id, host_id, mode, stake, option, is_private,
+                           max_players, created_at, status, players, state, escrowed
+                       ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,to_timestamp(%s),%s,%s::jsonb,%s::jsonb,true)""",
+                    (room["code"], room["game_id"], room["host_id"], room["mode"], room["stake"],
+                     room["option"], room["private"], room["max_players"], room["created_at"],
+                     room["status"], json.dumps(room["players"]),
+                     json.dumps(room["state"]) if room["state"] is not None else None),
+                )
+                await connection.execute(
+                    """INSERT INTO wallet_ledger (telegram_id, entry_type, amount, fee_amount, note)
+                       VALUES (%s,'game_stake_lock',%s,0,%s)""",
+                    (room["host_id"], -stake, f"Locked stake for room {room['code']}"),
+                )
+
+    async def join_wagered_room(self, code: str, telegram_id: str, player: dict[str, Any], stake: Decimal) -> None:
+        """Atomically lock a joiner's stake and add their seat to a waiting room."""
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                room = await (await connection.execute(
+                    "SELECT status, stake, escrowed, players, max_players FROM game_rooms WHERE code=%s FOR UPDATE",
+                    (code,),
+                )).fetchone()
+                if not room or room[0] != "waiting" or not room[2] or Decimal(str(room[1])) != stake:
+                    raise ValueError("This paid room is no longer available.")
+                players = _decode_json(room[3], [])
+                if any(p.get("player_id") == telegram_id for p in players):
+                    return
+                if len(players) >= room[4]:
+                    raise ValueError("This room is full.")
+                debited = await (await connection.execute(
+                    """UPDATE members SET balance=balance-%s, locked=locked+%s
+                       WHERE telegram_id=%s AND balance >= %s RETURNING telegram_id""",
+                    (stake, stake, telegram_id, stake),
+                )).fetchone()
+                if not debited:
+                    exists = await (await connection.execute(
+                        "SELECT 1 FROM members WHERE telegram_id=%s", (telegram_id,)
+                    )).fetchone()
+                    raise ValueError("Not enough available wallet balance." if exists else "Wallet member was not found.")
+                await connection.execute(
+                    "UPDATE game_rooms SET players=players || %s::jsonb WHERE code=%s",
+                    (json.dumps([player]), code),
+                )
+                await connection.execute(
+                    """INSERT INTO wallet_ledger (telegram_id, entry_type, amount, fee_amount, note)
+                       VALUES (%s,'game_stake_lock',%s,0,%s)""",
+                    (telegram_id, -stake, f"Locked stake for room {code}"),
+                )
+
+    async def cancel_wagered_room(self, code: str) -> None:
+        """Cancel a waiting wager room and refund every locked stake exactly once."""
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                row = await (await connection.execute(
+                    "SELECT status, stake, escrowed, players FROM game_rooms WHERE code=%s FOR UPDATE", (code,)
+                )).fetchone()
+                if not row:
+                    raise ValueError("Room not found.")
+                if row[0] == "cancelled":
+                    return
+                if row[0] != "waiting":
+                    raise ValueError("Only a waiting room can be cancelled and refunded.")
+                stake = Decimal(str(row[1])) if row[2] else Decimal("0")
+                players = _decode_json(row[3], [])
+                for player in players:
+                    user_id = player["player_id"]
+                    if stake:
+                        released = await (await connection.execute(
+                            """UPDATE members SET balance=balance+%s, locked=locked-%s
+                               WHERE telegram_id=%s AND locked >= %s RETURNING telegram_id""",
+                            (stake, stake, user_id, stake),
+                        )).fetchone()
+                        if not released:
+                            raise ValueError("Could not safely release a room stake.")
+                        await connection.execute(
+                            """INSERT INTO wallet_ledger (telegram_id, entry_type, amount, fee_amount, note)
+                               VALUES (%s,'game_stake_refund',%s,0,%s)""",
+                            (user_id, stake, f"Room {code} cancelled; stake refunded"),
+                        )
+                await connection.execute("UPDATE game_rooms SET status='cancelled' WHERE code=%s", (code,))
+
+    async def leave_wagered_room(self, code: str, telegram_id: str) -> None:
+        """Release one player's locked stake when they leave a waiting room."""
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                row = await (await connection.execute(
+                    "SELECT status, stake, escrowed, players FROM game_rooms WHERE code=%s FOR UPDATE", (code,)
+                )).fetchone()
+                if not row or row[0] != "waiting" or not row[2]:
+                    raise ValueError("This paid room can no longer be left and refunded.")
+                players = _decode_json(row[3], [])
+                if not any(p.get("player_id") == telegram_id for p in players):
+                    raise ValueError("You are not seated in this room.")
+                stake = Decimal(str(row[1]))
+                released = await (await connection.execute(
+                    """UPDATE members SET balance=balance+%s, locked=locked-%s
+                       WHERE telegram_id=%s AND locked >= %s RETURNING telegram_id""",
+                    (stake, stake, telegram_id, stake),
+                )).fetchone()
+                if not released:
+                    raise ValueError("Could not safely release your room stake.")
+                await connection.execute(
+                    """INSERT INTO wallet_ledger (telegram_id, entry_type, amount, fee_amount, note)
+                       VALUES (%s,'game_stake_refund',%s,0,%s)""",
+                    (telegram_id, stake, f"Left waiting room {code}; stake refunded"),
+                )
+                players = [p for p in players if p.get("player_id") != telegram_id]
+                await connection.execute(
+                    "UPDATE game_rooms SET players=%s::jsonb WHERE code=%s",
+                    (json.dumps(players), code),
+                )
+
+    async def settle_wagered_room(
+        self, code: str, winner_id: str | None, game_state: dict[str, Any], fee_rate: Decimal
+    ) -> dict[str, Any]:
+        """Settle a started room, crediting the net prize and storing its final state atomically."""
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                existing = await (await connection.execute(
+                    "SELECT winner_id, pot, fee, payout, result FROM game_settlements WHERE room_code=%s FOR UPDATE",
+                    (code,),
+                )).fetchone()
+                if existing:
+                    return {"winner_id": existing[0], "pot": float(existing[1]), "fee": float(existing[2]),
+                            "payout": float(existing[3]), "result": existing[4]}
+                room = await (await connection.execute(
+                    "SELECT game_id, status, stake, escrowed, players FROM game_rooms WHERE code=%s FOR UPDATE", (code,)
+                )).fetchone()
+                if not room or room[1] != "started" or not room[3]:
+                    raise ValueError("This wager room cannot be settled.")
+                players = _decode_json(room[4], [])
+                if len(players) != 2 or (winner_id is not None and winner_id not in {p["player_id"] for p in players}):
+                    raise ValueError("Invalid match result.")
+                stake = Decimal(str(room[2]))
+                pot = stake * len(players)
+                fee = (pot * fee_rate).quantize(Decimal("0.01")) if winner_id else Decimal("0.00")
+                payout = pot - fee if winner_id else Decimal("0.00")
+                for player in players:
+                    user_id = player["player_id"]
+                    credit = payout if user_id == winner_id else (stake if winner_id is None else Decimal("0.00"))
+                    released = await (await connection.execute(
+                        """UPDATE members SET balance=balance+%s, locked=locked-%s
+                           WHERE telegram_id=%s AND locked >= %s RETURNING telegram_id""",
+                        (credit, stake, user_id, stake),
+                    )).fetchone()
+                    if not released:
+                        raise ValueError("Could not safely settle a player stake.")
+                    await connection.execute(
+                        """INSERT INTO wallet_ledger (telegram_id, entry_type, amount, fee_amount, note)
+                           VALUES (%s,%s,%s,%s,%s)""",
+                        (user_id, "game_refund" if winner_id is None else ("game_win" if user_id == winner_id else "game_loss"),
+                         credit, fee if user_id == winner_id else Decimal("0.00"),
+                         f"Room {code} draw refund" if winner_id is None else f"Room {code} result"),
+                    )
+                result = "draw" if winner_id is None else "win"
+                await connection.execute(
+                    """INSERT INTO game_settlements (room_code, game_id, winner_id, pot, fee, payout, result)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                    (code, room[0], winner_id, pot, fee, payout, result),
+                )
+                await connection.execute(
+                    "UPDATE game_rooms SET status='finished', state=%s::jsonb WHERE code=%s",
+                    (json.dumps(game_state), code),
+                )
+        return {"winner_id": winner_id, "pot": float(pot), "fee": float(fee), "payout": float(payout), "result": result}
 
     async def delete_room(self, code: str) -> None:
         async with self.pool.connection() as connection:

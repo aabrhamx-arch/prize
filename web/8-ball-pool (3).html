@@ -86,9 +86,9 @@ function rack(keep){
   cur=0;groups=[null,null];moving=false;over=false;broke=false;placing=false;drag=false;slide=false;pull=0;if(!keep)miss=[0,0];setMsg('Player 1 breaks. Hold and slide on the table to aim, then pull the power slider and release.');hud();startTurn()}
 function clearOne(e){const t=e.querySelector('.tt'),m=e.querySelector('.tbar em');t.textContent='';t.classList.remove('low');m.style.width='0';m.classList.remove('low')}
 function clearTimer(){clearOne(document.getElementById('p0'));clearOne(document.getElementById('p1'))}
-function startTurn(){turnStart=performance.now();shownSec=-1}
-function tick(){if(turnStart===null||moving||over)return;const left=TURN-(performance.now()-turnStart)/1000;if(left<=0){timeout();return}
-  const e=document.getElementById('p'+cur),m=e.querySelector('.tbar em'),sec=Math.ceil(left);m.style.width=left/TURN*100+'%';
+ function startTurn(){turnStart=performance.now();shownSec=-1}
+ function tick(){if(turnStart===null||moving||over)return;const limit=window.__TG_ONLINE_ROOM?180:TURN,left=limit-(performance.now()-turnStart)/1000;if(left<=0){if(!window.__TG_ONLINE_ROOM)timeout();return}
+   const e=document.getElementById('p'+cur),m=e.querySelector('.tbar em'),sec=Math.ceil(left);m.style.width=left/limit*100+'%';
   if(sec!==shownSec){shownSec=sec;const t=e.querySelector('.tt');t.textContent=sec+'s';t.classList.toggle('low',sec<=10);m.classList.toggle('low',sec<=10)}}
 function timeout(){const t=cur;miss[t]++;slide=false;aimP=null;drag=false;pull=0;MT.classList.remove('on');
   if(miss[t]>=3){over=true;turnStart=null;setMsg('Player '+(t+1)+' ran out of time 3 times. Player '+(2-t)+' wins!');hud();return}
@@ -105,15 +105,16 @@ const ang=p=>Math.atan2(p.y-cue().y,p.x-cue().x);
 C.addEventListener('pointermove',e=>{const p=pos(e);if(drag){const c=cue(),x=Math.max(L+R,Math.min(Rt-R,p.x)),y=Math.max(T+R,Math.min(B-R,p.y));if(!balls.some(b=>b.n&&!b.in&&Math.hypot(b.x-x,b.y-y)<2*R+1)){c.x=x;c.y=y}return}
   if(aimP)aim=aimP.a0+(ang(p)-aimP.p0)});
 C.addEventListener('pointerdown',e=>{if(moving||over)return;const p=pos(e);C.setPointerCapture(e.pointerId);if(placing&&Math.hypot(p.x-cue().x,p.y-cue().y)<32){drag=true;return}aimP={a0:aim,p0:ang(p)}});
-const endTbl=()=>{drag=false;aimP=null};C.addEventListener('pointerup',endTbl);C.addEventListener('pointercancel',endTbl);
+ const endTbl=()=>{if(window.__TG_ONLINE_ROOM&&drag&&placing)window.dispatchEvent(new CustomEvent('tg-pool-place-intent',{detail:{x:cue().x,y:cue().y}}));drag=false;aimP=null};C.addEventListener('pointerup',endTbl);C.addEventListener('pointercancel',endTbl);
 /* power slider: drag the knob back, release to shoot */
 const MT=document.getElementById('meter'),horiz=()=>innerWidth<=700;
 function setPow(e){const r=MT.getBoundingClientRect(),t=horiz()?(e.clientX-r.left-10)/(r.width-20):(e.clientY-r.top-10)/(r.height-20);pull=Math.max(0,Math.min(1,t))*220}
 MT.addEventListener('pointerdown',e=>{if(moving||over)return;const r=MT.getBoundingClientRect(),len=horiz()?r.width-20:r.height-20,kn=10+pull/220*len,pt=horiz()?e.clientX-r.left:e.clientY-r.top;
   if(Math.abs(pt-kn)>30)return;MT.setPointerCapture(e.pointerId);slide=true;MT.classList.add('on');setPow(e)});
 MT.addEventListener('pointermove',e=>{if(slide)setPow(e)});
-function endSlide(go){if(!slide)return;slide=false;MT.classList.remove('on');const c=cue(),ux=Math.cos(aim),uy=Math.sin(aim);
-  if(go&&pull>5&&!moving){placing=false;const pw=pull/220*11;c.vx=ux*pw;c.vy=uy*pw;moving=true;shot={potted:[],scratch:false,first:null,ux,uy,pw,sy:spin};c.w=-sideSp*pw*.08;c.wy=spin;c.cs=0;c.cs0=sideSp*KAP;c.act=false;setMsg('');cueHit(pw);turnStart=null;clearTimer();spin=sideSp=0;SP.firstChild.style.left=SP.firstChild.style.top='50%'}pull=0}
+ function endSlide(go){if(!slide)return;slide=false;MT.classList.remove('on');const c=cue(),ux=Math.cos(aim),uy=Math.sin(aim);
+   if(window.__TG_ONLINE_ROOM){if(go&&pull>5&&!moving){placing=false;moving=true;cueHit(pull/220*11);window.dispatchEvent(new CustomEvent('tg-pool-shot-intent',{detail:{angle:aim,power:pull/220*11,spin:spin,side_spin:sideSp}}));setMsg('Shot sent to the game server…');turnStart=null;clearTimer();spin=sideSp=0;SP.firstChild.style.left=SP.firstChild.style.top='50%'}pull=0;return}
+   if(go&&pull>5&&!moving){placing=false;const pw=pull/220*11;c.vx=ux*pw;c.vy=uy*pw;moving=true;shot={potted:[],scratch:false,first:null,ux,uy,pw,sy:spin};c.w=-sideSp*pw*.08;c.wy=spin;c.cs=0;c.cs0=sideSp*KAP;c.act=false;setMsg('');cueHit(pw);turnStart=null;clearTimer();spin=sideSp=0;SP.firstChild.style.left=SP.firstChild.style.top='50%'}pull=0}
 MT.addEventListener('pointerup',()=>endSlide(true));MT.addEventListener('pointercancel',()=>endSlide(false));
 const SP=document.getElementById('spin');
 function setSpin(e){const r=SP.getBoundingClientRect(),LIM=.82;let dx=(e.clientX-r.left)/r.width*2-1,dy=(e.clientY-r.top)/r.height*2-1;const l=Math.hypot(dx,dy);
@@ -122,7 +123,7 @@ function setSpin(e){const r=SP.getBoundingClientRect(),LIM=.82;let dx=(e.clientX
 SP.addEventListener('dblclick',()=>{spin=sideSp=0;SP.firstChild.style.left=SP.firstChild.style.top='50%'});
 SP.addEventListener('pointerdown',e=>{SP.setPointerCapture(e.pointerId);setSpin(e)});SP.addEventListener('pointermove',e=>{if(e.buttons)setSpin(e)});
 function kick(b,nx,ny){if(b.n)return;if(!b.act){b.act=1;b.cs=b.cs0||0}if(b.w){const k=.22*b.w*R;b.vx+=k*-ny;b.vy+=k*nx;b.w*=.6}if(b.wy){const f=1+.2*b.wy;b.vx*=f;b.vy*=f;b.wy*=.5}}
-function step(){
+ function step(){if(window.__TG_ONLINE_ROOM&&window.__TG_POOL_SERVER)return;
   for(const b of balls){if(b.in)continue;b.x+=b.vx;b.y+=b.vy;if(b.w)b.w*=.9985;
     if(b.vx||b.vy)roll(b,b.vx,b.vy,b.n?1:1+1.5*(b.wy||0));if(!b.n&&b.w)rotZ(b,b.w*.05);if(b.wy)b.wy*=.996;
     if(b.cs){const th=b.cs*Math.hypot(b.vx,b.vy),co=Math.cos(th),si=Math.sin(th),nx=b.vx*co-b.vy*si;b.vy=b.vx*si+b.vy*co;b.vx=nx;b.cs*=.999}
@@ -234,15 +235,17 @@ function draw(){
     const s=R+8+pull*.6,qx=-uy,qy=ux,cx=c.x-uy*sideSp*R*.6,cy=c.y+ux*sideSp*R*.6,q=(a,b,w0,w1,col,ox=0,oy=0)=>{X.fillStyle=col;X.beginPath();X.moveTo(cx-ux*a+qx*w0/2+ox,cy-uy*a+qy*w0/2+oy);X.lineTo(cx-ux*b+qx*w1/2+ox,cy-uy*b+qy*w1/2+oy);X.lineTo(cx-ux*b-qx*w1/2+ox,cy-uy*b-qy*w1/2+oy);X.lineTo(cx-ux*a-qx*w0/2+ox,cy-uy*a-qy*w0/2+oy);X.closePath();X.fill()};
     q(s,s+560,4,10,'rgba(0,0,0,.28)',4,6);q(s,s+6,4,4.2,'#7fb2e8');q(s+6,s+16,4.2,4.5,'#f4efe4');q(s+16,s+330,4.5,7,'#e9d3a0');q(s+330,s+342,7,7.2,'#c9a24a');q(s+342,s+560,7.2,10,'#4a2a16');q(s+420,s+424,8.2,8.3,'#d9b872');X.lineWidth=1.5}
   MT.style.setProperty('--p',pull/2.2+'%')}
-function loop(){tick();if(moving){for(let k=0;k<4;k++)step();let any=false;
+ function loop(){tick();if(moving&&!(window.__TG_ONLINE_ROOM&&window.__TG_POOL_SERVER)){for(let k=0;k<4;k++)step();let any=false;
     for(const b of balls)if(b.vx||b.vy)fixM(b.m);
     for(const b of balls){b.vx*=.986;b.vy*=.986;if(Math.hypot(b.vx,b.vy)<.02)b.vx=b.vy=0;else any=true}
     for(const b of balls)if(b.sink){b.sink.t++;if(b.sink.t>=SINK)b.sink=null}
     if(!any&&!balls.some(b=>b.sink)){moving=false;settle()}}
   draw();requestAnimationFrame(loop)}
-document.getElementById('new').onclick=()=>rack();
+ document.getElementById('new').onclick=()=>{if(window.__TG_ONLINE_ROOM)return;rack()};
 document.getElementById('snd').onclick=e=>{sound=!sound;e.target.textContent='Sound: '+(sound?'On':'Off')};
-rack();loop();
+ window.__TG_POOL_SERVER=!!window.__TG_ONLINE_ROOM;
+ window.addEventListener('tg-game-state',function(event){const s=event.detail;if(!window.__TG_ONLINE_ROOM||!s||s.kind!=='pool')return;const prior=new Map((balls||[]).map(b=>[b.n,b]));balls=s.balls.map(serverBall=>{let b=prior.get(serverBall.n);if(!b)b={...serverBall,m:rot0()};else{const dx=serverBall.x-b.x,dy=serverBall.y-b.y;if(Math.hypot(dx,dy)>.001)roll(b,dx,dy,1);if(serverBall.n===0&&serverBall.w)rotZ(b,serverBall.w*.05);Object.assign(b,serverBall)}return b});if(Array.isArray(s.players))s.players.forEach((player,index)=>{const label=document.querySelector('#p'+index+' b');if(label)label.textContent=(player.name||'Player '+(index+1))+(player.id===window.__TG_PLAYER_ID?' · You':'')});cur=s.turn_index;groups=s.groups;miss=s.miss;broke=s.broke;placing=s.placing;over=s.status==='done';moving=s.phase==='moving';if(moving||over){turnStart=null;clearTimer()}else if(s.turn_deadline){const remaining=Math.max(0,s.turn_deadline-Date.now()/1000);turnStart=performance.now()-(180-remaining)*1000;shownSec=-1}if(s.message)setMsg(s.message);hud()});
+ rack();loop();
 </script>
 <script src="/static/online-bridge.js"></script></body>
 </html>
