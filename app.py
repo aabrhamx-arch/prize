@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 from decimal import Decimal
+from html import escape as html_escape
 
 from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -801,7 +802,7 @@ def home():
 def lobby(game_id: str):
     if game_id not in GAME_CONFIG:
         raise HTTPException(status_code=404, detail="Unknown game.")
-    return FileResponse(WEB_DIR / "lobby.html")
+    return RedirectResponse(f"/game/{game_id}")
 
 @app.get("/owner")
 def owner_page():
@@ -819,6 +820,32 @@ def owner_section_page(section: str):
 def partner_page():
     return FileResponse(WEB_DIR / "partner.html")
 
+def game_page_html(game_id: str) -> str:
+    page = (WEB_DIR / GAME_FILES[game_id]).read_text(encoding="utf-8")
+    watcher = '''<script>(function(){const gameId=__GAME__;async function check(){try{const r=await fetch('/api/games',{cache:'no-store'});const all=await r.json();const game=all.find(x=>x.id===gameId);let cover=document.getElementById('ab-prize-maintenance');if(game&&!game.enabled){if(!cover){cover=document.createElement('div');cover.id='ab-prize-maintenance';cover.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-content:center;text-align:center;padding:24px;background:rgba(5,10,18,.96);color:#f5f7fb;font:600 16px system-ui';const title=document.createElement('strong');title.textContent='In maintenance';title.style.cssText='display:block;color:#ffd477;font-size:28px;margin-bottom:8px';const note=document.createElement('span');note.id='ab-prize-maintenance-message';cover.append(title,note);(document.body||document.documentElement).appendChild(cover)}const note=document.getElementById('ab-prize-maintenance-message');if(note)note.textContent=game.maintenance_message||'This game is temporarily unavailable.'}else if(cover)cover.remove()}catch{}}check();setInterval(check,2500)})();</script>'''.replace("__GAME__", json.dumps(game_id))
+    owner_guard = '''<script>(function(){const tg=window.Telegram?.WebApp;if(!tg?.initData)return;tg.ready();tg.expand();fetch('/api/me',{headers:{'X-Telegram-InitData':tg.initData},cache:'no-store'}).then(r=>r.ok?r.json():null).then(user=>{if(user?.role==='owner')location.replace('/owner')}).catch(()=>{})})();</script>'''
+    if "telegram.org/js/telegram-web-app.js" not in page.lower():
+        page = page.replace("<head>", '<head><script src="https://telegram.org/js/telegram-web-app.js"></script>', 1)
+    if "</head>" in page.lower():
+        import re
+        page = re.sub(r"</head>", lambda _: owner_guard + watcher + "</head>", page, count=1, flags=re.IGNORECASE)
+    else:
+        page = owner_guard + watcher + page
+    return page
+
+@app.get("/game/{game_id}")
+async def direct_game(game_id: str):
+    if game_id not in GAME_FILES:
+        raise HTTPException(status_code=404, detail="Unknown game.")
+    try:
+        await ensure_game_enabled(game_id)
+    except HTTPException as exc:
+        if exc.status_code != 423:
+            raise
+        message = html_escape(str(exc.detail or "This game is temporarily unavailable."))
+        return HTMLResponse(f"<!doctype html><html lang='en'><meta name='viewport' content='width=device-width,initial-scale=1'><title>In maintenance</title><body style='margin:0;min-height:100vh;display:grid;place-content:center;background:#080f1c;color:#f5f7fb;font:16px system-ui;text-align:center;padding:24px'><h1 style='color:#ffd477'>In maintenance</h1><p>{message}</p><a style='color:#8fdcff' href='/'>Back to games</a></body></html>")
+    return HTMLResponse(game_page_html(game_id))
+
 @app.get("/play/{game_id}")
 async def play_game(game_id: str, room: str, token: str):
     if game_id not in GAME_FILES:
@@ -832,20 +859,13 @@ async def play_game(game_id: str, room: str, token: str):
         await ensure_game_enabled(game_id)
     except HTTPException:
         return RedirectResponse(f"/lobby/{game_id}")
-    page = (WEB_DIR / GAME_FILES[game_id]).read_text(encoding="utf-8")
-    watcher = '''<script>(function(){const gameId=__GAME__;async function check(){try{const r=await fetch('/api/games',{cache:'no-store'});const all=await r.json();const game=all.find(x=>x.id===gameId);let cover=document.getElementById('ab-prize-maintenance');if(game&&!game.enabled){if(!cover){cover=document.createElement('div');cover.id='ab-prize-maintenance';cover.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-content:center;text-align:center;padding:24px;background:rgba(5,10,18,.96);color:#f5f7fb;font:600 16px system-ui';const title=document.createElement('strong');title.textContent='In maintenance';title.style.cssText='display:block;color:#ffd477;font-size:28px;margin-bottom:8px';const note=document.createElement('span');note.id='ab-prize-maintenance-message';cover.append(title,note);(document.body||document.documentElement).appendChild(cover)}const note=document.getElementById('ab-prize-maintenance-message');if(note)note.textContent=game.maintenance_message||'This game is temporarily unavailable.'}else if(cover)cover.remove()}catch{}}check();setInterval(check,2500)})();</script>'''.replace("__GAME__", json.dumps(game_id))
-    if "</head>" in page.lower():
-        import re
-        page = re.sub(r"</head>", lambda _: watcher + "</head>", page, count=1, flags=re.IGNORECASE)
-    else:
-        page = watcher + page
-    return HTMLResponse(page)
+    return HTMLResponse(game_page_html(game_id))
 
 @app.get("/{filename:path}")
 def static_file(filename: str):
     game_id = next((key for key, game_file in GAME_FILES.items() if filename == game_file), None)
     if game_id:
-        return RedirectResponse(f"/lobby/{game_id}")
+        return RedirectResponse(f"/game/{game_id}")
     target = (WEB_DIR / filename).resolve()
     if WEB_DIR.resolve() not in target.parents or not target.is_file():
         raise HTTPException(status_code=404, detail="Page not found.")

@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="am">
-<head><script id="tg-online-seed">(function(){var q=new URLSearchParams(location.search),room=q.get('room');window.__TG_ONLINE_ROOM=!!room;if(!room)return;var seed=2166136261;for(var c of room)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;Math.random=function(){seed+=0x6D2B79F5;var t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}})();</script>
+<html lang="en">
+<head>
 <meta charset="utf-8">
-<title>Royal Spin</title>
-<meta name="claude:search" content="A Royal Spin roulette game with an Amharic interface: a rotating 37-number wheel with an inner A-F sector ring, timed betting rounds, number grid, Red/Black, Odd/Even, ETB chips, a keypad, and a my-bets list. Similar to European roulette.">
+<title>RoyalSpin</title>
+<meta name="claude:search" content="A RoyalSpin-style roulette game with an English interface: a rotating 37-number wheel with an inner A-F sector ring, timed betting rounds, number grid, Red/Black, Odd/Even, ETB chips, a keypad, and a my-bets list. Similar to European roulette.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Poppins:wght@500;700&family=Noto+Sans+Ethiopic:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{--bg:#0b0618;--card:#140c26;--dk:#0a0616;--line:#2a1c4a;--tx:#eef1f8;--mu:#8b95ad;--gold:#c77dff;--red:#c0392b;--grn:#16a34a;--cy:#22d3ee;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box}
@@ -14,91 +15,89 @@ button{font-family:inherit;color:var(--tx)}
 .app{max-width:460px;margin:0 auto;padding:12px}
 .top{display:flex;justify-content:space-between;align-items:center}
 .wallet{background:#0d2233;border:1px solid #17405c;border-radius:20px;padding:8px 16px;font-weight:700}
-.logo{font-family:Rajdhani,system-ui;font-weight:900;letter-spacing:4px;font-size:19px;color:var(--gold)}.logo{text-shadow:0 0 12px rgba(199,125,255,.85)}.logo b{color:var(--cy);text-shadow:0 0 12px rgba(34,211,238,.95)}
-.ic{font-size:20px;opacity:.9}
+.logo{font-family:Rajdhani,system-ui;font-weight:900;letter-spacing:4px;font-size:16px;color:var(--gold)}.logo{text-shadow:0 0 12px rgba(199,125,255,.85)}.logo b{color:var(--cy);text-shadow:0 0 12px rgba(34,211,238,.95)}
+.ic{font-size:16px;opacity:.9}
 .bar2{display:flex;gap:8px;margin:14px 0 12px;align-items:center}
-.home{background:var(--gold);color:#1a0830;border-radius:20px;padding:10px 16px;font-weight:800;font-size:13px;white-space:nowrap}
-.pill{flex:1;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:10px 14px;font-weight:700;font-size:13px;display:flex;align-items:center;gap:8px}
+.home{background:var(--gold);color:#1a0830;border-radius:20px;padding:7px 12px;font-weight:800;font-size:10px;white-space:nowrap}
+.pill{flex:1;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:10px 14px;font-weight:700;font-size:11px;display:flex;align-items:center;gap:8px}
 .d2{width:9px;height:9px;border-radius:50%;background:#2ee66b;box-shadow:0 0 8px #2ee66b}.d2.off{background:#ff4d4d;box-shadow:0 0 8px #ff4d4d}
-.snd{background:#231338;border:1px solid #5a2d91;border-radius:12px;padding:8px 12px;font-size:16px}
+.snd{background:#231338;border:1px solid #5a2d91;border-radius:10px;padding:5px 9px;font-size:11px}
 .hist{display:flex;gap:8px;overflow-x:auto;min-height:32px;margin-bottom:14px}
-.dot{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff}
+.dot{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:800;color:#fff}
 .red{background:var(--red)}.black{background:#151a26;border:1px solid #2a3350}.green{background:var(--grn)}.dot.red{box-shadow:0 0 9px rgba(255,70,60,.8)}.dot.green{box-shadow:0 0 9px rgba(34,197,94,.9)}
-.ww{position:relative;width:min(100%,350px);margin:0 auto}
+.ww{position:relative;width:min(100%,270px);margin:0 auto}
 canvas{width:100%;height:auto;display:block;filter:drop-shadow(0 0 14px rgba(199,125,255,.55));animation:wg 2.8s ease-in-out infinite}@keyframes wg{50%{filter:drop-shadow(0 0 26px rgba(199,125,255,.95))}}
 .ptr{position:absolute;left:50%;top:-6px;transform:translateX(-50%);border-left:12px solid transparent;border-right:12px solid transparent;border-top:22px solid var(--gold);z-index:2;filter:drop-shadow(0 0 8px var(--gold)) drop-shadow(0 0 16px var(--gold))}
-.mid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:34%;aspect-ratio:1;border-radius:50%;background:radial-gradient(#3c1a63,#150828);border:4px solid #7b2cbf;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 0 18px #000,0 0 22px rgba(199,125,255,.55)}
-#mid{font-family:Rajdhani,system-ui;font-weight:900;font-size:clamp(24px,9vw,40px);color:#67e8f9;text-shadow:0 0 10px #67e8f9,0 0 26px rgba(34,211,238,.95)}
-#cd{font-size:13px;color:var(--gold);font-weight:700;min-height:16px}
-.msg{text-shadow:0 0 10px currentColor;min-height:22px;text-align:center;margin:8px 0;font-weight:700;font-size:14px}
+.mid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:26%;aspect-ratio:1;border-radius:50%;background:radial-gradient(#3c1a63,#150828);border:4px solid #7b2cbf;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 0 18px #000,0 0 22px rgba(199,125,255,.55)}
+#mid{font-family:Rajdhani,system-ui;font-weight:900;font-size:clamp(15px,5.4vw,23px);color:#67e8f9;text-shadow:0 0 10px #67e8f9,0 0 26px rgba(34,211,238,.95)}
+#cd{font-size:9px;color:var(--gold);font-weight:700;min-height:16px}
+.msg{text-shadow:0 0 10px currentColor;min-height:22px;text-align:center;margin:8px 0;font-weight:700;font-size:11px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px}
-.hd{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px;color:#c9d1e6;margin-bottom:10px}
-.badge{background:var(--gold);color:#1a0830;border-radius:8px;padding:4px 10px;font-weight:800;font-size:12px}
+.hd{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:11px;color:#c9d1e6;margin-bottom:10px}
+.badge{background:var(--gold);color:#1a0830;border-radius:8px;padding:4px 10px;font-weight:800;font-size:10px}
 .gw{overflow-x:auto;padding:8px 4px 4px 0}
-.grid{display:grid;grid-template-columns:repeat(13,46px);grid-template-rows:repeat(3,48px);gap:6px;width:max-content}
-.cell{position:relative;border:1px solid #33235a;border-radius:8px;font-family:Rajdhani,system-ui;font-size:14px;font-weight:700;cursor:pointer;padding:0}
+.grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));grid-template-rows:repeat(3,auto);gap:3px;width:100%}
+.cell{position:relative;border:1px solid #33235a;border-radius:3px;aspect-ratio:1;width:100%;align-self:start;font-family:Rajdhani,system-ui;font-size:14px;font-weight:700;cursor:pointer;padding:0}
 .cell.red{background:var(--red);border-color:#e0554a;box-shadow:0 0 9px rgba(255,70,60,.55)}.cell.black{background:#10151f;box-shadow:0 0 6px rgba(120,140,200,.25)}.cell.green{background:var(--grn);border-color:#3fd17a;box-shadow:0 0 10px rgba(34,197,94,.7)}
 .two{display:grid;grid-template-columns:1.08fr 1fr;gap:10px;margin-top:10px;align-items:start}
 .r3,.r2{display:grid;gap:8px}.r3{grid-template-columns:repeat(3,1fr)}.r2{grid-template-columns:1fr 1fr}.r3+.r2,.r2+.r2{margin-top:8px}
-.bt{position:relative;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:13px 2px;font-weight:800;font-size:12px;cursor:pointer}
-.bt small{opacity:.7;font-size:10px;font-weight:600}
-.bt.gold{background:linear-gradient(#d9a0ff,#9d4edd);color:#1a0830;border:none;font-size:15px;box-shadow:0 0 12px rgba(199,125,255,.5)}
+.bt{position:relative;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 2px;font-weight:800;font-size:9px;cursor:pointer}
+.bt small{opacity:.7;font-size:9px;font-weight:600}
+.bt.gold{background:linear-gradient(#d9a0ff,#9d4edd);color:#1a0830;border:none;font-size:11px;box-shadow:0 0 12px rgba(199,125,255,.5)}
 .cell.win,.bt.win{outline:3px solid var(--gold);box-shadow:0 0 22px var(--gold);animation:pl2 .8s ease-in-out infinite alternate}@keyframes pl2{to{box-shadow:0 0 36px #f3d9ff}}
-.bg{position:absolute;top:-9px;right:-5px;background:var(--gold);color:#000;border-radius:12px;font-size:11px;padding:1px 7px;font-weight:800;font-family:system-ui;z-index:1}
-.sum{background:var(--dk);border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;font-size:11px;line-height:1.9}
-.sum b{font-size:13px;color:var(--gold)}.sum .w{color:#3ddc84}
+.bg{position:absolute;top:-9px;right:-5px;background:var(--gold);color:#000;border-radius:12px;font-size:9px;padding:1px 7px;font-weight:800;font-family:system-ui;z-index:1}
+.sum{background:var(--dk);border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;font-size:9px;line-height:1.9}
+.sum b{font-size:11px;color:var(--gold)}.sum .w{color:#3ddc84}
 .act{display:flex;gap:8px;margin-top:8px}
-.tr{flex:none;width:54px;background:var(--card);border:1px solid var(--line);border-radius:12px;font-size:20px;cursor:pointer}
-.go{flex:1;border:none;border-radius:12px;padding:14px 4px;font-weight:800;font-size:14px;background:linear-gradient(#d9a0ff,#9d4edd);color:#1a0830;cursor:pointer}
+.tr{flex:none;width:42px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:13px;cursor:pointer}
+.go{flex:1;border:none;border-radius:10px;padding:9px 4px;font-weight:800;font-size:10px;background:linear-gradient(#d9a0ff,#9d4edd);color:#1a0830;cursor:pointer}
 .go:not(:disabled){box-shadow:0 0 18px rgba(199,125,255,.75);animation:pl 1.6s ease-in-out infinite}@keyframes pl{50%{box-shadow:0 0 30px rgba(230,170,255,1)}}.go:disabled{background:#4a3a66;color:#1a1230;opacity:.7;cursor:not-allowed}
 .bt:disabled{opacity:.7;cursor:not-allowed}
-.chp{border:none;border-radius:10px;padding:20px 0;font-family:Rajdhani,system-ui;font-weight:900;font-size:16px;cursor:pointer;color:#fff}
+.chp{border:none;border-radius:8px;padding:5px 0;font-family:Rajdhani,system-ui;font-weight:900;font-size:11px;cursor:pointer;color:#fff}
 .c10{background:#c0392b;box-shadow:0 0 12px rgba(220,60,50,.7)}.c20{background:#2f80ed;box-shadow:0 0 12px rgba(47,128,237,.7)}.c50{background:#16a34a;box-shadow:0 0 12px rgba(34,197,94,.7)}.c100{background:#8e44ad;box-shadow:0 0 12px rgba(170,80,210,.7)}
-#amt{background:var(--dk);border:1px solid var(--line);border-radius:10px;text-align:center;padding:20px 13px;margin:12px 0;font-family:Rajdhani,system-ui;font-weight:900;font-size:20px;color:#3ddc84;text-shadow:0 0 10px #3ddc84;box-shadow:0 0 14px rgba(61,220,132,.25),inset 0 0 12px rgba(61,220,132,.12)}
-.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
-.pd{background:#1b1233;border:1px solid var(--line);border-radius:10px;padding:20px 0;font-family:Rajdhani,system-ui;font-weight:700;font-size:20px;cursor:pointer}
+#amt{background:var(--dk);border:1px solid var(--line);border-radius:10px;text-align:center;padding:5px 10px;margin:6px 0;font-family:Rajdhani,system-ui;font-weight:900;font-size:13px;color:#3ddc84;text-shadow:0 0 10px #3ddc84;box-shadow:0 0 14px rgba(61,220,132,.25),inset 0 0 12px rgba(61,220,132,.12)}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.pd{background:#1b1233;border:1px solid var(--line);border-radius:8px;padding:5px 0;font-family:Rajdhani,system-ui;font-weight:700;font-size:13px;cursor:pointer}
 .pd.s{background:#2e1650;color:var(--gold)}
-.mb{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:8px 0;border-top:1px solid var(--line)}
+.mb{display:flex;justify-content:space-between;gap:8px;font-size:11px;padding:8px 0;border-top:1px solid var(--line)}
 .mb:first-of-type{border-top:none}
 .mb .u{color:#3ddc84;font-weight:800}.mb .l{color:#ff7b6b}
-.empty{text-align:center;color:var(--mu);font-size:13px;padding:14px 0}
-.note{font-size:11px;color:var(--mu);text-align:center;margin:14px 0}
+.empty{text-align:center;color:var(--mu);font-size:11px;padding:14px 0}
+.note{font-size:9px;color:var(--mu);text-align:center;margin:14px 0}
 </style>
 </head>
 <body>
-<a id="mygames-back" href="/" aria-label="Back to MYGAMES" style="position:fixed;top:6px;top:calc(env(safe-area-inset-top, 0px) + 6px);left:6px;left:calc(env(safe-area-inset-left, 0px) + 6px);z-index:2147483647;display:grid;place-items:center;width:24px;height:24px;min-height:24px;padding:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(5,15,32,.58);color:#fff;font:600 15px/1 system-ui,Segoe UI,sans-serif;text-decoration:none;box-shadow:0 1px 5px rgba(0,0,0,.2);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)">←</a>
-
 <div class="app">
   <div class="top"><div class="wallet">👛 <span id="bal">1000</span></div><div class="logo">ROYAL<b>SPIN</b></div><div class="ic">🔔 &nbsp;☰</div></div>
-  <div class="bar2"><div class="home">⌂ ዋና ገፅ</div><div class="pill"><i class="d2" id="dd"></i><span id="st"></span></div><button class="snd" id="snd">🔊</button></div>
+  <div class="bar2"><a class="home" href="/" style="display:block;text-decoration:none">⌂ Home</a><div class="pill"><i class="d2" id="dd"></i><span id="st"></span></div><button class="snd" id="snd">🔊</button></div>
   <div class="hist" id="hist"></div>
   <div class="ww"><div class="ptr"></div><canvas id="wheel" width="700" height="700"></canvas>
     <div class="mid"><div id="mid">–</div><div id="cd"></div></div></div>
   <div class="msg" id="msg"></div>
 
-  <div class="card"><div class="hd"><span>🔢 ቁጥሮች</span><span class="badge">እያንዳንዱ ×36</span></div><div class="gw"><div class="grid" id="grid"></div></div></div>
+  <div class="card"><div class="hd"><span>🔢 Numbers</span><span class="badge">Each ×36</span></div><div class="gw"><div class="grid" id="grid"></div></div></div>
 
   <div class="two">
     <div>
       <div class="r3" id="secs"></div>
       <div class="r2" id="o1"></div><div class="r2" id="o2"></div>
-      <div class="sum">የተያዘ ውርርድ: <b id="ph">0</b> ETB<br><span class="w">🏆 ልታሸንፍ የምትችለው: <b id="pw" style="color:#3ddc84">0</b> ETB</span></div>
-      <div class="act"><button class="tr" id="tr">🗑️</button><button class="go" id="go">🎡 ውርርድ አድርግ</button></div>
+      <div class="sum">Bet placed: <b id="ph">0</b> ETB<br><span class="w">🏆 Potential win: <b id="pw" style="color:#3ddc84">0</b> ETB</span></div>
+      <div class="act"><button class="tr" id="tr">🗑️</button><button class="go" id="go">🎡 Place Bet</button></div>
     </div>
     <div class="card" style="margin-top:0">
-      <div class="hd"><span>💵 መጠን</span><span class="badge">ETB</span></div>
+      <div class="hd"><span>💵 Amount</span><span class="badge">ETB</span></div>
       <div class="r2" id="chips"></div>
       <div id="amt">10 ETB</div>
       <div class="pad" id="pad"></div>
     </div>
   </div>
 
-  <div class="card"><div class="hd"><span style="color:var(--gold)">🎯 የእኔ ውርርዶች</span></div><div id="mybets"><div class="empty">እስካሁን ውርርድ የለም</div></div></div>
-  <div class="note">Demo only: results come from the browser’s random generator. A real-money game must choose results and settle wallets on a licensed server.</div>
+  <div class="card"><div class="hd"><span style="color:var(--gold)">🎯 My Bets</span></div><div id="mybets"><div class="empty">No bets yet</div></div></div>
 </div>
 
 <script>
 const ORDER=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
+const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand()}
 const REDS=new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
 const col=n=>n===0?'green':REDS.has(n)?'red':'black';
 const sec=n=>{const i=ORDER.indexOf(n);return i===0?-1:Math.floor((i-1)/6)};
@@ -107,7 +106,7 @@ const $=id=>document.getElementById(id);
 let bal=1000,amt=10,pend={},placed={},results=null,phase='bet',t=BET_T,rot=0,hist=[],mute=false,AC;
 const cv=$('wheel'),ctx=cv.getContext('2d');
 const mult=k=>k[0]==='n'?36:k[0]==='s'?6:2;
-const name=k=>k[0]==='n'?k.slice(1):k[0]==='s'?L[+k.slice(1)]:{red:'🔴 RED',black:'⚫ BLACK',odd:'ጎዶሎ',even:'ጥንድ'}[k];
+const name=k=>k[0]==='n'?k.slice(1):k[0]==='s'?L[+k.slice(1)]:{red:'🔴 RED',black:'⚫ BLACK',odd:'ODD',even:'EVEN'}[k];
 function wins(k,n){
   if(k[0]==='n')return +k.slice(1)===n;
   if(n===0)return false;
@@ -151,31 +150,31 @@ function render(){
   const e=Object.entries(placed);
   $('mybets').innerHTML=e.length?e.map(([k,v])=>{
     let s='⏳';if(results)s=wins(k,results)?`<span class="u">+${v*mult(k)}</span>`:`<span class="l">−${v}</span>`;
-    return `<div class="mb"><span>${name(k)} <small style="color:var(--mu)">×${mult(k)}</small></span><span>${v} ETB</span><span>${s}</span></div>`}).join(''):'<div class="empty">እስካሁን ውርርድ የለም</div>';
+    return `<div class="mb"><span>${name(k)} <small style="color:var(--mu)">×${mult(k)}</small></span><span>${v} ETB</span><span>${s}</span></div>`}).join(''):'<div class="empty">No bets yet</div>';
 }
 function build(){
   const g=$('grid');
-  g.insertAdjacentHTML('beforeend','<button class="cell green" data-k="n0" style="grid-row:1/span 3">0</button>');
+  g.insertAdjacentHTML('beforeend','<button class="cell green" data-k="n0" style="grid-row:1;grid-column:1">0</button>');
   for(let r=0;r<3;r++)for(let c=0;c<12;c++){const n=c*3+3-r;g.insertAdjacentHTML('beforeend',`<button class="cell ${col(n)}" data-k="n${n}" style="grid-row:${r+1};grid-column:${c+2}">${n}</button>`)}
   for(let i=0;i<6;i++)$('secs').insertAdjacentHTML('beforeend',`<button class="bt gold" data-k="s${i}">${L[i]} <small>×6</small></button>`);
   [['red','🔴 RED'],['black','⚫ BLACK']].forEach(([k,t])=>$('o1').insertAdjacentHTML('beforeend',`<button class="bt" data-k="${k}">${t} <small>×2</small></button>`));
-  [['odd','ጎዶሎ (ODD)'],['even','ጥንድ (EVEN)']].forEach(([k,t])=>$('o2').insertAdjacentHTML('beforeend',`<button class="bt" data-k="${k}">${t} <small>×2</small></button>`));
+  [['odd','ODD'],['even','EVEN']].forEach(([k,t])=>$('o2').insertAdjacentHTML('beforeend',`<button class="bt" data-k="${k}">${t} <small>×2</small></button>`));
   [10,20,50,100].forEach(v=>$('chips').insertAdjacentHTML('beforeend',`<button class="chp c${v}" data-v="${v}">${v}</button>`));
-  [1,2,3,4,5,6,7,8,9,'⌫',0,'🧹'].forEach(x=>$('pad').insertAdjacentHTML('beforeend',`<button class="pd${isNaN(x)?' s':''}" data-x="${x}">${x}</button>`));
+  [1,2,3,4,5,6,7,8,9,'⌫',0,'C'].forEach(x=>$('pad').insertAdjacentHTML('beforeend',`<button class="pd${isNaN(x)?' s':''}" data-x="${x}">${x}</button>`));
   document.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
     if(b.dataset.k){
-      if(amt<=0){$('msg').textContent='መጠን ያስገቡ';return}
-      if(sum(pend)+amt>bal){$('msg').textContent='ቀሪ ሂሳብ አይበቃም';return}
+      if(amt<=0){$('msg').textContent='Enter an amount';return}
+      if(sum(pend)+amt>bal){$('msg').textContent='Insufficient balance';return}
       pend[b.dataset.k]=(pend[b.dataset.k]||0)+amt;$('msg').textContent='';
     }else if(b.dataset.v)amt=+b.dataset.v;
-    else if(b.dataset.x){const x=b.dataset.x;amt=x==='⌫'?Math.floor(amt/10):x==='🧹'?0:Math.min(99999,amt*10+ +x)}
+    else if(b.dataset.x){const x=b.dataset.x;amt=x==='⌫'?Math.floor(amt/10):x==='C'?0:Math.min(99999,amt*10+ +x)}
     render();
   });
   $('tr').onclick=()=>{pend={};render()};
   $('go').onclick=()=>{
     const pt=sum(pend);if(phase!=='bet'||!pt)return;
-    if(pt>bal){$('msg').textContent='ቀሪ ሂሳብ አይበቃም';return}
+    if(pt>bal){$('msg').textContent='Insufficient balance';return}
     bal-=pt;for(const[k,v]of Object.entries(pend))placed[k]=(placed[k]||0)+v;pend={};beep(520,.08);render();
   };
   $('snd').onclick=()=>{mute=!mute;$('snd').textContent=mute?'🔇':'🔊'};
@@ -199,7 +198,7 @@ function settle(n){
   const stake=sum(placed);bal+=win;
   document.querySelectorAll('[data-k]').forEach(b=>{if(wins(b.dataset.k,n))b.classList.add('win')});
   $('msg').style.color=win>0?'#3ddc84':'#c9d1e6';
-  $('msg').textContent=win>0?`🎉 ${n} · አሸንፈዋል +${win} ETB`:`ውጤት: ${n}`;
+  $('msg').textContent=win>0?`🎉 ${n} · You won +${win} ETB`:`Result: ${n}`;
   beep(win>0?880:260,.3);
   if(bal<10&&!stake){bal=1000}
   render();
@@ -207,11 +206,11 @@ function settle(n){
 function tick(){
   const dd=$('dd'),st=$('st');
   if(phase==='bet'){
-    dd.className='d2';st.textContent=`ውርርድ ክፈት · ${t}s`;$('cd').textContent=t+'s';
+    dd.className='d2';st.textContent=`Betting open · ${t}s`;$('cd').textContent=t+'s';
     if(t<=3&&t>0)beep(600,.05);
-    if(--t<0){$('cd').textContent='';dd.className='d2 off';st.textContent='ይሽከረከራል…';$('mid').textContent='–';spin()}
+    if(--t<0){$('cd').textContent='';dd.className='d2 off';st.textContent='Spinning…';$('mid').textContent='–';spin()}
   }else if(phase==='res'){
-    dd.className='d2 off';st.textContent=`ቀጣይ ዙር · ${t}s`;
+    dd.className='d2 off';st.textContent=`Next round · ${t}s`;
     if(--t<0){
       phase='bet';t=BET_T;placed={};pend={};results=null;$('msg').textContent='';$('mid').textContent='–';
       document.querySelectorAll('.win').forEach(b=>b.classList.remove('win'));render();
@@ -220,5 +219,5 @@ function tick(){
 }
 build();draw();render();tick();document.fonts&&document.fonts.ready.then(draw);setInterval(tick,1000);
 </script>
-<script src="/static/online-bridge.js"></script></body>
+</body>
 </html>
