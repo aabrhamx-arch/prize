@@ -141,15 +141,6 @@ async def close_room_database():
     if room_store:
         await room_store.close()
 
-class RoomCreate(BaseModel):
-    game_id: str
-    mode: str
-    stake: str
-    option: str
-    private: bool = False
-    max_players: int = Field(ge=2, le=20)
-
-
 class MemberInput(BaseModel):
     telegram_id: str = Field(min_length=3, max_length=32)
     name: str = Field(min_length=1, max_length=80)
@@ -397,24 +388,8 @@ async def get_room(code: str):
     return room_view(room)
 
 @app.post("/api/rooms")
-async def create_room(data: RoomCreate, request: Request):
-    await ensure_game_enabled(data.game_id)
-    user = actor(request)
-    if OWNER_ID and user["id"] == OWNER_ID:
-        raise HTTPException(status_code=403, detail="The owner manages games from the owner page and cannot join a game.")
-    config = GAME_CONFIG[data.game_id]
-    if data.mode not in config["modes"] or data.stake not in config["stakes"] or data.option not in config["options"]:
-        raise HTTPException(status_code=400, detail="Choose one of the available game settings.")
-    if not config["min"] <= data.max_players <= config["max"]:
-        raise HTTPException(status_code=400, detail="Invalid player count for this game.")
-    code = new_code()
-    player_token = new_player_token()
-    seats = config.get("seats", [f"Player {i}" for i in range(1, data.max_players + 1)])
-    room = Room(code, data.game_id, user["id"], data.mode, data.stake, data.option, data.private, data.max_players)
-    room.players.append(Player(user["id"], user["name"], seats[0], player_token))
-    await persist_room(room)
-    rooms[code] = room
-    return {**room_view(room), "player_token": player_token, "player_id": user["id"]}
+async def create_room():
+    raise HTTPException(status_code=410, detail="Room creation is disabled. Join an open room or join by code.")
 
 @app.post("/api/rooms/{code}/join")
 async def join_room(code: str, request: Request):
