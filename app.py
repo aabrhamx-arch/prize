@@ -566,25 +566,15 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
 @app.get("/api/owner/summary")
 async def owner_summary(request: Request):
     is_owner(request)
-    store = require_store()
-    summary, members, payments, ledger, partners, ads, settings, controls = await asyncio.gather(
-        store.owner_summary(), store.list_members(limit=250), store.payment_requests(limit=300),
-        store.ledger_history(limit=400), store.list_partners(), store.list_ads(),
-        store.payment_settings(), store.game_controls(),
-    )
-    controls = {key: {"enabled": controls.get(key, {}).get("enabled", True),
-                      "maintenance_message": controls.get(key, {}).get("maintenance_message", "In maintenance")}
-                for key in GAME_CONFIG}
-    summary.update({"members_list": members, "payments": payments, "ledger": ledger,
-                   "partners": partners, "ads": ads, "payment_settings": settings,
-                   "games": controls, "rooms": [room_view(r) for r in rooms.values()]})
+    summary = await require_store().owner_summary()
+    summary["rooms"] = len([room for room in rooms.values() if room.status in {"waiting", "started"}])
     return summary
 
 
 @app.get("/api/owner/members")
-async def owner_members(request: Request, search: str = ""):
+async def owner_members(request: Request, search: str = "", offset: int = 0, limit: int = 100):
     is_owner(request)
-    return await require_store().list_members(search=search, limit=250)
+    return await require_store().list_members(search=search, limit=max(1, min(limit, 250)), offset=max(0, offset))
 
 
 @app.post("/api/owner/members")
@@ -790,6 +780,13 @@ def lobby(game_id: str):
 
 @app.get("/owner")
 def owner_page():
+    return FileResponse(WEB_DIR / "owner.html")
+
+
+@app.get("/owner/{section}")
+def owner_section_page(section: str):
+    if section not in {"overview", "members", "payments", "partners", "ads", "games", "telebirr", "history", "rooms"}:
+        raise HTTPException(status_code=404, detail="Owner page not found.")
     return FileResponse(WEB_DIR / "owner.html")
 
 

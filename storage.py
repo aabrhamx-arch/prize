@@ -185,14 +185,14 @@ class RoomStore:
             )).fetchone()
         return self._member(row) if row else None
 
-    async def list_members(self, search: str = "", limit: int = 250) -> list[dict[str, Any]]:
+    async def list_members(self, search: str = "", limit: int = 250, offset: int = 0) -> list[dict[str, Any]]:
         query = """SELECT telegram_id, member_no, display_name, username, balance, locked, created_at
                    FROM members WHERE (%s = '' OR telegram_id ILIKE %s OR member_no ILIKE %s
                      OR display_name ILIKE %s OR COALESCE(username,'') ILIKE %s)
-                   ORDER BY created_at DESC LIMIT %s"""
+                   ORDER BY created_at DESC LIMIT %s OFFSET %s"""
         like = f"%{search[:80]}%"
         async with self.pool.connection() as connection:
-            rows = await (await connection.execute(query, (search, like, like, like, like, limit))).fetchall()
+            rows = await (await connection.execute(query, (search, like, like, like, like, limit, max(0, offset)))).fetchall()
         return [self._member(row) for row in rows]
 
     async def adjust_balance(self, telegram_id: str, amount: Decimal, reason: str, actor_id: str) -> dict[str, Any]:
@@ -345,12 +345,12 @@ class RoomStore:
 
     @staticmethod
     def _payment(row: Any) -> dict[str, Any]:
-        return {"id": row[0], "telegram_id": row[1], "kind": row[2], "amount": float(row[3]), "reference": row[4], "phone": row[5], "status": row[6], "created_at": row[7].timestamp(), "member_name": row[8] if len(row) > 8 else ""}
+        return {"id": row[0], "telegram_id": row[1], "kind": row[2], "amount": float(row[3]), "reference": row[4], "phone": row[5], "status": row[6], "created_at": row[7].timestamp(), "member_name": row[8] if len(row) > 8 else "", "member_no": row[9] if len(row) > 9 else ""}
 
     async def payment_requests(self, kind: str | None = None, pending_only: bool = False, user_id: str | None = None, limit: int = 300) -> list[dict[str, Any]]:
         async with self.pool.connection() as connection:
             rows = await (await connection.execute(
-                """SELECT p.id, p.telegram_id, p.kind, p.amount, p.reference, p.phone, p.status, p.created_at, m.display_name
+                """SELECT p.id, p.telegram_id, p.kind, p.amount, p.reference, p.phone, p.status, p.created_at, m.display_name, m.member_no
                    FROM payment_requests p JOIN members m USING (telegram_id)
                    WHERE (%s::text IS NULL OR p.kind=%s) AND (%s::boolean=false OR p.status='pending')
                      AND (%s::text IS NULL OR p.telegram_id=%s)
