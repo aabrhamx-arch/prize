@@ -355,7 +355,7 @@ async function loadBalance() {
 }
 async function loadGameAvailability(){try{const list=await apiRequest("/api/games");gameAvailability=Object.fromEntries(list.map(g=>[g.id,g]));document.querySelectorAll(".game").forEach(el=>{const c=gameAvailability[el.dataset.gameId];el.dataset.enabled=c?.enabled===false?"false":"true";const badge=el.querySelector(".maintenance");if(badge){badge.hidden=el.dataset.enabled!=="false";badge.textContent=c?.maintenance_message||"In maintenance"}})}catch{}}
 async function loadPaymentSettings(){try{paymentSettings=await apiRequest("/api/public/payment-settings")}catch{paymentSettings={telebirr_name:"Not configured",telebirr_number:""}}}
-async function loadAdvertisements(){try{const ads=await apiRequest("/api/public/ads");for(const ad of ads){const slide=document.createElement("div");slide.className="slide ad-slide";slide.style.backgroundImage="linear-gradient(120deg,#17223b,#23433a)";if(String(ad.image_url||"").startsWith("data:image/")){slide.style.backgroundImage=`linear-gradient(#0004,#0004),url("${ad.image_url}")`}else try{const img=new URL(ad.image_url,location.href);if(["http:","https:"].includes(img.protocol))slide.style.backgroundImage=`linear-gradient(#0004,#0004),url("${img.href}")`}catch{}const label=document.createElement("b");label.textContent=ad.body?`${ad.title} · ${ad.body}`:ad.title;slide.appendChild(label);try{const target=new URL(ad.target_url,location.href);if(["http:","https:"].includes(target.protocol)){slide.tabIndex=0;slide.onclick=()=>location.href=target.href}}catch{}slides.appendChild(slide);const dot=document.createElement("i");dots.appendChild(dot)}}catch{}}
+async function loadAdvertisements(){try{const ads=await apiRequest("/api/public/ads");for(const ad of ads){const slide=document.createElement("div");slide.className="slide ad-slide";slide.style.backgroundImage="linear-gradient(120deg,#17223b,#23433a)";if(String(ad.image_url||"").startsWith("data:image/")){slide.style.backgroundImage=`linear-gradient(#0004,#0004),url("${ad.image_url}")`}else try{const img=new URL(ad.image_url,location.href);if(["http:","https:"].includes(img.protocol))slide.style.backgroundImage=`linear-gradient(#0004,#0004),url("${img.href}")`}catch{}const label=document.createElement("b");label.textContent=ad.body?`${ad.title} · ${ad.body}`:ad.title;slide.appendChild(label);try{const target=new URL(ad.target_url,location.href);if(["http:","https:"].includes(target.protocol)){slide.tabIndex=0;slide.onclick=()=>location.href=target.href}}catch{}slides.appendChild(slide);const dot=document.createElement("i");dots.appendChild(dot)}const banner=document.querySelector(".banner");if(banner)banner.hidden=ads.length===0}catch{const banner=document.querySelector(".banner");if(banner)banner.hidden=true}}
 
 const tg = window.Telegram?.WebApp;
 tg?.ready();
@@ -380,18 +380,7 @@ const showBalance = () => {
   document.querySelectorAll(".balv").forEach(e => e.textContent = t);
 };
 
-// BANNERS: replace img with your own wide banner pictures
-const banners = [
-  { img: games[2].img, text: "Skyline Crash" },
-  { img: games[0].img, text: "Kangaroo Kick" },
-  { img: games[1].img, text: "Royal Spin" },
-  { img: games[3].img, text: "Zone Strike" },
-];
 const slides = document.getElementById("slides"), dots = document.getElementById("dots");
-banners.forEach(b => {
-  slides.insertAdjacentHTML("beforeend", `<div class="slide" style="background-image:url(${b.img})"><b>${b.text}</b></div>`);
-  dots.appendChild(document.createElement("i"));
-});
 const cur = () => Math.round(slides.scrollLeft / (slides.clientWidth || 1));
 const mark = () => [...dots.children].forEach((d, i) => d.classList.toggle("on", i === cur()));
 slides.addEventListener("scroll", mark); mark();
