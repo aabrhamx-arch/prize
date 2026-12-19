@@ -55,7 +55,7 @@ ONLINE_READY = set(GAME_CONFIG)
 # checked by the server. The other games keep free rooms until that work lands.
 MONEY_READY = {"xo", "pool"}
 ROOM_FEE_RATE = Decimal("0.10")
-ROOM_WAIT_TTL_SECONDS = 10 * 60
+ROOM_WAIT_TTL_SECONDS = 2 * 60
 XO_TURN_TIMEOUT_SECONDS = 20
 GAME_FILES = {
     "kangaroo": "Spot_Kick_House_Edge.html", "royal": "Royal Spin.html",
@@ -97,6 +97,7 @@ class Room:
 rooms: dict[str, Room] = {}
 room_store = RoomStore(DATABASE_URL) if DATABASE_URL else None
 room_cleanup_task: asyncio.Task | None = None
+pool_resolution_tasks: set[str] = set()
 
 
 def room_record(room: Room) -> dict:
@@ -176,7 +177,7 @@ async def expire_waiting_rooms():
                 state = room.state
                 if isinstance(state, dict) and state.get("phase") == "resolving":
                     if now >= float(state.get("resolve_retry_at") or 0):
-                        await resolve_pool_shot(room)
+                        asyncio.create_task(run_pool_shot(room))
                 else:
                     await expire_pool_turn(room, now)
             if room.status == "waiting" and now - room.created_at >= ROOM_WAIT_TTL_SECONDS:
@@ -309,6 +310,17 @@ async def resolve_pool_shot(room: Room) -> None:
     if room.status == "finished":
         await broadcast(room, {"type": "room", "room": room_view(room)})
     await broadcast(room, {"type": "game_state", "state": room.state})
+
+
+async def run_pool_shot(room: Room) -> None:
+    """Ensure timer polling and reconnect recovery cannot resolve one shot twice."""
+    if room.code in pool_resolution_tasks:
+        return
+    pool_resolution_tasks.add(room.code)
+    try:
+        await resolve_pool_shot(room)
+    finally:
+        pool_resolution_tasks.discard(room.code)
 
 
 async def expire_pool_turn(room: Room, now: float) -> None:
@@ -512,6 +524,7 @@ async def health():
 async def list_games():
     controls = await game_controls()
     return [{"id": key, **value, "color": GAME_COLORS[key], "online_ready": key in ONLINE_READY,
+             "room_wait_seconds": ROOM_WAIT_TTL_SECONDS,
              "money_ready": key in MONEY_READY,
              "money_note": ("Wallet stakes use server-validated results with a 10% service fee." if key in MONEY_READY
                             else "Free online rooms are available. Wallet stakes unlock after server-side game validation."),
@@ -647,6 +660,8 @@ async def join_room(code: str, request: Request):
         raise HTTPException(status_code=403, detail="The owner manages games from the owner page and cannot join a game.")
     await ensure_game_enabled(room.game_id)
     async with room.input_lock:
+        if room.status == "waiting" and time.time() - room.created_at >= ROOM_WAIT_TTL_SECONDS:
+            raise HTTPException(status_code=410, detail="This room has expired. Waiting rooms close after two minutes.")
         if room.status in {"cancelled", "finished"}:
             raise HTTPException(status_code=409, detail="This room is closed.")
         for player in room.players:
@@ -698,6 +713,8 @@ async def start_room(code: str, request: Request):
     async with room.input_lock:
         if room.status != "waiting":
             raise HTTPException(status_code=409, detail="This room has already started or closed.")
+        if time.time() - room.created_at >= ROOM_WAIT_TTL_SECONDS:
+            raise HTTPException(status_code=410, detail="This room has expired. Waiting rooms close after two minutes.")
         if len(room.players) < GAME_CONFIG[room.game_id]["min"]:
             raise HTTPException(status_code=409, detail="Waiting for more players.")
         if room.stake != "FREE" and (not room.escrowed or room.game_id not in MONEY_READY):
@@ -887,7 +904,7 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
                                 pass
                             await websocket.send_json({"type": "error", "message": f"Shot safely queued for retry. {str(exc)[:120]}"})
                             continue
-                    await resolve_pool_shot(room)
+                    await run_pool_shot(room)
                 elif room.game_id == "xo" and isinstance(action, dict) and action.get("kind") == "xo_move":
                     index = action.get("index")
                     async with room.input_lock:
