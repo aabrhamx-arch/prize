@@ -20,7 +20,7 @@ Members receive a stable random member number on first access. Deposit requests 
 
 ## Multiplayer and wallet stakes
 
-All game tiles open their own room setup. Players can create public or private rooms, join with a room code, and start together. Paid rooms are offered only for Lucky Brass XO and 8 Ball Pool, whose moves and results are checked by the Python server. Other games remain free-room only until their rules and results are also validated on the server.
+Game tiles in both the Games and Live tabs open the selected game directly. The user-facing room setup has been retired; legacy `/lobby/{game_id}` links redirect to the game page. Existing server room APIs remain available for compatibility with active sessions and owner moderation.
 
 Creating or joining a paid XO or Pool room atomically moves each entry stake from the member's available wallet balance to locked funds. The server releases the stakes when it records the result: the winner receives 90% of the pot and the 10% service fee is recorded in the wallet ledger; a draw refunds both entries. Waiting rooms have a two-minute countdown; the host can close a room at any time before it starts. Cancelling or expiring a waiting room refunds its locked entries. A Pool turn lasts 180 seconds; three timeouts lose the match. Turning a game off blocks new rooms and refunds waiting-room stakes, while already-started matches can finish.
 

@@ -650,7 +650,7 @@ function openGame(g) {
   clearTimeout(loadTimer);
   loadTimer = setTimeout(async () => {
     try{const gamesState=await apiRequest("/api/games");gameAvailability=Object.fromEntries(gamesState.map(x=>[x.id,x]));if(gameAvailability[g.id]?.enabled===false){hideLoader();toast(gameAvailability[g.id].maintenance_message||"In maintenance");return}}catch{}
-    if (g.url) location.href = window.PYTHON_GAME_HOSTED ? ("/lobby/" + encodeURIComponent(g.id)) : g.url;
+    if (g.url) location.href = window.PYTHON_GAME_HOSTED ? ("/game/" + encodeURIComponent(g.id)) : g.url;
     else { hideLoader(); toast(g.name + " has no link yet"); }
   }, 1800);
 }

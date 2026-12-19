@@ -1251,7 +1251,7 @@ def home():
 def lobby(game_id: str):
     if game_id not in GAME_CONFIG:
         raise HTTPException(status_code=404, detail="Unknown game.")
-    return FileResponse(WEB_DIR / "lobby.html")
+    return RedirectResponse(f"/game/{game_id}", status_code=302)
 
 @app.get("/owner")
 def owner_page():
@@ -1287,7 +1287,7 @@ async def direct_game(game_id: str):
     if game_id not in GAME_FILES:
         raise HTTPException(status_code=404, detail="Unknown game.")
     await ensure_game_enabled(game_id)
-    return RedirectResponse(f"/lobby/{game_id}")
+    return HTMLResponse(game_page_html(game_id))
 
 @app.get("/play/{game_id}")
 async def play_game(game_id: str, room: str, token: str):
@@ -1295,21 +1295,21 @@ async def play_game(game_id: str, room: str, token: str):
         raise HTTPException(status_code=404, detail="Unknown game.")
     current = rooms.get(room.upper())
     if not current or current.game_id != game_id or current.status != "started" or not any(p.token == token for p in current.players):
-        return RedirectResponse(f"/lobby/{game_id}")
+        return RedirectResponse(f"/game/{game_id}")
     if OWNER_ID and any(p.token == token and p.player_id == OWNER_ID for p in current.players):
         return RedirectResponse("/owner")
     if current.status == "waiting":
         try:
             await ensure_game_enabled(game_id)
         except HTTPException:
-            return RedirectResponse(f"/lobby/{game_id}")
+            return RedirectResponse(f"/game/{game_id}")
     return HTMLResponse(game_page_html(game_id))
 
 @app.get("/{filename:path}")
 def static_file(filename: str):
     game_id = next((key for key, game_file in GAME_FILES.items() if filename == game_file), None)
     if game_id:
-        return RedirectResponse(f"/lobby/{game_id}")
+        return RedirectResponse(f"/game/{game_id}")
     target = (WEB_DIR / filename).resolve()
     if WEB_DIR.resolve() not in target.parents or not target.is_file():
         raise HTTPException(status_code=404, detail="Page not found.")
