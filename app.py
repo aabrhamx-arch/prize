@@ -485,10 +485,12 @@ async def require_payment_role(request: Request, kind: str) -> dict:
 
 
 def room_view(room: Room, include_players: bool = True) -> dict:
+    now = time.time()
     result = {"code": room.code, "game_id": room.game_id, "game_name": GAME_CONFIG[room.game_id]["name"],
               "mode": room.mode, "stake": room.stake, "option": room.option, "private": room.private,
               "max_players": room.max_players, "status": room.status, "player_count": len(room.players),
-              "created_at": room.created_at, "host_id": room.host_id,
+              "created_at": room.created_at, "expires_in": max(0.0, ROOM_WAIT_TTL_SECONDS - (now - room.created_at)) if room.status == "waiting" else 0.0,
+              "host_id": room.host_id,
               "escrowed": room.escrowed, "money_ready": room.game_id in MONEY_READY}
     result["host_name"] = next((p.name for p in room.players if p.player_id == room.host_id), "Host")
     if include_players:
