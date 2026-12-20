@@ -250,7 +250,7 @@
       }
     }
     else if (message.type === 'error') setStatus(message.message || 'Game server error');
-    else if (message.type === 'room_closed') { setStatus(message.message || 'Room closed'); location.href = '/lobby/' + encodeURIComponent(location.pathname.split('/').pop()); }
+    else if (message.type === 'room_closed') { setStatus(message.message || 'Room closed'); location.href = '/lobby/' + encodeURIComponent(gameId); }
   };
   refreshWallet();
   setInterval(refreshWallet, 12000);

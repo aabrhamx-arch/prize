@@ -1267,10 +1267,13 @@ def home():
     return FileResponse(WEB_DIR / "index-loading-redesign.html")
 
 @app.get("/lobby/{game_id}")
-def lobby(game_id: str):
+async def lobby(game_id: str):
     if game_id not in GAME_CONFIG:
         raise HTTPException(status_code=404, detail="Unknown game.")
-    return RedirectResponse(f"/game/{game_id}", status_code=302)
+    await ensure_game_enabled(game_id)
+    if game_id not in MONEY_READY:
+        return HTMLResponse(game_page_html(game_id))
+    return FileResponse(WEB_DIR / "wallet-lobby.html")
 
 @app.get("/owner")
 def owner_page():
@@ -1290,13 +1293,14 @@ def partner_page():
 
 def game_page_html(game_id: str) -> str:
     page = (WEB_DIR / GAME_FILES[game_id]).read_text(encoding="utf-8")
+    wallet_ui = '<script src="/static/wallet-display.js" data-game="' + game_id + '" data-ready="' + ("true" if game_id in MONEY_READY else "false") + '"></script>'
     watcher = '''<script>(function(){const gameId=__GAME__;async function check(){try{const r=await fetch('/api/games',{cache:'no-store'});const all=await r.json();const game=all.find(x=>x.id===gameId);let cover=document.getElementById('ab-prize-maintenance');if(game&&!game.enabled){if(!cover){cover=document.createElement('div');cover.id='ab-prize-maintenance';cover.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-content:center;text-align:center;padding:24px;background:rgba(5,10,18,.96);color:#f5f7fb;font:600 16px system-ui';const title=document.createElement('strong');title.textContent='In maintenance';title.style.cssText='display:block;color:#ffd477;font-size:28px;margin-bottom:8px';const note=document.createElement('span');note.id='ab-prize-maintenance-message';cover.append(title,note);(document.body||document.documentElement).appendChild(cover)}const note=document.getElementById('ab-prize-maintenance-message');if(note)note.textContent=game.maintenance_message||'This game is temporarily unavailable.'}else if(cover)cover.remove()}catch{}}check();setInterval(check,2500)})();</script>'''.replace("__GAME__", json.dumps(game_id))
     owner_guard = '''<script>(function(){const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand();try{if(typeof tg.disableVerticalSwipes==='function')tg.disableVerticalSwipes()}catch{}}if(!tg?.initData)return;fetch('/api/me',{headers:{'X-Telegram-InitData':tg.initData},cache:'no-store'}).then(r=>r.ok?r.json():null).then(user=>{if(user?.role==='owner')location.replace('/owner')}).catch(()=>{})})();</script>'''
     if "telegram.org/js/telegram-web-app.js" not in page.lower():
         page = page.replace("<head>", '<head><script src="https://telegram.org/js/telegram-web-app.js"></script>', 1)
     if "</head>" in page.lower():
         import re
-        page = re.sub(r"</head>", lambda _: owner_guard + watcher + "</head>", page, count=1, flags=re.IGNORECASE)
+        page = re.sub(r"</head>", lambda _: owner_guard + watcher + wallet_ui + "</head>", page, count=1, flags=re.IGNORECASE)
     else:
         page = owner_guard + watcher + page
     return page
@@ -1306,22 +1310,29 @@ async def direct_game(game_id: str):
     if game_id not in GAME_FILES:
         raise HTTPException(status_code=404, detail="Unknown game.")
     await ensure_game_enabled(game_id)
-    return HTMLResponse(game_page_html(game_id))
+    return RedirectResponse(f"/lobby/{game_id}", status_code=302)
 
 @app.get("/play/{game_id}")
 async def play_game(game_id: str, room: str, token: str):
     if game_id not in GAME_FILES:
         raise HTTPException(status_code=404, detail="Unknown game.")
     current = rooms.get(room.upper())
-    if not current or current.game_id != game_id or current.status != "started" or not any(p.token == token for p in current.players):
+    if not current or current.game_id != game_id or current.status not in {"started", "finished"} or not any(p.token == token for p in current.players):
         return RedirectResponse(f"/game/{game_id}")
     if OWNER_ID and any(p.token == token and p.player_id == OWNER_ID for p in current.players):
         return RedirectResponse("/owner")
-    if current.status == "waiting":
-        try:
-            await ensure_game_enabled(game_id)
-        except HTTPException:
-            return RedirectResponse(f"/game/{game_id}")
+    await ensure_game_enabled(game_id)
+    from urllib.parse import urlencode
+    player = next(p for p in current.players if p.token == token)
+    query = urlencode({"room": current.code, "token": token, "pid": player.player_id})
+    return RedirectResponse(f"/game-session/{game_id}?{query}", status_code=302)
+
+@app.get("/game-session/{game_id}")
+async def game_session(game_id: str, room: str, token: str):
+    current = rooms.get(room.upper())
+    if not current or current.game_id != game_id or current.status not in {"started", "finished"} or not any(p.token == token for p in current.players):
+        return RedirectResponse(f"/lobby/{game_id}")
+    await ensure_game_enabled(game_id)
     return HTMLResponse(game_page_html(game_id))
 
 @app.get("/{filename:path}")

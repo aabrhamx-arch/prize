@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Wallet tables · AB Prize</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101725;color:#eef3ff;font:15px/1.5 system-ui,sans-serif}main{max-width:850px;margin:auto;padding:20px}header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:28px}h2{font-size:19px}.muted{color:#a7b6cd;font-size:13px}.panel{background:#192438;border:1px solid #30415a;border-radius:18px;padding:18px;margin-top:16px}.wallet{color:#b7f4cf;font-weight:800}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:14px 0}label{display:block;color:#b9c6db;font-size:13px}select,button,.back{font:inherit;border:1px solid #3b4c67;border-radius:11px;padding:11px 14px}select{display:block;width:100%;background:#111a2b;color:#fff;margin-top:5px}button,.back{cursor:pointer;background:#8b70dc;color:white;font-weight:750;text-decoration:none}button:disabled{opacity:.5;cursor:wait}.secondary,.back{background:#24334b;color:#e5eaff}.room{padding:12px 0;border-bottom:1px solid #30415a}.room:last-child{border:0}#notice{color:#ffcf8e;margin-top:12px;white-space:pre-wrap}#waiting[hidden],#create[hidden],#tables[hidden]{display:none}
+</style>
+</head>
+<body><main>
+<header><a class="back" href="/">← Home</a><span class="wallet" id="wallet">Loading home wallet…</span></header>
+<section class="panel"><p class="muted">AB PRIZE · ONLINE TABLES</p><h1 id="title">Game</h1><p class="muted">Choose a stake from your home wallet. The server locks the stake when you join and settles it when the match ends.</p></section>
+<section class="panel" id="create"><h2>Open a table</h2>
+<form id="form"><div class="fields"><label>Entry stake<select id="stake"></select></label><label>Mode<select id="mode"></select></label><label>Format<select id="option"></select></label></div>
+<button type="submit" id="open">Open table</button></form></section>
+<section class="panel" id="waiting" hidden><h2>Waiting for opponent</h2><p id="waitText" class="muted"></p><div class="line" style="margin-top:12px"><button id="start">Start match</button><button class="secondary" id="cancel">Leave table</button></div></section>
+<section class="panel" id="tables"><div class="line"><h2>Open tables</h2><button class="secondary" id="refresh">Refresh</button></div><div id="list" class="muted">Loading…</div></section>
+<p id="notice" role="status"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id), game=location.pathname.split('/').pop();
+const tg=window.Telegram?.WebApp; if(tg){tg.ready();tg.expand()}
+let config, seat=null, busy=false, pollBusy=false;
+function headers(){const h={'Content-Type':'application/json'};if(tg?.initData)h['X-Telegram-InitData']=tg.initData;else{let id=localStorage.getItem('tg-game-player');if(!id){id='guest-'+crypto.randomUUID();localStorage.setItem('tg-game-player',id)}h['X-Player-ID']=id;h['X-Player-Name']='Player'}return h}
+async function api(path,method='GET',body){const r=await fetch(path,{method,headers:headers(),cache:'no-store',body:body?JSON.stringify(body):undefined});let d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Request failed');return d}
+function notice(t=''){$('notice').textContent=t}
+async function wallet(){try{const p=await api('/api/me');$('wallet').textContent=p.role==='owner'?'Owner account':'Home wallet · Br '+Number(p.balance||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}catch(e){$('wallet').textContent='Wallet unavailable';notice(e.message)}}
+function options(id,values){$(id).replaceChildren(...values.map(v=>{const o=document.createElement('option');o.value=v;o.textContent=v==='FREE'?v:id==='stake'?'Br '+v:v;return o}))}
+function key(){return 'ab-wallet-seat-'+game}
+function remember(r){seat={code:r.code,token:r.player_token,pid:r.player_id};sessionStorage.setItem(key(),JSON.stringify(seat));showWaiting(r)}
+function showWaiting(r){$('waiting').hidden=false;$('create').hidden=$('tables').hidden=true;$('waitText').textContent='Table '+r.code+' · '+r.player_count+'/'+r.max_players+' players · Br '+r.stake+' · '+Math.ceil(r.expires_in||0)+'s remaining';$('start').hidden=r.host_id!==seat.pid;$('start').disabled=r.player_count<r.max_players}
+function clearSeat(){seat=null;sessionStorage.removeItem(key());$('waiting').hidden=true;$('create').hidden=$('tables').hidden=false}
+function play(){const current=seat;sessionStorage.removeItem(key());location.href='/play/'+encodeURIComponent(game)+'?room='+encodeURIComponent(current.code)+'&token='+encodeURIComponent(current.token)}
+async function act(fn){if(busy)return;busy=true;notice();try{await fn();await wallet()}catch(e){notice(e.message)}finally{busy=false}}
+async function refresh(){const rooms=await api('/api/rooms?game_id='+encodeURIComponent(game));const list=$('list');list.replaceChildren();if(!rooms.length){list.textContent='No tables waiting.';return}for(const r of rooms){const row=document.createElement('div');row.className='room line';const info=document.createElement('span');info.textContent=r.host_name+' · '+r.player_count+'/'+r.max_players+' · '+(r.stake==='FREE'?'Free':'Br '+r.stake);const b=document.createElement('button');b.textContent='Join';b.onclick=()=>act(async()=>remember(await api('/api/rooms/'+r.code+'/join','POST')));row.append(info,b);list.append(row)}}
+async function poll(){if(pollBusy||busy||!seat)return;pollBusy=true;try{const r=await api('/api/rooms/'+seat.code);if(r.status==='started'||r.status==='finished'){play();return}if(r.status!=='waiting'){clearSeat();notice('Table closed.');await wallet();await refresh();return}showWaiting(r)}catch(e){notice(e.message)}finally{pollBusy=false}}
+$('form').onsubmit=e=>{e.preventDefault();act(async()=>remember(await api('/api/rooms','POST',{game_id:game,stake:$('stake').value,mode:$('mode').value,option:$('option').value,max_players:2})))};
+$('start').onclick=()=>act(async()=>{await api('/api/rooms/'+seat.code+'/start','POST');play()});
+$('cancel').onclick=()=>act(async()=>{await api('/api/rooms/'+seat.code+'/leave','POST');clearSeat();await refresh()});
+$('refresh').onclick=()=>act(refresh);
+(async()=>{try{const all=await api('/api/games');config=all.find(g=>g.id===game);if(!config||!config.enabled||!config.money_ready)throw Error(config?.maintenance_message||'Wallet tables unavailable');$('title').textContent=config.name;options('stake',config.stakes);options('mode',config.modes);options('option',config.options);await wallet();try{seat=JSON.parse(sessionStorage.getItem(key()))}catch{}if(seat)await poll();else await refresh()}catch(e){notice(e.message);$('create').hidden=true}})();
+setInterval(poll,2000);
+</script>
+</body></html>
