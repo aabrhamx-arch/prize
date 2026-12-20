@@ -500,6 +500,27 @@ class RoomStore:
                 )
         return {"telebirr_name": name[:80], "telebirr_number": number[:24]}
 
+    async def skyline_crash_edge(self) -> Decimal:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                "SELECT setting_value FROM app_settings WHERE setting_key='skyline_crash_edge'"
+            )).fetchone()
+        try:
+            edge = Decimal(row[0]) if row else Decimal("0.03")
+        except Exception:
+            edge = Decimal("0.03")
+        return min(Decimal("0.20"), max(Decimal("0"), edge))
+
+    async def set_skyline_crash_edge(self, edge: Decimal) -> Decimal:
+        edge = edge.quantize(Decimal("0.001"))
+        async with self.pool.connection() as connection:
+            await connection.execute(
+                """INSERT INTO app_settings (setting_key, setting_value) VALUES ('skyline_crash_edge',%s)
+                   ON CONFLICT (setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=now()""",
+                (str(edge),),
+            )
+        return edge
+
     async def create_ad(self, title: str, body: str, image_url: str, target_url: str, actor_id: str) -> dict[str, Any]:
         async with self.pool.connection() as connection:
             row = await (await connection.execute(

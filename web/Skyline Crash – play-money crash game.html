@@ -147,7 +147,8 @@ h2{font:800 1.05rem "Bricolage Grotesque",sans-serif;margin:0 0 6px}
 
 <script>
 /* ===== "Server" module: everything here would run on your backend in a real build ===== */
-const EDGE = 0.03, K = 0.06, MAX_MULT = 1000, BET_MS = 6000, PAUSE_MS = 3500;
+let EDGE = 0.03;
+const K = 0.06, MAX_MULT = 1000, BET_MS = 6000, PAUSE_MS = 3500;
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const randHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
@@ -504,7 +505,7 @@ $('onlav').innerHTML = avatar(me.av);
 const showOnline = () => { $('onl').textContent = Math.max(1, room$ ? room$.peers().filter(p => p.kind === 'viewer').length : 0) + ' online'; };
 (async () => { try { const c = window.claude && await claude.use('room'); if (c){ room$ = c; c.onPeers(() => { showOnline(); renderBets(true); }); showOnline(); share(); } } catch(e){} })();
 
-showBal(); prepare(); requestAnimationFrame(frame);
+(async()=>{try{const response=await fetch('/api/crash/config',{cache:'no-store'});if(response.ok){const config=await response.json(),edge=Number(config.edge);if(Number.isFinite(edge)&&edge>=0&&edge<=0.2)EDGE=edge}}catch(error){console.warn('Using default Skyline Crash edge:',error)}showBal();prepare();requestAnimationFrame(frame)})();
 </script>
 <script src="/static/online-bridge.js"></script></body>
 </html>

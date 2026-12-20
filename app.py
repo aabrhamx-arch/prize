@@ -384,6 +384,10 @@ class GameControlInput(BaseModel):
     maintenance_message: str = Field(default="In maintenance", max_length=240)
 
 
+class CrashEdgeInput(BaseModel):
+    edge: Decimal = Field(ge=Decimal("0"), le=Decimal("0.20"))
+
+
 class TelebirrInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     number: str = Field(min_length=6, max_length=24)
@@ -533,6 +537,12 @@ async def list_games():
              "enabled": controls.get(key, {}).get("enabled", True),
              "maintenance_message": controls.get(key, {}).get("maintenance_message", "In maintenance")}
             for key, value in GAME_CONFIG.items()]
+
+
+@app.get("/api/crash/config")
+async def crash_public_config():
+    edge = await room_store.skyline_crash_edge() if room_store else Decimal("0.03")
+    return {"edge": float(edge)}
 
 
 @app.get("/api/me")
@@ -972,7 +982,9 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
 @app.get("/api/owner/summary")
 async def owner_summary(request: Request):
     is_owner(request)
-    summary = await require_store().owner_summary()
+    store = require_store()
+    summary = await store.owner_summary()
+    summary["skyline_crash_edge"] = float(await store.skyline_crash_edge())
     summary["rooms"] = len([room for room in rooms.values() if room.status in {"waiting", "started"}])
     return summary
 
@@ -1061,6 +1073,13 @@ async def owner_games(request: Request):
     return [{"id": key, "name": value["name"], "enabled": controls.get(key, {}).get("enabled", True),
              "maintenance_message": controls.get(key, {}).get("maintenance_message", "In maintenance")}
             for key, value in GAME_CONFIG.items()]
+
+
+@app.put("/api/owner/crash-settings")
+async def owner_set_crash_settings(data: CrashEdgeInput, request: Request):
+    is_owner(request)
+    edge = await require_store().set_skyline_crash_edge(data.edge)
+    return {"edge": float(edge)}
 
 
 @app.put("/api/owner/games/{game_id}")
