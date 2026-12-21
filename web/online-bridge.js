@@ -21,6 +21,7 @@
   badge.id = 'tg-online-badge';
   badge.innerHTML = '<b>● ONLINE</b><span>Connecting…</span><small id="tg-online-wallet">Wallet: loading…</small>';
   badge.style.cssText = 'position:fixed;z-index:2147483647;right:7px;top:7px;max-width:190px;padding:6px 9px;border:1px solid #ffffff30;border-radius:9px;background:#08111ddd;color:#fff;font:700 9px/1.35 system-ui,sans-serif;box-shadow:0 2px 10px #0006;pointer-events:none;backdrop-filter:blur(6px)';
+  if (gameId === 'flick') badge.style.display = 'none';
   document.body.appendChild(badge);
   const setStatus = (text) => { badge.querySelector('span').textContent = text; };
   const tg = window.Telegram?.WebApp;
@@ -240,9 +241,17 @@
 
   fetch('/api/rooms/' + encodeURIComponent(roomCode)).then(r => r.ok ? r.json() : Promise.reject()).then(publishRoom).catch(() => setStatus('Room unavailable'));
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  let leaving = false, retry = 0;
+  window.addEventListener('pagehide', () => { leaving = true; });
+  window.addEventListener('pageshow', () => { if (leaving) { leaving = false; if (gameId === 'flick') connect(); } });
+  function connect() {
   socket = new WebSocket(proto + '//' + location.host + '/ws/rooms/' + encodeURIComponent(roomCode) + '?token=' + encodeURIComponent(token));
-  socket.onopen = () => setStatus('Connected');
-  socket.onclose = () => setStatus('Reconnecting…');
+  socket.onopen = () => { retry = 0; setStatus('Connected'); };
+  socket.onclose = () => {
+    if (leaving) return;
+    setStatus('Reconnecting…');
+    if (gameId === 'flick') setTimeout(() => { if (!leaving && socket.readyState === WebSocket.CLOSED) connect(); }, Math.min(5000, 1000 * ++retry));
+  };
   socket.onerror = () => setStatus('Connection error');
   socket.onmessage = event => {
     let message; try { message = JSON.parse(event.data); } catch { return; }
@@ -260,6 +269,8 @@
     else if (message.type === 'error') setStatus(message.message || 'Game server error');
     else if (message.type === 'room_closed') { setStatus(message.message || 'Room closed'); location.href = '/lobby/' + encodeURIComponent(gameId); }
   };
+  }
+  connect();
   refreshWallet();
   setInterval(refreshWallet, 12000);
 })();

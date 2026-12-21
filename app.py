@@ -93,12 +93,36 @@ class Room:
     state: dict | None = None
     escrowed: bool = False
     sockets: set[WebSocket] = field(default_factory=set)
+    connections: dict[str, set[WebSocket]] = field(default_factory=dict)
+    disconnected_at: dict[str, float] = field(default_factory=dict)
     input_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 rooms: dict[str, Room] = {}
 room_store = RoomStore(DATABASE_URL) if DATABASE_URL else None
 room_cleanup_task: asyncio.Task | None = None
 pool_resolution_tasks: set[str] = set()
+FLICK_RECONNECT_SECONDS = 30
+
+
+async def forfeit_flick(room: Room, loser_id: str, disconnected_only: bool = False) -> bool:
+    async with room.input_lock:
+        if room.status != "started" or not any(p.player_id == loser_id for p in room.players):
+            return False
+        if disconnected_only:
+            since = room.disconnected_at.get(loser_id)
+            if room.connections.get(loser_id) or since is None or time.time() - since < FLICK_RECONNECT_SECONDS:
+                return False
+        winner = next(p for p in room.players if p.player_id != loser_id)
+        state = dict(room.state or {}, status="done", winner_id=winner.player_id, turn_deadline=None)
+        if room.escrowed:
+            state["settlement"] = await require_store().settle_wagered_room(
+                room.code, winner.player_id, state, ROOM_FEE_RATE)
+        room.state, room.status = state, "finished"
+        if not room.escrowed:
+            await persist_room(room)
+    await broadcast(room, {"type": "game_state", "state": state})
+    await broadcast(room, {"type": "room", "room": room_view(room)})
+    return True
 
 
 def room_record(room: Room) -> dict:
@@ -182,6 +206,18 @@ async def expire_waiting_rooms():
                 else:
                     await expire_pool_turn(room, now)
             elif room.status == "started" and room.game_id == "flick":
+                for player in room.players:
+                    if not room.connections.get(player.player_id):
+                        since = room.disconnected_at.setdefault(player.player_id, now)
+                        opponent_connected = any(room.connections.get(p.player_id) for p in room.players if p.player_id != player.player_id)
+                        if opponent_connected and now - since >= FLICK_RECONNECT_SECONDS:
+                            try:
+                                await forfeit_flick(room, player.player_id, disconnected_only=True)
+                            except Exception:
+                                pass  # Retry settlement on the next cleanup tick.
+                            break
+                if room.status != "started":
+                    continue
                 async with room.input_lock:
                     state = room.state
                     if isinstance(state, dict) and state.get("status") == "playing" and now >= state["turn_deadline"]:
@@ -764,6 +800,9 @@ async def start_room(code: str, request: Request):
             room.state = flick_engine.new_state(
                 [{"id": p.player_id, "name": p.name} for p in room.players[:2]], room.option
             )
+            for player in room.players:
+                if not room.connections.get(player.player_id):
+                    room.disconnected_at[player.player_id] = time.time()
         try:
             await persist_room(room)
         except Exception:
@@ -813,19 +852,8 @@ async def leave_room(code: str, request: Request):
         raise HTTPException(status_code=404, detail="Room not found.")
     user = actor(request)
     if room.game_id == "flick" and room.status == "started":
-        async with room.input_lock:
-            if room.status != "started" or not any(p.player_id == user["id"] for p in room.players):
-                raise HTTPException(status_code=403, detail="You are not an active player.")
-            winner = next(p for p in room.players if p.player_id != user["id"])
-            state = dict(room.state or {}, status="done", winner_id=winner.player_id, turn_deadline=None)
-            if room.escrowed:
-                state["settlement"] = await require_store().settle_wagered_room(
-                    room.code, winner.player_id, state, ROOM_FEE_RATE)
-            room.state, room.status = state, "finished"
-            if not room.escrowed:
-                await persist_room(room)
-        await broadcast(room, {"type": "game_state", "state": state})
-        await broadcast(room, {"type": "room", "room": room_view(room)})
+        if not await forfeit_flick(room, user["id"]):
+            raise HTTPException(status_code=403, detail="You are not an active player.")
         return {"finished": room.code}
     async with room.input_lock:
         if room.status != "waiting":
@@ -889,6 +917,8 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
         return
     await websocket.accept()
     room.sockets.add(websocket)
+    room.connections.setdefault(player.player_id, set()).add(websocket)
+    room.disconnected_at.pop(player.player_id, None)
     await websocket.send_json({"type": "room", "room": room_view(room)})
     if room.state is not None:
         await websocket.send_json({"type": "game_state", "state": room.state})
@@ -1035,7 +1065,13 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
                 async with room.input_lock:
                     await broadcast(room, {"type": "game_input", "player_id": player.player_id, "input": action})
     except WebSocketDisconnect:
+        pass
+    finally:
         room.sockets.discard(websocket)
+        connections = room.connections.get(player.player_id, set())
+        connections.discard(websocket)
+        if not connections:
+            room.disconnected_at[player.player_id] = time.time()
         await broadcast(room, {"type": "room", "room": room_view(room)})
 
 

@@ -56,6 +56,11 @@ h1{font-size:30px;text-shadow:0 3px 0 #0009}h1 span{color:var(--gold)}
 .score small{display:block;color:var(--dim);font-variant-numeric:tabular-nums}
 #live{position:fixed;inset:0;z-index:20;background:#0c1a20;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);touch-action:none;user-select:none;-webkit-user-select:none}
 #live canvas{max-width:none;margin:0}
+#live #lc{touch-action:none;-webkit-tap-highlight-color:transparent}
+#flick-exit{position:absolute;right:10px;top:8px;z-index:2;width:40px;height:40px;border:1px solid #ffffff55;border-radius:12px;background:#0b171d;color:white;font:700 24px system-ui;touch-action:manipulation}
+@media (orientation:portrait) and (pointer:coarse){
+  #live{inset:0 auto auto 0;width:100vh;height:100vw;width:100dvh;transform-origin:top left;transform:translateX(100vw) rotate(90deg);padding:0;overflow:hidden}
+}
 #lend{position:absolute;left:16px;right:16px;top:30%;max-width:420px;margin:auto;box-shadow:0 10px 40px #000c}
 /* phones: smaller lobby */
 @media (max-width:600px){
@@ -99,7 +104,7 @@ button{padding:4px 6px;border-radius:7px;font-size:12px}
 </section>
 </main>
 <div id="find" hidden><div class="radar"></div><p id="fmsg"></p><b id="ftime"></b><div id="fid">Share this Game ID to play with a friend<strong id="code"></strong><button id="copy">Copy ID</button></div><button id="again" hidden>Search again</button><button id="back">Back to lobby</button></div>
-<div id="live" hidden><canvas id="lc" aria-label="Live match"></canvas><div class="result" id="lend" hidden></div></div>
+<div id="live" hidden><canvas id="lc" aria-label="Live match"></canvas><button id="flick-exit" aria-label="Leave match">×</button><div class="result" id="lend" hidden></div></div>
 <script>
 const CLUBS=[["Arsenal","ARS","#e30613","#fff",0],["Chelsea","CHE","#1647b5","#fff",0],["Liverpool","LIV","#b80c2c","#f6eb61",1500],["Man United","MUN","#d81920","#111",2000],["Man City","MCI","#6cabdd","#fff",2500],["Barcelona","BAR","#a50044","#004d98",3000],["Real Madrid","RMA","#f4f4f4","#c9a227",3500],["Bayern Munich","BAY","#dc052d","#0066b2",3000],["PSG","PSG","#0a2250","#da291c",2500],["Juventus","JUV","#111","#fff",2000],["Inter Milan","INT","#0a58a6","#111",2000],["Gor Mahia","GOR","#0b8a3e","#fff",500],["AFC Leopards","AFC","#1d5fd1","#fff",500],
 ["Kenya","KEN","#c4161c","#111",0,"ke"],["Brazil","BRA","#159447","#ffd91a",2500,"br"],["Argentina","ARG","#74c4ee","#fff",2500,"ar"],["Portugal","POR","#c8102e","#046a38",2000,"pt"],["Belgium","BEL","#111","#fdda24",1500,"be"],
@@ -337,27 +342,35 @@ function exitFull(){
   try{if(document.fullscreenElement)document.exitFullscreen();else if(document.webkitFullscreenElement)document.webkitExitFullscreen()}catch(e){}
 }
 ["fullscreenchange","webkitfullscreenchange","orientationchange"].forEach(t=>addEventListener(t,()=>{setTimeout(lsize,150);setTimeout(lsize,500)}));
-document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement&&(L||G)&&!(L&&L.over)&&!(G&&G.state=="over")){const M=L||G;M.pause=true}});
+document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement&&L&&!L.over)L.pause=true});
 addEventListener("resize",lsize);
 const near=(a,b,r)=>Math.hypot(a.x-b.x,a.y-b.y)<r;
+function canvasPoint(e){
+  const b=lc.getBoundingClientRect();
+  if(matchMedia('(orientation:portrait) and (pointer:coarse)').matches)
+    return {x:(e.clientY-b.top)*V.w/b.height,y:(b.right-e.clientX)*V.h/b.width};
+  return {x:(e.clientX-b.left)*V.w/b.width,y:(e.clientY-b.top)*V.h/b.height};
+}
+let flickPointer=null;
+$("flick-exit").onclick=()=>leaveLive();
 lc.onpointerdown=e=>{
   const M=L||G;if(!M||(L?L.over:G.state=="over"))return;
-  const b=lc.getBoundingClientRect(),q={x:e.clientX-b.left,y:e.clientY-b.top};
+  const q=canvasPoint(e);
+  if(G){e.preventDefault();if(flickPointer!==null)return;if(flickDown(q)){flickPointer=e.pointerId;try{lc.setPointerCapture(e.pointerId)}catch{}}return}
   if(M.pause){if(q.y>V.h/2+20)leaveLive();else M.pause=false;return}
   if(near(q,V.pb,V.pb.r+8)){M.pause=true;if(L)L.joy=null;else G.drag=null;return}
-  if(G){if(flickDown(q))lc.setPointerCapture(e.pointerId);return}
   lc.setPointerCapture(e.pointerId);
   if(near(q,V.kb,V.br+10)){L.kick=true;L.kickId=e.pointerId}
   else if(near(q,V.sb,V.sb.r+8))L.sprintId=e.pointerId;
   else if(q.x<V.w*.6)L.joy={id:e.pointerId,ox:q.x,oy:q.y,x:q.x,y:q.y};
 };
 lc.onpointermove=e=>{
-  const b=lc.getBoundingClientRect(),q={x:e.clientX-b.left,y:e.clientY-b.top};
-  if(G&&G.drag)G.drag.p=spot(q);
+  const q=canvasPoint(e);
+  if(G&&G.drag&&e.pointerId===flickPointer){e.preventDefault();G.drag.p=spot(q)}
   if(L&&L.joy&&L.joy.id==e.pointerId){L.joy.x=q.x;L.joy.y=q.y}
 };
 lc.onpointerup=lc.onpointercancel=e=>{
-  if(G){if(e.type=="pointerup")flickUp();else G.drag=null;return}
+  if(G){if(e.pointerId!==flickPointer)return;e.preventDefault();flickPointer=null;if(e.type=="pointerup")flickUp();else G.drag=null;return}
   if(!L)return;
   if(L.joy&&L.joy.id==e.pointerId)L.joy=null;
   if(L.sprintId==e.pointerId)L.sprintId=null;
@@ -512,7 +525,7 @@ function topbar(clubs,score,time,extra){
   l.fillStyle="#bfe9e6";l.fillText(clubs[0][1],cx-52,23);l.fillStyle="#fff";l.fillText(score[0]+" : "+score[1],cx,23);l.fillStyle="#f08b76";l.fillText(clubs[1][1],cx+52,23);
   box(cx-30,40,60,18,5,"#0b171dcc");l.font="800 12px system-ui";l.fillStyle="#fff";l.fillText(time,cx,49);
   if(extra){l.textAlign="left";l.font="800 12px system-ui";l.fillStyle="#ffd23f";l.fillText(extra,12,23);l.textAlign="center"}
-  box(V.pb.x-18,V.pb.y-18,36,36,8,"#0b171dee");l.fillStyle="#fff";l.fillRect(V.pb.x-7,V.pb.y-8,5,16);l.fillRect(V.pb.x+2,V.pb.y-8,5,16);
+  if(!G){box(V.pb.x-18,V.pb.y-18,36,36,8,"#0b171dee");l.fillStyle="#fff";l.fillRect(V.pb.x-7,V.pb.y-8,5,16);l.fillRect(V.pb.x+2,V.pb.y-8,5,16)}
 }
 function banner(text){
   if(FW.p.length){l.save();l.globalCompositeOperation='lighter';for(const p of FW.p){l.globalAlpha=Math.min(1,p.life/35);l.fillStyle=p.c;l.beginPath();l.arc(p.x,p.y,2.6,0,7);l.fill()}l.restore()}
