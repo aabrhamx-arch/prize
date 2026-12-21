@@ -566,6 +566,13 @@ async def require_payment_role(request: Request, kind: str) -> dict:
     return user
 
 
+async def require_player(user: dict) -> None:
+    if OWNER_ID and user["id"] == OWNER_ID:
+        raise HTTPException(status_code=403, detail="Owner accounts cannot play games.")
+    if room_store and await room_store.partner_role(user["id"]):
+        raise HTTPException(status_code=403, detail="Partner accounts use the partner approvals page.")
+
+
 def room_view(room: Room, include_players: bool = True) -> dict:
     now = time.time()
     result = {"code": room.code, "game_id": room.game_id, "game_name": GAME_CONFIG[room.game_id]["name"],
@@ -636,7 +643,8 @@ async def member_profile(request: Request):
 
 @app.get("/api/public/payment-settings")
 async def public_payment_settings():
-    return await require_store().payment_settings()
+    destination = await require_store().deposit_destination()
+    return {k: destination[k] for k in ("telebirr_name", "telebirr_number")}
 
 
 @app.get("/api/public/ads")
@@ -647,6 +655,7 @@ async def public_ads():
 @app.post("/api/wallet/deposits")
 async def request_deposit(data: WalletRequest, request: Request):
     user = actor(request)
+    await require_player(user)
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="Owner accounts do not use the player wallet.")
     if not data.reference.strip():
@@ -654,9 +663,12 @@ async def request_deposit(data: WalletRequest, request: Request):
     if data.amount < Decimal("50"):
         raise HTTPException(status_code=400, detail="The minimum deposit is Br 50.")
     store = require_store()
+    destination = await store.deposit_destination()
+    if not destination["partner_id"]:
+        raise HTTPException(status_code=409, detail="No deposit partner has configured a TeleBirr account.")
     await store.ensure_member(user["id"], user["name"], user.get("username", ""))
     try:
-        return await store.create_payment(user["id"], "deposit", data.amount.quantize(Decimal("0.01")), reference=data.reference.strip())
+        return await store.create_payment(user["id"], "deposit", data.amount.quantize(Decimal("0.01")), reference=data.reference.strip(), destination=destination)
     except ValueError as exc:
         raise HTTPException(status_code=409 if "already" in str(exc) else 400, detail=str(exc))
 
@@ -664,6 +676,7 @@ async def request_deposit(data: WalletRequest, request: Request):
 @app.post("/api/wallet/withdrawals")
 async def request_withdrawal(data: WalletRequest, request: Request):
     user = actor(request)
+    await require_player(user)
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="Owner accounts do not use the player wallet.")
     if not data.phone.strip():
@@ -671,9 +684,12 @@ async def request_withdrawal(data: WalletRequest, request: Request):
     if data.amount < Decimal("100"):
         raise HTTPException(status_code=400, detail="The minimum withdrawal is Br 100.")
     store = require_store()
+    destination = await store.deposit_destination("withdraw_approver")
+    if not destination["partner_id"]:
+        raise HTTPException(status_code=409, detail="No withdrawal partner has configured a TeleBirr account.")
     await store.ensure_member(user["id"], user["name"], user.get("username", ""))
     try:
-        return await store.create_payment(user["id"], "withdraw", data.amount.quantize(Decimal("0.01")), phone=data.phone.strip())
+        return await store.create_payment(user["id"], "withdraw", data.amount.quantize(Decimal("0.01")), phone=data.phone.strip(), destination=destination)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -708,6 +724,7 @@ async def get_room(code: str):
 async def create_room(data: RoomCreate, request: Request):
     await ensure_game_enabled(data.game_id)
     user = actor(request)
+    await require_player(user)
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="The owner manages games and cannot join a game.")
     config = GAME_CONFIG[data.game_id]
@@ -749,6 +766,7 @@ async def join_room(code: str, request: Request):
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
     user = actor(request)
+    await require_player(user)
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="The owner manages games from the owner page and cannot join a game.")
     await ensure_game_enabled(room.game_id)
@@ -799,6 +817,7 @@ async def start_room(code: str, request: Request):
         raise HTTPException(status_code=404, detail="Room not found.")
     await ensure_game_enabled(room.game_id)
     user = actor(request)
+    await require_player(user)
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="The owner manages games and cannot play.")
     if user["id"] != room.host_id:
@@ -942,6 +961,9 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
             return
     if OWNER_ID and player.player_id == OWNER_ID:
         await websocket.close(code=4403, reason="Owner accounts cannot play")
+        return
+    if room_store and await room_store.partner_role(player.player_id):
+        await websocket.close(code=4403, reason="Partners cannot play")
         return
     await websocket.accept()
     room.sockets.add(websocket)
@@ -1337,7 +1359,19 @@ async def partner_profile(request: Request):
     role = await require_store().partner_role(user["id"])
     if role not in {"payment_approver", "withdraw_approver"}:
         raise HTTPException(status_code=403, detail="This Telegram account is not an active partner.")
-    return {"name": user["name"], "role": role}
+    return {"name": user["name"], "role": role, **await require_store().partner_payment_account(user["id"])}
+
+
+@app.put("/api/partner/payment-settings")
+async def partner_update_payment_settings(data: TelebirrInput, request: Request):
+    user = actor(request)
+    store = require_store()
+    if await store.partner_role(user["id"]) not in {"payment_approver", "withdraw_approver"}:
+        raise HTTPException(status_code=403, detail="Partner access required.")
+    number = "".join(c for c in data.number if c.isdigit() or c == "+")
+    if len(number) < 6 or number.count("+") > 1 or ("+" in number and not number.startswith("+")):
+        raise HTTPException(status_code=400, detail="Enter a valid TeleBirr number.")
+    return await store.set_partner_payment_account(user["id"], data.name.strip(), number)
 
 
 @app.get("/api/partner/requests")
@@ -1347,7 +1381,7 @@ async def partner_requests(request: Request):
     kind = "deposit" if role == "payment_approver" else "withdraw" if role == "withdraw_approver" else None
     if not kind:
         raise HTTPException(status_code=403, detail="This Telegram account is not an active partner.")
-    return await require_store().payment_requests(kind=kind, pending_only=True, limit=300)
+    return await require_store().payment_requests(kind=kind, pending_only=True, limit=300, partner_id=user["id"])
 
 
 @app.post("/api/partner/requests/{request_id}/decision")
@@ -1356,6 +1390,8 @@ async def partner_decide_request(request_id: int, data: PaymentDecision, request
     if not kind:
         raise HTTPException(status_code=404, detail="Request not found.")
     user = await require_payment_role(request, kind)
+    if not (OWNER_ID and user["id"] == OWNER_ID) and await require_store().payment_partner(request_id) != user["id"]:
+        raise HTTPException(status_code=403, detail="This request belongs to another payment account.")
     try:
         return await require_store().decide_payment(request_id, data.approve, user["id"])
     except ValueError as exc:
@@ -1398,8 +1434,10 @@ async def lobby(game_id: str):
     if game_id not in MONEY_READY:
         return HTMLResponse(game_page_html(game_id))
     if game_id == "flick":
-        return FileResponse(WEB_DIR / "flick-lobby.html")
-    return FileResponse(WEB_DIR / "wallet-lobby.html")
+        page = (WEB_DIR / "flick-lobby.html").read_text(encoding="utf-8")
+    else:
+        page = (WEB_DIR / "wallet-lobby.html").read_text(encoding="utf-8")
+    return HTMLResponse(page.replace("</head>", '<script src="/static/partner-guard.js"></script></head>', 1))
 
 @app.get("/owner")
 def owner_page():
@@ -1408,7 +1446,7 @@ def owner_page():
 
 @app.get("/owner/{section}")
 def owner_section_page(section: str):
-    if section not in {"overview", "members", "payments", "partners", "ads", "games", "telebirr", "history", "rooms"}:
+    if section not in {"overview", "members", "payments", "partners", "ads", "games", "telebirr", "history"}:
         raise HTTPException(status_code=404, detail="Owner page not found.")
     return FileResponse(WEB_DIR / "owner.html")
 
@@ -1421,7 +1459,7 @@ def game_page_html(game_id: str) -> str:
     page = (WEB_DIR / GAME_FILES[game_id]).read_text(encoding="utf-8")
     wallet_ui = '<script src="/static/wallet-display.js" data-game="' + game_id + '" data-ready="' + ("true" if game_id in MONEY_READY else "false") + '"></script>'
     watcher = '''<script>(function(){const gameId=__GAME__;async function check(){try{const r=await fetch('/api/games',{cache:'no-store'});const all=await r.json();const game=all.find(x=>x.id===gameId);let cover=document.getElementById('ab-prize-maintenance');if(game&&!game.enabled){if(!cover){cover=document.createElement('div');cover.id='ab-prize-maintenance';cover.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-content:center;text-align:center;padding:24px;background:rgba(5,10,18,.96);color:#f5f7fb;font:600 16px system-ui';const title=document.createElement('strong');title.textContent='In maintenance';title.style.cssText='display:block;color:#ffd477;font-size:28px;margin-bottom:8px';const note=document.createElement('span');note.id='ab-prize-maintenance-message';cover.append(title,note);(document.body||document.documentElement).appendChild(cover)}const note=document.getElementById('ab-prize-maintenance-message');if(note)note.textContent=game.maintenance_message||'This game is temporarily unavailable.'}else if(cover)cover.remove()}catch{}}check();setInterval(check,2500)})();</script>'''.replace("__GAME__", json.dumps(game_id))
-    owner_guard = '''<script>(function(){const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand();try{if(typeof tg.disableVerticalSwipes==='function')tg.disableVerticalSwipes()}catch{}}if(!tg?.initData)return;fetch('/api/me',{headers:{'X-Telegram-InitData':tg.initData},cache:'no-store'}).then(r=>r.ok?r.json():null).then(user=>{if(user?.role==='owner')location.replace('/owner')}).catch(()=>{})})();</script>'''
+    owner_guard = '''<script src="/static/partner-guard.js"></script><script>(function(){const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand();try{if(typeof tg.disableVerticalSwipes==='function')tg.disableVerticalSwipes()}catch{}}if(!tg?.initData)return;fetch('/api/me',{headers:{'X-Telegram-InitData':tg.initData},cache:'no-store'}).then(r=>r.ok?r.json():null).then(user=>{if(user?.role==='owner')location.replace('/owner')}).catch(()=>{})})();</script>'''
     if "telegram.org/js/telegram-web-app.js" not in page.lower():
         page = page.replace("<head>", '<head><script src="https://telegram.org/js/telegram-web-app.js"></script>', 1)
     if "</head>" in page.lower():
@@ -1450,6 +1488,8 @@ async def play_game(game_id: str, room: str, token: str):
     await ensure_game_enabled(game_id)
     from urllib.parse import urlencode
     player = next(p for p in current.players if p.token == token)
+    if room_store and await room_store.partner_role(player.player_id):
+        return RedirectResponse("/partner")
     query = urlencode({"room": current.code, "token": token, "pid": player.player_id})
     return RedirectResponse(f"/game-session/{game_id}?{query}", status_code=302)
 

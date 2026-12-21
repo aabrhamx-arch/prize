@@ -493,12 +493,41 @@ class RoomStore:
     async def set_payment_settings(self, name: str, number: str) -> dict[str, str]:
         async with self.pool.connection() as connection:
             async with connection.transaction():
-                await connection.executemany(
-                    """INSERT INTO app_settings (setting_key, setting_value) VALUES (%s,%s)
-                       ON CONFLICT (setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=now()""",
-                    [("telebirr_name", name[:80]), ("telebirr_number", number[:24])],
-                )
+                for key, value in [("telebirr_name", name[:80]), ("telebirr_number", number[:24])]:
+                    await connection.execute(
+                        """INSERT INTO app_settings (setting_key, setting_value) VALUES (%s,%s)
+                           ON CONFLICT (setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=now()""",
+                        (key, value),
+                    )
         return {"telebirr_name": name[:80], "telebirr_number": number[:24]}
+
+    async def partner_payment_account(self, telegram_id: str) -> dict[str, str]:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                "SELECT telebirr_name, telebirr_number FROM owner_partners WHERE telegram_id=%s", (telegram_id,)
+            )).fetchone()
+        return {"telebirr_name": row[0], "telebirr_number": row[1]} if row else {}
+
+    async def set_partner_payment_account(self, telegram_id: str, name: str, number: str) -> dict[str, str]:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                """UPDATE owner_partners SET telebirr_name=%s, telebirr_number=%s
+                   WHERE telegram_id=%s RETURNING telegram_id""", (name, number, telegram_id)
+            )).fetchone()
+        if not row:
+            raise ValueError("Partner account not found.")
+        return {"telebirr_name": name, "telebirr_number": number}
+
+    async def deposit_destination(self, role: str = "payment_approver") -> dict[str, str]:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                """SELECT telegram_id, telebirr_name, telebirr_number FROM owner_partners
+                   WHERE role=%s AND telebirr_name<>'' AND telebirr_number<>''
+                   ORDER BY telegram_id LIMIT 1""", (role,)
+            )).fetchone()
+        if row:
+            return {"partner_id": row[0], "telebirr_name": row[1], "telebirr_number": row[2]}
+        return {**await self.payment_settings(), "partner_id": ""}
 
     async def skyline_crash_edge(self) -> Decimal:
         async with self.pool.connection() as connection:
@@ -564,7 +593,7 @@ class RoomStore:
         async with self.pool.connection() as connection:
             await connection.execute("DELETE FROM adverts WHERE id=%s", (ad_id,))
 
-    async def create_payment(self, telegram_id: str, kind: str, amount: Decimal, reference: str = "", phone: str = "") -> dict[str, Any]:
+    async def create_payment(self, telegram_id: str, kind: str, amount: Decimal, reference: str = "", phone: str = "", destination: dict[str, str] | None = None) -> dict[str, Any]:
         async with self.pool.connection() as connection:
             async with connection.transaction():
                 if kind == "withdraw":
@@ -578,11 +607,13 @@ class RoomStore:
                     duplicate = await (await connection.execute("SELECT 1 FROM payment_requests WHERE reference=%s", (reference,))).fetchone()
                     if duplicate:
                         raise ValueError("This transaction reference has already been submitted.")
+                destination = destination or {}
                 row = await (await connection.execute(
-                    """INSERT INTO payment_requests (telegram_id, kind, amount, reference, phone)
-                       VALUES (%s,%s,%s,NULLIF(%s,''),NULLIF(%s,''))
+                    """INSERT INTO payment_requests (telegram_id, kind, amount, reference, phone, assigned_partner, destination_name, destination_number)
+                       VALUES (%s,%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,%s)
                        RETURNING id, telegram_id, kind, amount, reference, phone, status, created_at""",
-                    (telegram_id, kind, amount, reference[:160], phone[:24]),
+                    (telegram_id, kind, amount, reference[:160], phone[:24], destination.get("partner_id", ""),
+                     destination.get("telebirr_name", ""), destination.get("telebirr_number", "")),
                 )).fetchone()
                 if kind == "withdraw":
                     await connection.execute(
@@ -601,21 +632,32 @@ class RoomStore:
             "reviewed_by": row[10] if len(row) > 10 else None,
             "reviewed_at": row[11].timestamp() if len(row) > 11 and row[11] else None,
             "reviewer_name": row[12] if len(row) > 12 else "",
+            "destination_name": row[13] if len(row) > 13 else "",
+            "destination_number": row[14] if len(row) > 14 else "",
         }
 
-    async def payment_requests(self, kind: str | None = None, pending_only: bool = False, user_id: str | None = None, limit: int = 300) -> list[dict[str, Any]]:
+    async def payment_partner(self, request_id: int) -> str | None:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                "SELECT assigned_partner FROM payment_requests WHERE id=%s", (request_id,)
+            )).fetchone()
+        return row[0] if row else None
+
+    async def payment_requests(self, kind: str | None = None, pending_only: bool = False, user_id: str | None = None, limit: int = 300, partner_id: str | None = None) -> list[dict[str, Any]]:
         async with self.pool.connection() as connection:
             rows = await (await connection.execute(
                 """SELECT p.id, p.telegram_id, p.kind, p.amount, p.reference, p.phone, p.status, p.created_at,
                           m.display_name, m.member_no, p.reviewed_by, p.reviewed_at,
-                          COALESCE(reviewer_member.display_name, reviewer_partner.display_name, p.reviewed_by, '')
+                          COALESCE(reviewer_member.display_name, reviewer_partner.display_name, p.reviewed_by, ''),
+                          p.destination_name, p.destination_number
                    FROM payment_requests p JOIN members m USING (telegram_id)
                    LEFT JOIN members reviewer_member ON reviewer_member.telegram_id=p.reviewed_by
                    LEFT JOIN owner_partners reviewer_partner ON reviewer_partner.telegram_id=p.reviewed_by
                    WHERE (%s::text IS NULL OR p.kind=%s) AND (%s::boolean=false OR p.status='pending')
                      AND (%s::text IS NULL OR p.telegram_id=%s)
+                     AND (%s::text IS NULL OR p.assigned_partner=%s)
                    ORDER BY p.created_at DESC LIMIT %s""",
-                (kind, kind, pending_only, user_id, user_id, limit),
+                (kind, kind, pending_only, user_id, user_id, partner_id, partner_id, limit),
             )).fetchall()
         return [self._payment(r) for r in rows]
 
