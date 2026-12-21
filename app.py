@@ -1393,6 +1393,8 @@ async def lobby(game_id: str):
     await ensure_game_enabled(game_id)
     if game_id not in MONEY_READY:
         return HTMLResponse(game_page_html(game_id))
+    if game_id == "flick":
+        return FileResponse(WEB_DIR / "flick-lobby.html")
     return FileResponse(WEB_DIR / "wallet-lobby.html")
 
 @app.get("/owner")
