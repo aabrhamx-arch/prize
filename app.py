@@ -125,6 +125,41 @@ async def forfeit_flick(room: Room, loser_id: str, disconnected_only: bool = Fal
     return True
 
 
+async def expire_flick_turn(room: Room, now: float) -> None:
+    async with room.input_lock:
+        state = room.state
+        if room.status != "started" or not isinstance(state, dict) or state.get("status") != "playing":
+            return
+        if now < state["turn_deadline"]:
+            return
+        side = state["turn"]
+        counts = list(state.get("timeouts", [0, 0]))
+        counts[side] += 1
+        next_side = 1 - side
+        done = counts[side] >= flick_engine.MAX_TIMEOUTS
+        result = dict(state, timeouts=counts, turn=next_side,
+                      turn_player_id=state["players"][next_side]["id"],
+                      turn_deadline=None if done else time.time() + flick_engine.TURN_SECONDS,
+                      sequence=state["sequence"] + 1, status="done" if done else "playing",
+                      winner_id=state["players"][next_side]["id"] if done else None,
+                      animation=dict(index=-1, angle=0, power=0, frames=0, goal=-1))
+        if done and room.escrowed:
+            result["settlement"] = await require_store().settle_wagered_room(
+                room.code, result["winner_id"], result, ROOM_FEE_RATE)
+        room.state = result
+        if done:
+            room.status = "finished"
+        if not (done and room.escrowed):
+            try:
+                await persist_room(room)
+            except Exception:
+                room.state, room.status = state, "started"
+                raise
+    await broadcast(room, {"type": "game_state", "state": result})
+    if done:
+        await broadcast(room, {"type": "room", "room": room_view(room)})
+
+
 def room_record(room: Room) -> dict:
     return {
         "code": room.code,
@@ -218,21 +253,10 @@ async def expire_waiting_rooms():
                             break
                 if room.status != "started":
                     continue
-                async with room.input_lock:
-                    state = room.state
-                    if isinstance(state, dict) and state.get("status") == "playing" and now >= state["turn_deadline"]:
-                        try:
-                            result = dict(state)
-                            side = 1-state["turn"]
-                            result.update(turn=side, turn_player_id=state["players"][side]["id"],
-                                          turn_deadline=now+flick_engine.TURN_SECONDS,
-                                          sequence=state["sequence"]+1,
-                                          animation=dict(index=-1, angle=0, power=0, frames=0, goal=-1))
-                            room.state = result
-                            await persist_room(room)
-                            await broadcast(room, {"type": "game_state", "state": result})
-                        except Exception:
-                            room.state = state
+                try:
+                    await expire_flick_turn(room, now)
+                except Exception:
+                    pass  # Retry on the next tick if persistence is unavailable.
             if room.status == "waiting" and now - room.created_at >= ROOM_WAIT_TTL_SECONDS:
                 async with room.input_lock:
                     if room.status != "waiting" or time.time() - room.created_at < ROOM_WAIT_TTL_SECONDS:

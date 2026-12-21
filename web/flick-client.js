@@ -25,7 +25,9 @@ function applyFlickState(s) {
   g.clock = s.sequence * 20;
   g.b = s.balls.map(b=>({...b}));
   g.state = s.status === "done" ? "over" : "aim";
-  g.msg = s.turn === side ? "Your turn" : "Opponent's turn";
+  const missed = s.timeouts || [0, 0];
+  g.msg = (s.turn === side ? "Your turn" : "Opponent's turn") +
+    " · Missed " + missed[side] + "/3 · Opponent " + missed[1-side] + "/3";
   if (changed && s.animation?.goal >= 0) {
     g.banner = s.animation.goal === side ? "GOOOAL!" : "Opponent scores";
     sfx.goal(s.animation.goal === side ? 0 : 1);

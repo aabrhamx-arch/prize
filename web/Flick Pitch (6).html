@@ -628,7 +628,7 @@ function flickUp(){
 function tick(){
   if(!G)return;
   G.bits=bitsTick(G.bits);
-  if(G.deadline)G.msg=(G.turn===G.me?"Your turn":"Opponent's turn")+" · "+Math.max(0,Math.ceil(G.deadline-Date.now()/1000))+"s";
+  if(G.deadline){const m=G.timeouts||[0,0];G.msg=(G.turn===G.me?"Your turn":"Opponent's turn")+" · "+Math.max(0,Math.ceil(G.deadline-Date.now()/1000))+"s · Missed "+m[G.me]+"/3 – "+m[1-G.me]+"/3"}
 }
 function fdraw(){
   arenaOpen();
@@ -644,7 +644,7 @@ function fdraw(){
   });
   const b=G.b[12];ballArt(RX(b),RY(b),BR);
   arenaClose(G.bits);
-  topbar(G.clubs,G.score,(()=>{const t=Math.max(0,Math.ceil(300-G.clock));return(t/60|0)+":"+String(t%60).padStart(2,"0")})(),"Online match");
+  topbar(G.clubs,G.score,(()=>{const t=Math.max(0,Math.ceil((G.deadline||0)-Date.now()/1000));return(t/60|0)+":"+String(t%60).padStart(2,"0")})(),"Online match");
   l.font="700 14px system-ui";l.fillStyle="#fff";l.fillText(G.msg,V.w/2,V.h-16);
   banner(G.banner);
   if(G.pause)pauseMenu();

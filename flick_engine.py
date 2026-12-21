@@ -4,7 +4,8 @@ import random
 import time
 
 W, H, GT, GB, DR, BR = 1200, 640, 190, 450, 32, 15
-TURN_SECONDS = 20
+TURN_SECONDS = 60
+MAX_TIMEOUTS = 3
 
 
 def formation():
@@ -24,7 +25,7 @@ def new_state(players, option):
                 turn=0, turn_player_id=players[0]["id"], status="playing",
                 phase="aim", turn_deadline=time.time()+TURN_SECONDS,
                 target=10 if option == "First to 10 kicks" else 5,
-                winner_id=None, sequence=0)
+                winner_id=None, sequence=0, timeouts=[0, 0])
 
 
 def step(balls):
