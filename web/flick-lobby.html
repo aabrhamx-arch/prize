@@ -7,6 +7,8 @@
 <section id="create"><form id="form">
 <button class="primary" id="open" type="submit">PLAY ONLINE<small>Open a table with your selected stake</small></button>
 <h2>Stake (Birr)</h2><div class="row" id="stakes"></div><select id="stake" hidden></select>
+<label for="customStake" style="display:block;margin-top:6px;color:#a4b7d0;font-size:12px">Custom amount (Birr)</label>
+<input id="customStake" type="number" inputmode="decimal" min="0.01" max="999999999999999.99" step="0.01" placeholder="Enter your amount" style="width:100%;margin-top:4px">
 <h2>Match format</h2><select id="option" aria-label="Match format"></select><select id="mode" hidden></select>
 </form>
 <label class="line" style="justify-content:flex-start;margin-top:6px"><input type="checkbox" id="private"> Private game with a friend</label>
@@ -34,7 +36,7 @@ function play(){const current=seat;sessionStorage.removeItem(key());location.hre
 async function act(fn){if(busy)return;busy=true;notice();try{await fn();await wallet()}catch(e){notice(e.message)}finally{busy=false}}
 async function refresh(){const rooms=await api('/api/rooms?game_id='+encodeURIComponent(game));const list=$('list');list.replaceChildren();if(!rooms.length){list.textContent='No tables waiting.';return}for(const r of rooms){const row=document.createElement('div');row.className='room line';const info=document.createElement('span');info.textContent=r.host_name+' · '+r.player_count+'/'+r.max_players+' · '+(r.stake==='FREE'?'Free':'Br '+r.stake);const b=document.createElement('button');b.textContent='Join';b.onclick=()=>act(async()=>remember(await api('/api/rooms/'+r.code+'/join','POST')));row.append(info,b);list.append(row)}}
 async function poll(){if(pollBusy||busy||!seat)return;pollBusy=true;try{const r=await api('/api/rooms/'+seat.code);if(r.status==='started'||r.status==='finished'){play();return}if(r.status!=='waiting'){clearSeat();notice('Table closed.');await wallet();await refresh();return}showWaiting(r);if(game==='flick'&&r.host_id===seat.pid&&r.player_count===r.max_players){await api('/api/rooms/'+seat.code+'/start','POST');play()}}catch(e){notice(e.message)}finally{pollBusy=false}}
-$('form').onsubmit=e=>{e.preventDefault();act(async()=>remember(await api('/api/rooms','POST',{game_id:game,stake:$('stake').value,mode:$('mode').value,option:$('option').value,max_players:2,private: $('private').checked})))};
+$('form').onsubmit=e=>{e.preventDefault();const amount=$('customStake').value.trim()||$('stake').value;if(!/^(FREE|[0-9]{1,15}(?:\.[0-9]{1,2})?)$/.test(amount)||(amount!=='FREE'&&Number(amount)<=0)){notice('Enter a positive amount with up to two decimal places.');return}act(async()=>remember(await api('/api/rooms','POST',{game_id:game,stake:amount,mode:$('mode').value,option:$('option').value,max_players:2,private: $('private').checked})))};
 $('start').onclick=()=>act(async()=>{await api('/api/rooms/'+seat.code+'/start','POST');play()});
 $('cancel').onclick=()=>act(async()=>{await api('/api/rooms/'+seat.code+'/leave','POST');clearSeat();await refresh()});
 $('refresh').onclick=()=>act(refresh);
@@ -47,7 +49,8 @@ function initLobby(c){
  for(const v of c.stakes){const b=document.createElement('button');b.type='button';b.textContent=v==='FREE'?'Free':v;b.dataset.value=v;b.onclick=()=>selectStake(v);s.append(b)}
  selectStake(c.stakes.includes('100')?'100':c.stakes[0]); renderTeams();
 }
-function selectStake(v){$('stake').value=v;for(const b of $('stakes').children)b.setAttribute('aria-pressed',b.dataset.value===v)}
+function selectStake(v){$('customStake').value='';$('stake').value=v;for(const b of $('stakes').children)b.setAttribute('aria-pressed',b.dataset.value===v)}
+$('customStake').oninput=()=>{for(const b of $('stakes').children)b.setAttribute('aria-pressed',false);notice()};
 function renderTeams(){
  const t=CLUBS[save.club];$('pvi').src=icon(save.club,true,true);$('pvn').textContent=t[0];
  $('pvc').innerHTML='<i style="background:'+t[2]+'"></i><i style="background:'+t[3]+'"></i>';

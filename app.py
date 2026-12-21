@@ -6,6 +6,7 @@ import base64
 import binascii
 import json
 import os
+import re
 import secrets
 import time
 import asyncio
@@ -710,8 +711,11 @@ async def create_room(data: RoomCreate, request: Request):
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="The owner manages games and cannot join a game.")
     config = GAME_CONFIG[data.game_id]
-    if data.mode not in config["modes"] or data.stake not in config["stakes"] or data.option not in config["options"]:
+    custom_stake = data.game_id == "flick" and bool(re.fullmatch(r"[0-9]{1,15}(?:\.[0-9]{1,2})?", data.stake)) and Decimal(data.stake) > 0
+    if data.mode not in config["modes"] or (data.stake not in config["stakes"] and not custom_stake) or data.option not in config["options"]:
         raise HTTPException(status_code=400, detail="Choose one of the available game settings.")
+    if custom_stake:
+        data.stake = format(Decimal(data.stake).quantize(Decimal("0.01")), "f")
     if not config["min"] <= data.max_players <= config["max"]:
         raise HTTPException(status_code=400, detail="Invalid player count for this game.")
     if data.stake != "FREE" and data.game_id not in MONEY_READY:
