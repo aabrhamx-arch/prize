@@ -1,8 +1,6 @@
-<!doctype html><html><head><script id="tg-online-seed">(function(){var q=new URLSearchParams(location.search),room=q.get('room');window.__TG_ONLINE_ROOM=!!room;if(!room)return;var seed=2166136261;for(var c of room)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;Math.random=function(){seed+=0x6D2B79F5;var t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}})();</script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
-<a id="mygames-back" href="/" aria-label="Back to MYGAMES" style="position:fixed;top:6px;top:calc(env(safe-area-inset-top, 0px) + 6px);left:6px;left:calc(env(safe-area-inset-left, 0px) + 6px);z-index:2147483647;display:grid;place-items:center;width:24px;height:24px;min-height:24px;padding:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(5,15,32,.58);color:#fff;font:600 15px/1 system-ui,Segoe UI,sans-serif;text-decoration:none;box-shadow:0 1px 5px rgba(0,0,0,.2);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)">←</a>
-
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Flick Pitch</title>
-<meta name="claude:search" content="A flick football (table soccer) game against the computer with real club names. Drag a disc back and release to shoot, pick any club for free, then choose a stake and a win multiplier. Play coins only, no real money.">
+<meta name="claude:search" content="A two-player online flick football (table soccer) game with real club names. Drag a disc back and release to shoot, pick any club for free, then choose a stake and a win multiplier. Play coins only, no real money.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* layout: club market and stake lobby, then a full-width pitch with scoreboard; pitch turns upright on tall screens */
@@ -75,6 +73,15 @@ button{padding:4px 6px;border-radius:7px;font-size:12px}
 .clubs{grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:5px}
 .club{font-size:10px;padding:3px}.club img{width:42px;height:40px}.club small{padding:0 6px;font-size:9px}
 }
+#find{position:fixed;inset:0;z-index:30;background:#070c14f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center}
+#find[hidden],#fid[hidden],#again[hidden]{display:none}
+.radar{width:130px;height:130px;border-radius:50%;border:6px solid #2e9e68;background:conic-gradient(#35d07fcc,#0000 70deg,#0000),#06180f;animation:spin 2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#ftime{color:var(--go);font-size:18px;font-variant-numeric:tabular-nums}
+#fid{background:#2a1240;border:1px solid #7b45b0;border-radius:14px;padding:16px;width:min(100%,340px)}
+#code{display:block;font-size:30px;letter-spacing:.06em;margin:8px;user-select:all}
+#back,#again{background:#2f70e8;border:0;font-weight:800;font-size:16px;padding:12px 28px}
+#joinrow{display:flex;gap:8px;margin-top:10px}#joinIn{flex:1;min-width:0;font:inherit;color:var(--fg);background:#0b1626;border:2px solid var(--line);border-radius:10px;padding:8px}
 </style>
 <main>
 <header><h1>Flick <span>Pitch</span></h1><div style="display:flex;gap:8px;align-items:center"><button id="snd" aria-label="Sound on or off" style="font-size:16px;padding:2px 8px">🔊</button><div class="coins" id="coins"></div></div></header>
@@ -83,7 +90,7 @@ button{padding:4px 6px;border-radius:7px;font-size:12px}
   
   <button class="big" id="kick"></button>
   
-  <h2>Stake (birr)</h2><div class="row" id="stakes"></div><input id="stakeIn" type="number" inputmode="numeric" min="1" step="1" placeholder="Or type any amount in birr">
+  <button id="priv" style="width:100%;margin-top:14px;font-weight:800">Create private game with a friend</button><div id="joinrow"><input id="joinIn" inputmode="numeric" maxlength="8" placeholder="Friend’s Game ID"><button id="joinBtn">Join</button></div><p class="note" id="net">Connecting…</p><h2>Open games</h2><div id="open" class="note">No one is waiting right now.</div><h2>Stake (birr)</h2><div class="row" id="stakes"></div><input id="stakeIn" type="number" inputmode="numeric" min="1" step="1" placeholder="Or type any amount in birr">
   <div class="row" id="mults" hidden></div>
   <div id="prev"><img id="pvi" alt=""><div><small>YOUR TEAM KIT</small><b id="pvn"></b><span id="pvc"></span></div></div>
   <div class="tabs" id="tabs"><button data-t="0">Clubs</button><button data-t="1">Nations</button></div>
@@ -91,6 +98,7 @@ button{padding:4px 6px;border-radius:7px;font-size:12px}
   
 </section>
 </main>
+<div id="find" hidden><div class="radar"></div><p id="fmsg"></p><b id="ftime"></b><div id="fid">Share this Game ID to play with a friend<strong id="code"></strong><button id="copy">Copy ID</button></div><button id="again" hidden>Search again</button><button id="back">Back to lobby</button></div>
 <div id="live" hidden><canvas id="lc" aria-label="Live match"></canvas><div class="result" id="lend" hidden></div></div>
 <script>
 const CLUBS=[["Arsenal","ARS","#e30613","#fff",0],["Chelsea","CHE","#1647b5","#fff",0],["Liverpool","LIV","#b80c2c","#f6eb61",1500],["Man United","MUN","#d81920","#111",2000],["Man City","MCI","#6cabdd","#fff",2500],["Barcelona","BAR","#a50044","#004d98",3000],["Real Madrid","RMA","#f4f4f4","#c9a227",3500],["Bayern Munich","BAY","#dc052d","#0066b2",3000],["PSG","PSG","#0a2250","#da291c",2500],["Juventus","JUV","#111","#fff",2000],["Inter Milan","INT","#0a58a6","#111",2000],["Gor Mahia","GOR","#0b8a3e","#fff",500],["AFC Leopards","AFC","#1d5fd1","#fff",500],
@@ -240,7 +248,7 @@ function lobby(){
   hero(performance.now());
   $("stakes").innerHTML=STAKES.map(s=>`<button data-s="${s}" aria-pressed="${save.stake==s}" ${s>save.coins?"disabled":""}>${s}</button>`).join("");
   $("mults").innerHTML=MULTS.map((m,i)=>`<button data-m="${i}" aria-pressed="${save.mult==i}">x${m[0]}<small>${m[1]}</small></button>`).join("");
-  $("kick").innerHTML=`PLAY<small>Stake ${save.stake} birr, win ${Math.floor(save.stake*MULTS[save.mult][0]*.9)} birr after 10% fee</small>`;
+  $("kick").innerHTML=`PLAY ONLINE<small>Stake ${save.stake} birr, win ${Math.floor(save.stake*MULTS[save.mult][0]*.9)} birr after 10% fee</small>`;
   {const i=$("stakeIn");if(document.activeElement!==i)i.value=STAKES.includes(save.stake)?"":save.stake;i.max=save.coins}
   persist();
 }
@@ -250,6 +258,8 @@ $("lobby").onclick=e=>{
   if(d.s)save.stake=+d.s;
   if(d.m)save.mult=+d.m;
   if(d.t)save.tab=+d.t;
+  if(b.id=="joinBtn"||b.id=="priv")return;
+  if(b.dataset.g){start(b.dataset.g);return}
   if(b.closest("#kick"))start();else lobby();
 };
 
@@ -257,15 +267,17 @@ $("stakeIn").oninput=e=>{
   const v=Math.floor(+e.target.value);if(!(v>0))return;
   if(v>save.coins){save.stake=save.coins;e.target.value=save.coins}else save.stake=v;
   [...$("stakes").children].forEach(b=>b.setAttribute("aria-pressed",+b.dataset.s==save.stake));
-  $("kick").innerHTML=`PLAY<small>Stake ${save.stake} birr, win ${Math.floor(save.stake*MULTS[save.mult][0]*.9)} birr after 10% fee</small>`;persist();
+  $("kick").innerHTML=`PLAY ONLINE<small>Stake ${save.stake} birr, win ${Math.floor(save.stake*MULTS[save.mult][0]*.9)} birr after 10% fee</small>`;persist();
 };
 /* pitch is 1000 x 600; side 0 = you (attacks right), side 1 = computer */
 const W=1200,H=640,GT=190,GB=450,DR=32,BR=15;
 let G=null;
 function formation(){
-  const spots=[[90,320],[265,180],[265,460],[455,245],[455,395],[380,320]];
+  /* a different defensive set-up for each side at kick-off and after every goal: keeper, 2 defenders guarding the goal mouth, 2 forwards, 1 midfielder */
+  const LAY=[[[90,320],[165,225],[165,415],[330,320],[470,200],[470,440]],[[110,320],[190,255],[190,385],[300,190],[300,450],[430,320]],[[85,300],[175,215],[175,425],[285,320],[420,170],[420,470]],[[90,320],[150,250],[150,390],[270,210],[270,430],[400,320]]];
+  const pick=()=>LAY[Math.random()*LAY.length|0].map(([x,y])=>[x+Math.random()*24-12,y+Math.random()*24-12]);
   const d=[];
-  for(let s=0;s<2;s++)for(const[x,y]of spots)d.push({x:s?W-x:x,y,vx:0,vy:0,r:DR,m:3,s});
+  const P1=pick();for(let s=0;s<2;s++)for(const[x,y]of P1)d.push({x:s?W-x:x,y,vx:0,vy:0,r:DR,m:3,s});
   d.push({x:W/2,y:H/2,vx:0,vy:0,r:BR,m:1,s:-1});
   return d;
 }
@@ -280,7 +292,7 @@ function step(b){
     if(!mouth){
       if(o.x<o.r){o.x=o.r;if(o.s<0&&!SIM)sfx.wall(Math.abs(o.vx)/20);o.vx=Math.abs(o.vx)*.85}
       if(o.x>W-o.r){o.x=W-o.r;if(o.s<0&&!SIM)sfx.wall(Math.abs(o.vx)/20);o.vx=-Math.abs(o.vx)*.85}
-    }else{if(o.x<-o.r)goal=1;if(o.x>W+o.r)goal=0}
+    }else{if(o.x<=0)goal=1;if(o.x>=W)goal=0}
   }
   for(let i=0;i<b.length;i++)for(let j=i+1;j<b.length;j++){
     const p=b[i],q=b[j],dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1,min=p.r+q.r;
@@ -295,44 +307,12 @@ function step(b){
 const MAXV=24;
 function shoot(o,a,p){if(!SIM)sfx.kick(p);o.vx=Math.cos(a)*p*MAXV;o.vy=Math.sin(a)*p*MAXV}
 
-/* computer: try many shots in a copy of the pitch, keep the best, then add aiming error */
-function think(){
-  SIM=1;let best={v:-1e9};
-  const ball=G.b[12];
-  for(let i=6;i<12;i++){
-    const base=Math.atan2(ball.y-G.b[i].y,ball.x-G.b[i].x);
-    for(let k=-8;k<=8;k++)for(const p of[.45,.7,1]){
-      const b=G.b.map(o=>({...o})),a=base+k*.05;shoot(b[i],a,p);
-      let goal=-1;
-      for(let t=0;t<260;t++){const r=step(b);if(r.goal>=0){goal=r.goal;break}if(!r.moving)break}
-      const e=b[12];
-      const v=goal==1?1e5:goal==0?-1e5:-e.x-(e.x>W*.7?600:0)-Math.abs(e.y-H/2)*.2+Math.random()*20;
-      if(v>best.v)best={v,i,a,p};
-    }
-  }
-  SIM=0;return best;
-}
-
 /* ===== Live 3v3: joystick, kick and sprint. Pitch is LW x LH, side 0 attacks right ===== */
 const LW=1200,LH=640,LG1=190,LG2=450,EDGE=110;
 const NAMES=["You","Otieno","Kamau","Baraka","Mwangi","Juma"];
 const lc=$("lc"),l=lc.getContext("2d");
 let L=null,V={};
 const keys={};
-function kickoff(side){
-  const spots=[[470,320],[300,170],[180,450]];
-  L.p=[];
-  for(let s=0;s<2;s++)spots.forEach(([px,py],i)=>L.p.push({s,i,x:s?LW-px:px,y:py,vx:0,vy:0,fx:s?-1:1,fy:0,cool:0,num:[10,5,7,9,11,8][s*3+i],name:NAMES[s*3+i]}));
-  L.b={x:LW/2+(side?35:-35)*0,y:LH/2,vx:0,vy:0};
-}
-function startLive(){
-  save.coins-=save.stake;persist();
-  let r;do r=Math.floor(Math.random()*CLUBS.length);while(r==save.club||NAT(CLUBS[r])!=NAT(CLUBS[save.club]));
-  L={score:[0,0],time:300,clubs:[CLUBS[save.club],CLUBS[r]],stake:save.stake,mult:MULTS[save.mult],level:save.mult,stamina:1,joy:null,sprintId:null,kick:false,pause:false,over:false,wait:60,msg:"KICK OFF",bits:[]};
-  kickoff(0);
-  $("live").hidden=false;$("lend").hidden=true;document.body.style.overflow="hidden";
-  lsize();enterFull();sfx.whistle(.5);sfx.amb(1);
-}
 function lsize(){
   if(!L&&!G)return;
   const w=$("live").clientWidth,h=$("live").clientHeight,dpr=Math.min(devicePixelRatio||1,2),up=h>w;
@@ -399,91 +379,7 @@ function kickBall(p,tx,ty,power){
   b.vx=tx/d*power;b.vy=ty/d*power;p.cool=22;sfx.kick(power/15);
 }
 const reach=p=>Math.hypot(L.b.x-p.x,L.b.y-p.y)<48;
-function bot(p){
-  const b=L.b,dir=p.s?-1:1,goalX=p.s?0:LW,ownX=LW-goalX;
-  const mates=L.p.filter(q=>q.s==p.s&&!(q.s==0&&q.i==0));
-  const chaser=mates.reduce((m,q)=>Math.hypot(b.x-q.x,b.y-q.y)<Math.hypot(b.x-m.x,b.y-m.y)?q:m);
-  let tx,ty;
-  if(p==chaser){
-    const gx=goalX-b.x,gy=LH/2-b.y,d=Math.hypot(gx,gy)||1;
-    const behind=(b.x-p.x)*dir>0;
-    tx=b.x-gx/d*(behind?18:60);ty=b.y-gy/d*(behind?18:60)+(behind?0:p.y<b.y?-45:45);
-    const walled=b.x<45||b.x>LW-45||b.y<45||b.y>LH-45;
-    if(p.cool<=0&&reach(p)&&!behind&&walled)kickBall(p,LW/2-b.x,LH/2-b.y+(Math.random()-.5)*200,11);
-    else if(p.cool<=0&&reach(p)&&behind){const err=p.s?[150,90,40][L.level]:90;kickBall(p,goalX-b.x,LH/2+(Math.random()-.5)*(260+err)-b.y,12+Math.random()*2)}
-  }else if(p.i==2||mates.length<3){
-    tx=ownX+(b.x-ownX)*.35;ty=LH/2+(b.y-LH/2)*.6;
-  }else{
-    tx=b.x+dir*180;ty=b.y<LH/2?b.y+200:b.y-200;
-  }
-  const dx=tx-p.x,dy=ty-p.y,d=Math.hypot(dx,dy);
-  const sp=(p.s?[2.7,3.2,3.7][L.level]:3.2)*Math.min(1,d/30);
-  return d>2?[dx/d*sp,dy/d*sp]:[0,0];
-}
-function ltick(){
-  if(!L)return;snap(L.p);snap([L.b]);if(L.pause||L.over)return;
-  L.bits=bitsTick(L.bits);
-  if(L.wait>0){if(L.reset)netBall(L.b,LW);
-    if(--L.wait==0){if(L.reset){L.reset=false;kickoff(0);L.wait=45;L.msg=""}else L.msg=""}
-    return;
-  }
-  L.time-=1/60;
-  if(L.time<=0)return lfinish();
-  const b=L.b,[ix,iy]=stick();
-  const sprint=(L.sprintId!=null||keys.ShiftLeft||keys.ShiftRight)&&L.stamina>0&&(ix||iy);
-  L.stamina=Math.max(0,Math.min(1,L.stamina+(sprint?-.008:.003)));
-  for(const p of L.p){
-    let vx,vy;
-    if(p.s==0&&p.i==0){const sp=sprint?6:4;vx=ix*sp;vy=iy*sp}else[vx,vy]=bot(p);
-    p.vx+=(vx-p.vx)*.25;p.vy+=(vy-p.vy)*.25;p.x+=p.vx;p.y+=p.vy;p.cool--;
-    if(Math.hypot(p.vx,p.vy)>.4){const d=Math.hypot(p.vx,p.vy);p.fx=p.vx/d;p.fy=p.vy/d}
-  }
-  const me=L.p[0];
-  if((L.kick||keys.Space)&&me.cool<=0&&reach(me)){
-    let tx=me.fx,ty=me.fy;
-    const gx=LW-b.x,gy=LH/2-b.y,g=Math.hypot(gx,gy)||1;
-    if((tx*gx+ty*gy)/g>.75){tx=(tx+gx/g)/2;ty=(ty+gy/g)/2}
-    kickBall(me,tx,ty,15);
-  }
-  for(let i=0;i<L.p.length;i++){
-    const p=L.p[i];
-    for(let j=i+1;j<L.p.length;j++){
-      const q=L.p[j],dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1;
-      if(d<48){const u=(48-d)/2/d;p.x-=dx*u;p.y-=dy*u;q.x+=dx*u;q.y+=dy*u}
-    }
-    p.x=Math.max(24,Math.min(LW-24,p.x));p.y=Math.max(24,Math.min(LH-24,p.y));
-    const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy)||1;
-    if(d<35){
-      const nx=dx/d,ny=dy/d;b.x=p.x+nx*35;b.y=p.y+ny*35;
-      const v=(b.vx-p.vx)*nx+(b.vy-p.vy)*ny;
-      if(v<0){sfx.tap(-v/6);b.vx-=1.35*v*nx;b.vy-=1.35*v*ny}
-    }
-  }
-  b.x+=b.vx;b.y+=b.vy;b.vx*=.982;b.vy*=.982;(L.tr=L.tr||[]).push([b.x,b.y]);if(L.tr.length>12)L.tr.shift();
-  const mouth=b.y>LG1&&b.y<LG2;
-  if(b.y<11){b.y=11;sfx.wall(Math.abs(b.vy)/18);b.vy=Math.abs(b.vy)*.8}
-  if(b.y>LH-11){b.y=LH-11;sfx.wall(Math.abs(b.vy)/18);b.vy=-Math.abs(b.vy)*.8}
-  if(!mouth){
-    if(b.x<11){b.x=11;sfx.wall(Math.abs(b.vx)/18);b.vx=Math.abs(b.vx)*.8}
-    if(b.x>LW-11){b.x=LW-11;sfx.wall(Math.abs(b.vx)/18);b.vx=-Math.abs(b.vx)*.8}
-  }else if(b.x<-11||b.x>LW+11){
-    const s=b.x<0?1:0;L.score[s]++;L.msg=s?"THEY SCORE":"GOOOAL!";L.wait=130;L.reset=true;const gx=s?0:LW;goalFX(s,gx,b.y,L.clubs[s][0].toUpperCase()+"  "+L.score[0]+"–"+L.score[1]);L.bits.push(...confetti(gx,b.y,s?-1:1));
-    for(let i=0;i<90;i++)L.bits.push({x:s?30:LW-30,y:b.y,vx:(Math.random()-.5)*18,vy:(Math.random()-.5)*18,life:90,c:["#ff5b4d","#ffd23f","#fff","#3fb4ff","#46d68c"][i%5]});
-  }
-  /* a ball pinned in one place for two seconds is dropped back into open play */
-  if(!L.mark||Math.hypot(b.x-L.mark.x,b.y-L.mark.y)>50){L.mark={x:b.x,y:b.y};L.stuck=0}
-  else if(++L.stuck>120){b.x+=(LW/2-b.x)*.35;b.y+=(LH/2-b.y)*.6;b.vx=b.vy=0;L.stuck=0}
-}
-function lfinish(){
-  L.time=0;L.over=true;L.joy=null;
-  const[a,b]=L.score,m=L.mult,draw=a==b,paid=a-b>=m[2]&&(L.level<2||b==0);
-  const prize=paid?L.stake*m[0]:draw?L.stake:0;
-  save.coins+=prize;persist();sfx.end(paid,draw);
-  const el=$("lend");el.hidden=false;
-  el.innerHTML=`<b style="color:var(--${paid?"go":draw?"gold":"bad"})">${paid?"+"+prize+" coins":draw?"Draw, stake returned":"Stake lost"}</b><p>Full time ${a}-${b}. Target for x${m[0]}: ${TARGET[L.level]}.</p><button id="lback">Back to home</button>`;
-  $("lback").onclick=leaveLive;
-}
-function leaveLive(){sfx.amb(0);exitFull();L=null;G=null;$("live").hidden=true;document.body.style.overflow="";lobby()}
+function leaveLive(){if(G){clearInterval(G.timer);G.subs.forEach(f=>f());if(G.state!="over")db.doc(`matches/${G.id}/live/${G.me}`).set({left:true}).catch(()=>{})}sfx.amb(0);exitFull();L=null;G=null;$("live").hidden=true;document.body.style.overflow="";lobby()}
 
 const FW={p:[],q:[]};let al=0;const FX={t:999,z:0,sh:0,fl:0,net:0,s:0,x:0,y:0,on:false,rings:[],txt:""};
 const snap=a=>{for(const o of a){o.px=o.x;o.py=o.y}},RX=o=>o.px==null?o.x:o.px+(o.x-o.px)*al,RY=o=>o.py==null?o.y:o.py+(o.y-o.py)*al;
@@ -637,36 +533,11 @@ function pauseMenu(){
   box(cx-110,V.h/2-52,220,48,10,"#178f4e");box(cx-110,V.h/2+30,220,48,10,"#8d1712");
   l.fillStyle="#fff";l.font="900 17px system-ui";l.fillText("Resume",cx,V.h/2-28);l.fillText("Leave (lose stake)",cx,V.h/2+54);
 }
-function ldraw(){
-  arenaOpen();
-  for(const p of L.p)token(RX(p),RY(p),24,p.s,L.clubs[p.s],p.num,p.name,p.s==0&&p.i==0,FX.on&&p.s==FX.s?Math.abs(Math.sin(FX.t*.22+p.i*1.3))*16:0);
-  if(L.tr)drawTrail(L.tr);ballArt(RX(L.b),RY(L.b),11);
-  arenaClose(L.bits);
-  hud();
-}
-function hud(){
-  const cx=V.w/2,t=Math.ceil(L.time);
-  topbar(L.clubs,L.score,(t/60|0)+":"+String(t%60).padStart(2,"0"));
-  /* joystick */
-  const j=L.joy,jx=j?j.ox:V.jh.x,jy=j?j.oy:V.jh.y;
-  let kx=j?j.x-j.ox:0,ky=j?j.y-j.oy:0;const d=Math.hypot(kx,ky);if(d>V.br){kx*=V.br/d;ky*=V.br/d}
-  dot(jx,jy,V.br*1.2,"#ffffff1c");l.strokeStyle="#ffffff66";l.lineWidth=2;l.stroke();dot(jx+kx,jy+ky,V.br*.55,"#ffffffaa");
-  /* kick */
-  dot(V.kb.x,V.kb.y,V.br,L.kick?"#ffffffcc":"#ffffff55");l.strokeStyle="#fff";l.lineWidth=3;l.stroke();
-  l.fillStyle="#fff";l.font="900 18px system-ui";l.fillText("KICK",V.kb.x,V.kb.y+V.br*.45);
-  dot(V.kb.x,V.kb.y-V.br*.2,V.br*.28,"#fff");dot(V.kb.x,V.kb.y-V.br*.2,V.br*.1,"#223");
-  /* sprint with stamina ring */
-  dot(V.sb.x,V.sb.y,V.sb.r,L.sprintId!=null?"#d9e84a66":"#0b171dbb");
-  l.strokeStyle="#d9e84a";l.lineWidth=4;l.beginPath();l.arc(V.sb.x,V.sb.y,V.sb.r,-Math.PI/2,-Math.PI/2+L.stamina*Math.PI*2);l.stroke();
-  l.fillStyle="#eaf58a";l.font="900 11px system-ui";l.fillText("SPRINT",V.sb.x,V.sb.y);
-  banner(L.msg);
-  if(L.pause)pauseMenu();
-}
 let llast=0,lacc=0;
 function lloop(now){
   lacc+=Math.min(now-llast,100);llast=now;
-  while(lacc>=1000/60){ltick();fxTick();lacc-=1000/60}
-  al=Math.min(1,lacc*.06);if(L)ldraw();else if(!G)hero(now);
+  while(lacc>=1000/60){fxTick();lacc-=1000/60}
+  al=Math.min(1,lacc*.06);if(!G)hero(now);
   requestAnimationFrame(lloop);
 }
 requestAnimationFrame(lloop);
@@ -707,23 +578,19 @@ $("snd").onclick=()=>{sfx.init();sfx.set(!sfx.on);save.snd=sfx.on?1:0;$("snd").t
 const ROST={ARS:["Raya","Saliba","Gabriel","Saka","Havertz","Ødegaard"],CHE:["Sánchez","Colwill","Cucurella","Palmer","João Pedro","Enzo"],LIV:["Alisson","Van Dijk","Konaté","Salah","Isak","Szoboszlai"],MUN:["Onana","Martínez","Maguire","Mbeumo","Cunha","Fernandes"],MCI:["Donnarumma","Dias","Gvardiol","Haaland","Foden","Rodri"],BAR:["Szczęsny","Araújo","Cubarsí","Yamal","Raphinha","Pedri"],RMA:["Courtois","Rüdiger","Militão","Mbappé","Vinícius","Bellingham"],BAY:["Neuer","Kim","Upamecano","Kane","Díaz","Musiala"],PSG:["Chevalier","Marquinhos","Hakimi","Dembélé","Barcola","Vitinha"],JUV:["Di Gregorio","Bremer","Gatti","Vlahović","Yıldız","Locatelli"],INT:["Sommer","Bastoni","Acerbi","Lautaro","Thuram","Barella"],KEN:["Matasi","Okumu","Omolo","Olunga","Origi","Wanyama"],BRA:["Alisson","Marquinhos","Gabriel","Vinícius","Raphinha","Paquetá"],ARG:["Martínez","Romero","Otamendi","Messi","Lautaro","De Paul"],POR:["Diogo Costa","Rúben Dias","Nuno Mendes","Ronaldo","Leão","Bruno"],BEL:["Courtois","Theate","Debast","Lukaku","Doku","De Bruyne"],ETH:["Teklemariam","Mesud","Amanuel","Getaneh","Shimelis","Abubeker"]};
 const pname=(c,s,k)=>(ROST[c[1]]||FNAME[s])[k];
 const FNUM=[1,4,5,9,10,8],FNAME=[["Kamau","Otieno","Mutua","Kiprop","Achieng","Wanjala"],["Juma","Baraka","Mwangi","Hassan","Wafula","Salim"]];
-function start(){
-  save.coins-=save.stake;persist();
-  let r;do r=Math.floor(Math.random()*CLUBS.length);while(r==save.club||NAT(CLUBS[r])!=NAT(CLUBS[save.club]));
-  G={b:formation(),score:[0,0],turn:0,state:"aim",clubs:[CLUBS[save.club],CLUBS[r]],stake:save.stake,mult:MULTS[save.mult],t:20,drag:null,wait:0,clock:0,trail:[],bits:[],pause:false,msg:"",banner:""};
-  $("live").hidden=false;$("lend").hidden=true;document.body.style.overflow="hidden";
-  lsize();say();enterFull();sfx.whistle(.5);sfx.amb(1);
+/* Online state is supplied by the game server. */
+let db=null,S=null;
+function leaveLive(){
+  if(G&&G.state!=="over"){leaveFlickMatch();return}
+  sfx.amb(0);exitFull();G=null;L=null;$("live").hidden=true;
+  document.body.style.overflow="";location.href="/lobby/flick";
 }
-function say(msg){G.msg=msg||(G.turn?(window.__TG_ONLINE_ROOM?"Other player’s shot": "Computer is thinking…"):`Your shot (${Math.ceil(G.t)}s). Pull a player back and let go`)}
-function nextTurn(s){G.turn=s;G.state="aim";G.t=20;G.wait=40;G.drag=null;G.banner="";say()}
-function burst(){const e=G.b[12],R=e.x>W/2;goalFX(R?0:1,R?W:0,e.y,G.clubs[R?0:1][0].toUpperCase()+"  "+G.score[0]+"–"+G.score[1]);G.bits.push(...confetti(R?W:0,e.y,R?1:-1))}
-function finish(){
-  const[a,b]=G.score,m=G.mult,paid=a>b&&a-b>=m[2],draw=a==b,prize=paid?Math.floor(G.stake*m[0]*.9):draw?G.stake:0;
-  save.coins+=prize;persist();sfx.end(paid,draw);G.state="over";G.banner="";G.msg="Full time";
-  const el=$("lend");el.hidden=false;
-  el.innerHTML=`<b style="color:var(--${paid?"go":draw?"gold":"bad"})">${paid?"+"+prize+" birr (after 10% fee)":draw?"Draw, stake returned":"Stake lost"}</b><p>Full time ${a}-${b}${a>b?", you won":a<b?", you lost":""}. Target for x${m[0]}: ${m[1].toLowerCase()}.</p><button id="lback">Back to home</button>`;
-  $("lback").onclick=leaveLive;
+function send(i,a,p){
+  window.dispatchEvent(new CustomEvent("tg-flick-shot-intent",{detail:{index:i,angle:a,power:p}}));
 }
+function say(msg){if(G)G.msg=msg||(G.turn===G.me?"Your turn":"Opponent's turn")}
+function burst(){if(!G)return;const e=G.b[12],R=e.x>W/2;goalFX(R?0:1,R?W:0,e.y,"GOOOAL!");G.bits.push(...confetti(R?W:0,e.y,R?1:-1))}
+const CLUBS_FOR_SERVER=[0,1];
 /* screen point to pitch point */
 function spot(q){
   const dx=(q.x-V.cx)/V.k,dy=(q.y-V.cy)/V.k;
@@ -731,10 +598,10 @@ function spot(q){
 }
 const PULL=150;
 function flickDown(q){
-  if((G.turn&&!window.__TG_ONLINE_ROOM)||G.state!="aim")return false;
+  if(G.turn!==G.me||G.state!="aim"||G.moves[G.n])return false;
   const p=spot(q),reachR=Math.max(DR*1.5,26/V.k);
   let best=-1,d=reachR;
-  for(let i=0;i<6;i++){const e=Math.hypot(G.b[i].x-p.x,G.b[i].y-p.y);if(e<d){d=e;best=i}}
+  for(let i=G.me*6;i<G.me*6+6;i++){const e=Math.hypot(G.b[i].x-p.x,G.b[i].y-p.y);if(e<d){d=e;best=i}}
   if(best<0)return false;
   G.drag={i:best,p};return true;
 }
@@ -743,32 +610,12 @@ function flickUp(){
   const{i,p}=G.drag,o=G.b[i],dx=o.x-p.x,dy=o.y-p.y,pow=Math.min(Math.hypot(dx,dy)/PULL,1);
   G.drag=null;
   if(pow<.08)return;
-  shoot(o,Math.atan2(dy,dx),pow);G.state="roll";say("…");
+  send(i,Math.atan2(dy,dx),pow);
 }
 function tick(){
-  if(!G)return;snap(G.b);if(G.pause)return;
+  if(!G)return;
   G.bits=bitsTick(G.bits);
-  if(G.state=="over")return;
-  G.clock+=1/60;
-  if(G.clock>=300&&G.state=="aim")return finish();
-  if(G.state=="roll"){
-    const r=step(G.b),b=G.b[12];
-    G.trail.push([b.x,b.y]);if(G.trail.length>14||Math.hypot(b.vx,b.vy)<1)G.trail.shift();
-    if(r.goal>=0){
-      G.score[r.goal]++;G.state="goal";G.wait=130;G.next=1-r.goal;G.trail=[];
-      G.banner=r.goal?"THEY SCORE":"GOOOAL!";say(" ");burst();
-    }else if(!r.moving){G.trail=[];nextTurn(1-G.turn)}
-  }else if(G.state=="goal"){
-    netBall(G.b[12],W);if(--G.wait<=0){if(G.clock>=300)finish();else{G.b=formation();nextTurn(G.next)}}
-  }else if(G.turn&&!window.__TG_ONLINE_ROOM){
-    if(--G.wait<=0){
-      const m=think(),err=(Math.random()-.5)*2*G.mult[3]*3;
-      shoot(G.b[m.i],m.a+err,m.p);G.state="roll";say("Computer shoots");
-    }
-  }else{
-    const before=Math.ceil(G.t);G.t-=1/60;
-    if(G.t<=0)nextTurn(1-G.turn);else if(Math.ceil(G.t)!=before)say();
-  }
+  if(G.deadline)G.msg=(G.turn===G.me?"Your turn":"Opponent's turn")+" · "+Math.max(0,Math.ceil(G.deadline-Date.now()/1000))+"s";
 }
 function fdraw(){
   arenaOpen();
@@ -780,11 +627,11 @@ function fdraw(){
   }
   G.b.forEach((o,i)=>{
     if(o.s<0)return;
-    token(RX(o),RY(o),DR,o.s,G.clubs[o.s],FNUM[i%6],pname(G.clubs[o.s],o.s,i%6),G.state=="aim"&&o.s==G.turn,FX.on&&o.s==FX.s?Math.abs(Math.sin(FX.t*.22+i*1.3))*18:0);
+    token(RX(o),RY(o),DR,o.s,G.clubs[o.s],FNUM[i%6],pname(G.clubs[o.s],o.s,i%6),G.state=="aim"&&o.s==G.turn&&o.s==G.me,FX.on&&o.s==FX.s?Math.abs(Math.sin(FX.t*.22+i*1.3))*18:0);
   });
   const b=G.b[12];ballArt(RX(b),RY(b),BR);
   arenaClose(G.bits);
-  topbar(G.clubs,G.score,(()=>{const t=Math.max(0,Math.ceil(300-G.clock));return(t/60|0)+":"+String(t%60).padStart(2,"0")})(),Math.floor(G.stake*G.mult[0]*.9)+" at x"+G.mult[0]);
+  topbar(G.clubs,G.score,(()=>{const t=Math.max(0,Math.ceil(300-G.clock));return(t/60|0)+":"+String(t%60).padStart(2,"0")})(),"Online match");
   l.font="700 14px system-ui";l.fillStyle="#fff";l.fillText(G.msg,V.w/2,V.h-16);
   banner(G.banner);
   if(G.pause)pauseMenu();
@@ -796,7 +643,15 @@ function loop(now){
   al=Math.min(1,acc*.06);if(G)fdraw();
   requestAnimationFrame(loop);
 }
-lobby();requestAnimationFrame(loop);
+$("back").onclick=()=>{stopSearch();$("find").hidden=true;lobby()};
+let wasPriv=false;
+$("priv").onclick=()=>{wasPriv=true;start(null,true)};
+$("kick").addEventListener("click",()=>wasPriv=false);
+$("again").onclick=()=>start(null,wasPriv);
+$("joinBtn").onclick=()=>{const c=$("joinIn").value.trim();if(/^\d{8}$/.test(c))start(c);else $("net").textContent="A Game ID is 8 digits."};
+$("copy").onclick=()=>navigator.clipboard.writeText($("code").textContent).then(()=>$("copy").textContent="Copied",()=>$("copy").textContent="Press and hold the ID to copy");
+$("kick").disabled=$("joinBtn").disabled=$("priv").disabled=true;
+$("lobby").hidden=true;requestAnimationFrame(loop);
 </script>
 
-<script src="/static/online-bridge.js"></script></body></html>
+<script src="/static/flick-client.js"></script><script src="/static/online-bridge.js"></script></body></html>

@@ -165,6 +165,7 @@
 
   window.addEventListener('click', event => {
     if (!event.isTrusted || isUi(event.target) || event.target.closest?.('canvas')) return;
+    if (gameId === 'flick') return;
     if (gameId === 'pool') {
       if (event.target.closest?.('#snd')) return;
       consume(event);
@@ -184,6 +185,7 @@
     consume(event);
   }, true);
   window.addEventListener('pointerdown', event => {
+    if (gameId === 'flick') return;
     if (gameId === 'pool') {
       if (!event.isTrusted || isUi(event.target)) return;
       if (!poolTurn()) consume(event);
@@ -210,20 +212,26 @@
     dragTarget = null;
   }, true);
   window.addEventListener('keydown', event => {
+    if (gameId === 'flick') return;
     if (!event.isTrusted || isUi(event.target) || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
     if (!room || room.status !== 'started') { consume(event); return; }
     if (!relayEvent(event, 'keydown')) setStatus('Room connection unavailable');
     consume(event);
   }, true);
   document.addEventListener('input', event => {
+    if (gameId === 'flick') return;
     if (event.isTrusted && room?.status === 'started' && !isUi(event.target)) relayEvent(event, 'input');
   }, true);
   document.addEventListener('change', event => {
+    if (gameId === 'flick') return;
     if (event.isTrusted && room?.status === 'started' && !isUi(event.target)) relayEvent(event, 'change');
   }, true);
   window.addEventListener('tg-pool-shot-intent', event => {
     if (!poolTurn()) return;
     if (!sendAction({kind:'pool_shot', ...(event.detail || {})})) setStatus('Room connection unavailable');
+  });
+  window.addEventListener('tg-flick-shot-intent', event => {
+    if (!sendAction({kind:'flick_shot', ...(event.detail || {})})) setStatus('Room connection unavailable');
   });
   window.addEventListener('tg-pool-place-intent', event => {
     if (!poolTurn()) return;

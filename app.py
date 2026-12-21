@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from storage import RoomStore
 import pool_engine
+import flick_engine
 
 APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
@@ -53,7 +54,7 @@ GAME_COLORS = {"kangaroo":"#f5b83d","royal":"#e9a83c","skyline":"#55e8ff","zone"
 ONLINE_READY = set(GAME_CONFIG)
 # A game is eligible for wallet stakes only after every move and result is
 # checked by the server. The other games keep free rooms until that work lands.
-MONEY_READY = {"xo", "pool"}
+MONEY_READY = {"xo", "pool", "flick"}
 ROOM_FEE_RATE = Decimal("0.10")
 ROOM_WAIT_TTL_SECONDS = 2 * 60
 XO_TURN_TIMEOUT_SECONDS = 20
@@ -180,6 +181,22 @@ async def expire_waiting_rooms():
                         asyncio.create_task(run_pool_shot(room))
                 else:
                     await expire_pool_turn(room, now)
+            elif room.status == "started" and room.game_id == "flick":
+                async with room.input_lock:
+                    state = room.state
+                    if isinstance(state, dict) and state.get("status") == "playing" and now >= state["turn_deadline"]:
+                        try:
+                            result = dict(state)
+                            side = 1-state["turn"]
+                            result.update(turn=side, turn_player_id=state["players"][side]["id"],
+                                          turn_deadline=now+flick_engine.TURN_SECONDS,
+                                          sequence=state["sequence"]+1,
+                                          animation=dict(index=-1, angle=0, power=0, frames=0, goal=-1))
+                            room.state = result
+                            await persist_room(room)
+                            await broadcast(room, {"type": "game_state", "state": result})
+                        except Exception:
+                            room.state = state
             if room.status == "waiting" and now - room.created_at >= ROOM_WAIT_TTL_SECONDS:
                 async with room.input_lock:
                     if room.status != "waiting" or time.time() - room.created_at < ROOM_WAIT_TTL_SECONDS:
@@ -743,6 +760,10 @@ async def start_room(code: str, request: Request):
             room.state = pool_engine.new_state(
                 [{"id": p.player_id, "name": p.name} for p in room.players[:2]], room.stake
             )
+        elif room.game_id == "flick":
+            room.state = flick_engine.new_state(
+                [{"id": p.player_id, "name": p.name} for p in room.players[:2]], room.option
+            )
         try:
             await persist_room(room)
         except Exception:
@@ -750,7 +771,7 @@ async def start_room(code: str, request: Request):
             room.state = None
             raise
     await broadcast(room, {"type": "room_started", "room": room_view(room)})
-    if room.game_id in {"xo", "pool"}:
+    if room.game_id in {"xo", "pool", "flick"}:
         await broadcast(room, {"type": "game_state", "state": room.state})
     return room_view(room)
 
@@ -791,6 +812,21 @@ async def leave_room(code: str, request: Request):
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
     user = actor(request)
+    if room.game_id == "flick" and room.status == "started":
+        async with room.input_lock:
+            if room.status != "started" or not any(p.player_id == user["id"] for p in room.players):
+                raise HTTPException(status_code=403, detail="You are not an active player.")
+            winner = next(p for p in room.players if p.player_id != user["id"])
+            state = dict(room.state or {}, status="done", winner_id=winner.player_id, turn_deadline=None)
+            if room.escrowed:
+                state["settlement"] = await require_store().settle_wagered_room(
+                    room.code, winner.player_id, state, ROOM_FEE_RATE)
+            room.state, room.status = state, "finished"
+            if not room.escrowed:
+                await persist_room(room)
+        await broadcast(room, {"type": "game_state", "state": state})
+        await broadcast(room, {"type": "room", "room": room_view(room)})
+        return {"finished": room.code}
     async with room.input_lock:
         if room.status != "waiting":
             raise HTTPException(status_code=409, detail="Started matches cannot be left from the waiting room.")
@@ -873,7 +909,31 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
                 if room.status != "started":
                     continue
                 action = message.get("action")
-                if room.game_id == "pool" and isinstance(action, dict) and action.get("kind") == "pool_place":
+                if room.game_id == "flick" and isinstance(action, dict) and action.get("kind") == "flick_shot":
+                    async with room.input_lock:
+                        before = room.state
+                        if not isinstance(before, dict):
+                            continue
+                        try:
+                            state = flick_engine.shot(before, player.player_id, action.get("index"),
+                                                      action.get("angle"), action.get("power"))
+                            if state["status"] == "done":
+                                if room.escrowed:
+                                    state["settlement"] = await require_store().settle_wagered_room(
+                                        room.code, state["winner_id"], state, ROOM_FEE_RATE)
+                                room.status = "finished"
+                            room.state = state
+                            if not room.escrowed or room.status != "finished":
+                                await persist_room(room)
+                        except Exception as exc:
+                            room.state = before
+                            room.status = "started"
+                            await websocket.send_json({"type": "error", "message": str(exc)[:180]})
+                            continue
+                    await broadcast(room, {"type": "game_state", "state": state})
+                    if room.status == "finished":
+                        await broadcast(room, {"type": "room", "room": room_view(room)})
+                elif room.game_id == "pool" and isinstance(action, dict) and action.get("kind") == "pool_place":
                     async with room.input_lock:
                         state = room.state
                         if not isinstance(state, dict) or state.get("status") != "playing" or state.get("turn_player_id") != player.player_id or not state.get("placing"):
