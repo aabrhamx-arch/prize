@@ -138,7 +138,7 @@ class RoomStore:
                     exists = await (await connection.execute(
                         "SELECT 1 FROM members WHERE telegram_id=%s", (room["host_id"],)
                     )).fetchone()
-                    raise ValueError("Not enough available wallet balance." if exists else "Wallet member was not found.")
+                    raise ValueError("Not have enough money." if exists else "Wallet member was not found.")
                 await connection.execute(
                     """INSERT INTO game_rooms (
                            code, game_id, host_id, mode, stake, option, is_private,
@@ -179,7 +179,7 @@ class RoomStore:
                     exists = await (await connection.execute(
                         "SELECT 1 FROM members WHERE telegram_id=%s", (telegram_id,)
                     )).fetchone()
-                    raise ValueError("Not enough available wallet balance." if exists else "Wallet member was not found.")
+                    raise ValueError("Not have enough money." if exists else "Wallet member was not found.")
                 await connection.execute(
                     "UPDATE game_rooms SET players=players || %s::jsonb WHERE code=%s",
                     (json.dumps([player]), code),
@@ -573,7 +573,7 @@ class RoomStore:
                         (amount, amount, phone[:24], telegram_id, amount),
                     )).fetchone()
                     if not row:
-                        raise ValueError("Not enough available balance.")
+                        raise ValueError("Not have enough money.")
                 if reference:
                     duplicate = await (await connection.execute("SELECT 1 FROM payment_requests WHERE reference=%s", (reference,))).fetchone()
                     if duplicate:
