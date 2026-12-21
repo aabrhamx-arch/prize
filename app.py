@@ -482,6 +482,7 @@ class WalletRequest(BaseModel):
     amount: Decimal = Field(gt=0, le=Decimal("10000000"))
     reference: str = Field(default="", max_length=160)
     phone: str = Field(default="", max_length=24)
+    destination_id: str = Field(default="", max_length=100)
 
 
 class PaymentDecision(BaseModel):
@@ -644,7 +645,7 @@ async def member_profile(request: Request):
 @app.get("/api/public/payment-settings")
 async def public_payment_settings():
     destination = await require_store().deposit_destination()
-    return {k: destination[k] for k in ("telebirr_name", "telebirr_number")}
+    return {k: destination[k] for k in ("telebirr_name", "telebirr_number", "destination_id")}
 
 
 @app.get("/api/public/ads")
@@ -663,9 +664,10 @@ async def request_deposit(data: WalletRequest, request: Request):
     if data.amount < Decimal("50"):
         raise HTTPException(status_code=400, detail="The minimum deposit is Br 50.")
     store = require_store()
-    destination = await store.deposit_destination()
-    if not destination["partner_id"]:
-        raise HTTPException(status_code=409, detail="No deposit partner has configured a TeleBirr account.")
+    accounts = await store.payment_accounts()
+    destination = next((a for a in accounts if a["destination_id"] == data.destination_id), None)
+    if not destination:
+        raise HTTPException(status_code=409, detail="The displayed TeleBirr account is unavailable. Reopen Deposit for a new account.")
     await store.ensure_member(user["id"], user["name"], user.get("username", ""))
     try:
         return await store.create_payment(user["id"], "deposit", data.amount.quantize(Decimal("0.01")), reference=data.reference.strip(), destination=destination)
@@ -1200,7 +1202,8 @@ async def owner_ledger(request: Request, offset: int = 0, limit: int = 400, peri
 @app.get("/api/owner/payment-settings")
 async def owner_get_payment_settings(request: Request):
     is_owner(request)
-    return await require_store().payment_settings()
+    store = require_store()
+    return {**await store.payment_settings(), "accounts": await store.payment_accounts(None)}
 
 
 @app.put("/api/owner/payment-settings")

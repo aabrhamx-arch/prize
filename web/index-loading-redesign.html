@@ -465,7 +465,17 @@ const views = {
     <div class="acts"><button class="go" data-send="withdraw">Send</button>${back}</div>`,
   faq: `<h3>❓ FAQ</h3>` + faqs.map(f => `<button class="q">${f[0]}<span>${f[1]}</span></button>`).join(""),
 };
-function showTab(t) { panel.hidden = !t; panel.innerHTML = views[t] || ""; }
+function showTab(t) {
+  panel.hidden = !t; panel.innerHTML = views[t] || "";
+  if(t==="deposit") {
+    panel.querySelectorAll(".acct b,.acct strong").forEach(el=>el.textContent="Loading…");
+    loadPaymentSettings().then(()=>{
+      if(!panel.querySelector(".acct"))return;
+      panel.querySelector(".acct b").textContent=PAY_NAME();
+      panel.querySelector(".acct strong").textContent=PAY_NUMBER();
+    });
+  }
+}
 function openChat(t) {
   page.style.top = document.querySelector("header").offsetHeight + "px";
   page.hidden = false; document.body.style.overflow = "hidden"; showTab(t);
@@ -476,7 +486,7 @@ tg?.BackButton?.onClick(closeChat);
 let sending = false;
 async function send(type, data) {
   if (sending) return false;
-  if (type === "deposit") { try { await apiRequest("/api/wallet/deposits","POST",{amount:Number(data.amount),reference:data.text});await loadBalance();return true } catch(e){toast(e.message);return false} }
+  if (type === "deposit") { try { await apiRequest("/api/wallet/deposits","POST",{amount:Number(data.amount),reference:data.text,destination_id:paymentSettings.destination_id||""});await loadBalance();return true } catch(e){toast(e.message);return false} }
   if (type === "withdraw") { try { await apiRequest("/api/wallet/withdrawals","POST",{amount:Number(data.amount),phone:data.phone||""});await loadBalance();return true } catch(e){toast(e.message);return false} }
   if (!CHAT_URL) { toast("Support chat is not connected"); return false; }
   const f = new FormData();
@@ -574,6 +584,13 @@ function openPage(k) {
   $("ptitle").textContent = title;
   $("pbadge").textContent = badge; $("pbadge").hidden = !badge;
   $("pbody").innerHTML = body();
+  if(k==="deposit") {
+    $("pbody").querySelectorAll("b, input[readonly]").forEach(el=>{if(el.tagName==="B")el.textContent="Loading…";else el.value="Loading…"});
+    loadPaymentSettings().then(()=>{
+      const name=$("pbody").querySelector("b"), number=$("pbody").querySelector("input[readonly]");
+      if(name&&number){name.textContent=PAY_NAME();number.value=PAY_NUMBER()}
+    });
+  }
   showBalance();
   sub_.style.top = document.querySelector("header").offsetHeight + "px";
   sub_.hidden = false; document.body.style.overflow = "hidden";

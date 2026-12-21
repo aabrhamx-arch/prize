@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import random
 from pathlib import Path
 from typing import Any
 from decimal import Decimal
@@ -519,15 +520,23 @@ class RoomStore:
         return {"telebirr_name": name, "telebirr_number": number}
 
     async def deposit_destination(self, role: str = "payment_approver") -> dict[str, str]:
+        accounts = await self.payment_accounts(role)
+        return random.SystemRandom().choice(accounts) if accounts else {"partner_id": "", "destination_id": "", "telebirr_name": "", "telebirr_number": ""}
+
+    async def payment_accounts(self, role: str | None = "payment_approver") -> list[dict[str, str]]:
+        owner = await self.payment_settings()
+        accounts = []
+        if role == "payment_approver" and owner["telebirr_name"] and owner["telebirr_number"]:
+            accounts.append({**owner, "partner_id": "", "destination_id": "owner", "source": "Owner"})
         async with self.pool.connection() as connection:
-            row = await (await connection.execute(
-                """SELECT telegram_id, telebirr_name, telebirr_number FROM owner_partners
-                   WHERE role=%s AND telebirr_name<>'' AND telebirr_number<>''
-                   ORDER BY telegram_id LIMIT 1""", (role,)
-            )).fetchone()
-        if row:
-            return {"partner_id": row[0], "telebirr_name": row[1], "telebirr_number": row[2]}
-        return {**await self.payment_settings(), "partner_id": ""}
+            rows = await (await connection.execute(
+                """SELECT telegram_id, display_name, telebirr_name, telebirr_number, role FROM owner_partners
+                   WHERE (%s::text IS NULL OR role=%s) AND telebirr_name<>'' AND telebirr_number<>''
+                   ORDER BY display_name, telegram_id""", (role, role)
+            )).fetchall()
+        accounts.extend({"partner_id": r[0], "destination_id": "partner:" + r[0], "source": r[1],
+                         "telebirr_name": r[2], "telebirr_number": r[3], "role": r[4]} for r in rows)
+        return accounts
 
     async def skyline_crash_edge(self) -> Decimal:
         async with self.pool.connection() as connection:
