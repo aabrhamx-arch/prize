@@ -30,6 +30,7 @@ class RoomStore:
             min_size=1,
             max_size=6,
             open=False,
+            check=AsyncConnectionPool.check_connection,
             kwargs={"autocommit": True},
         )
 
@@ -475,13 +476,36 @@ class RoomStore:
 
     async def set_game_control(self, game_id: str, enabled: bool, message: str) -> None:
         async with self.pool.connection() as connection:
-            key_column = await self._game_control_key_column(connection)
-            await connection.execute(
-                f"""INSERT INTO game_controls ({key_column}, enabled, maintenance_message) VALUES (%s,%s,%s)
-                   ON CONFLICT ({key_column}) DO UPDATE SET enabled=EXCLUDED.enabled,
-                   maintenance_message=EXCLUDED.maintenance_message, updated_at=now()""",
-                (game_id, enabled, message[:240]),
-            )
+            async with connection.transaction():
+                await connection.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("game-control:" + game_id,))
+                columns = await (await connection.execute(
+                    """SELECT column_name FROM information_schema.columns WHERE table_schema='public'
+                       AND table_name='game_controls' AND column_name IN ('game_id','game_key')"""
+                )).fetchall()
+                names = {r[0] for r in columns}
+                key = "game_id" if "game_id" in names else "game_key"
+                if names == {"game_id", "game_key"}:
+                    updated = await connection.execute(
+                        """UPDATE game_controls SET game_id=%s, enabled=%s, maintenance_message=%s, updated_at=now()
+                           WHERE game_id=%s OR game_key=%s""",
+                        (game_id, enabled, message[:240], game_id, game_id),
+                    )
+                else:
+                    updated = await connection.execute(
+                        f"UPDATE game_controls SET enabled=%s, maintenance_message=%s, updated_at=now() WHERE {key}=%s",
+                        (enabled, message[:240], game_id),
+                    )
+                if updated.rowcount == 0:
+                    if names == {"game_id", "game_key"}:
+                        await connection.execute(
+                            "INSERT INTO game_controls (game_id, game_key, enabled, maintenance_message) VALUES (%s,%s,%s,%s)",
+                            (game_id, game_id, enabled, message[:240]),
+                        )
+                    else:
+                        await connection.execute(
+                            f"INSERT INTO game_controls ({key}, enabled, maintenance_message) VALUES (%s,%s,%s)",
+                            (game_id, enabled, message[:240]),
+                        )
 
     async def payment_settings(self) -> dict[str, str]:
         async with self.pool.connection() as connection:
@@ -723,10 +747,10 @@ class RoomStore:
                    LEFT JOIN owner_partners actor_partner ON actor_partner.telegram_id=l.actor_id
                    WHERE (%s::text IS NULL OR l.telegram_id=%s)
                      AND (%s::text='all' OR l.created_at >= CASE %s::text
-                           WHEN 'day' THEN date_trunc('day', now())
-                           WHEN 'week' THEN date_trunc('week', now())
-                           WHEN 'month' THEN date_trunc('month', now())
-                           WHEN 'year' THEN date_trunc('year', now())
+                           WHEN 'day' THEN date_trunc('day', now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa'
+                           WHEN 'week' THEN date_trunc('week', now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa'
+                           WHEN 'month' THEN date_trunc('month', now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa'
+                           WHEN 'year' THEN date_trunc('year', now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa'
                            ELSE '-infinity'::timestamptz END)
                    ORDER BY l.created_at DESC LIMIT %s OFFSET %s""",
                 (telegram_id, telegram_id, period, period, limit, max(0, offset))
@@ -742,3 +766,46 @@ class RoomStore:
                           (SELECT COALESCE(sum(balance),0) FROM members)"""
             )).fetchone()
         return {"members": row[0], "pending_requests": row[1], "service_fees": float(row[2]), "wallet_balances": float(row[3])}
+
+    async def owner_financial_report(self, period: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
+        # Reporting periods follow Ethiopia time, with Monday as the start of the week.
+        unit = {"day": "day", "week": "week", "month": "month", "year": "year"}.get(period)
+        async with self.pool.connection() as connection:
+            bounds = await (await connection.execute(
+                """SELECT CASE WHEN %s::text IS NULL THEN '1970-01-01'::timestamptz ELSE
+                   date_trunc(%s::text, now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa' END""",
+                (unit, unit),
+            )).fetchone()
+            start = bounds[0]
+            payments = await (await connection.execute(
+                """SELECT kind, COALESCE(sum(amount),0), count(*) FROM payment_requests
+                   WHERE status='approved' AND reviewed_at >= %s GROUP BY kind""", (start,)
+            )).fetchall()
+            games = await (await connection.execute(
+                """SELECT game_id, count(*), COALESCE(sum(pot),0), COALESCE(sum(fee),0)
+                   FROM game_settlements WHERE settled_at >= %s AND result='win' GROUP BY game_id ORDER BY game_id""", (start,)
+            )).fetchall()
+            ledger_fee = await (await connection.execute(
+                """SELECT COALESCE(sum(fee_amount),0) FROM wallet_ledger WHERE created_at >= %s""", (start,)
+            )).fetchone()
+            rows = await (await connection.execute(
+                """SELECT room_code, game_id, winner_id, pot, fee, payout, result, settled_at
+                   FROM game_settlements WHERE settled_at >= %s ORDER BY settled_at DESC, room_code DESC
+                   LIMIT %s OFFSET %s""", (start, limit, offset)
+            )).fetchall()
+        payment_totals = {r[0]: {"amount": float(r[1]), "count": r[2]} for r in payments}
+        game_totals = [{"game_id": r[0], "matches": r[1], "pot": float(r[2]), "commission": float(r[3])} for r in games]
+        recorded_fees = sum(Decimal(str(r[3])) for r in games)
+        legacy_fees = max(Decimal("0"), Decimal(str(ledger_fee[0])) - recorded_fees)
+        if legacy_fees:
+            game_totals.append({"game_id": "unattributed", "matches": 0, "pot": 0, "commission": float(legacy_fees)})
+        return {
+            "deposits": payment_totals.get("deposit", {}).get("amount", 0),
+            "withdrawals": payment_totals.get("withdraw", {}).get("amount", 0),
+            "commission": sum(g["commission"] for g in game_totals),
+            "games": game_totals,
+            "matches": [{"room": r[0], "game_id": r[1], "winner_id": r[2], "pot": float(r[3]),
+                         "commission": float(r[4]), "payout": float(r[5]), "result": r[6],
+                         "created_at": r[7].timestamp()} for r in rows],
+            "more": len(rows) == limit,
+        }

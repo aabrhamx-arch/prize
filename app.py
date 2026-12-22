@@ -1199,6 +1199,19 @@ async def owner_ledger(request: Request, offset: int = 0, limit: int = 400, peri
     return {"items": items, "offset": max(0, offset), "limit": limit, "more": len(items) == limit}
 
 
+@app.get("/api/owner/financial-report")
+async def owner_financial_report(request: Request, period: str = "day", offset: int = 0):
+    is_owner(request)
+    if period not in {"day", "week", "month", "year", "all"}:
+        raise HTTPException(status_code=400, detail="Choose a valid reporting period.")
+    report = await require_store().owner_financial_report(period, max(0, offset))
+    for game in report["games"]:
+        game["name"] = GAME_CONFIG.get(game["game_id"], {}).get("name", "Unattributed historical fees" if game["game_id"] == "unattributed" else game["game_id"])
+    for match in report["matches"]:
+        match["game_name"] = GAME_CONFIG.get(match["game_id"], {}).get("name", match["game_id"])
+    return report
+
+
 @app.get("/api/owner/payment-settings")
 async def owner_get_payment_settings(request: Request):
     is_owner(request)
