@@ -1237,10 +1237,26 @@ async def owner_get_payment_settings(request: Request):
 @app.put("/api/owner/payment-settings")
 async def owner_update_payment_settings(data: TelebirrInput, request: Request):
     is_owner(request)
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Enter the TeleBirr account holder name.")
     number = "".join(c for c in data.number if c.isdigit() or c == "+")
     if len(number) < 6 or number.count("+") > 1 or ("+" in number and not number.startswith("+")):
         raise HTTPException(status_code=400, detail="Enter a valid TeleBirr number.")
-    return await require_store().set_payment_settings(data.name.strip(), number)
+    try:
+        return await require_store().set_payment_settings(name, number)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@app.delete("/api/owner/payment-accounts/{account_id}")
+async def owner_delete_payment_account(account_id: int, request: Request):
+    is_owner(request)
+    try:
+        await require_store().delete_payment_account(account_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return {"ok": True}
 
 
 @app.get("/api/owner/games")
