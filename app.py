@@ -37,6 +37,7 @@ BOT_USERNAME = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
 WEBAPP_URL = next((value.strip().rstrip("/") for value in (
     os.getenv("WEBAPP_URL", ""), os.getenv("PUBLIC_APP_URL", ""), os.getenv("RENDER_EXTERNAL_URL", "")
 ) if value.strip().lower().startswith("https://")), "")
+BOT_WEBHOOK_READY = False
 APP_ENV = os.getenv("APP_ENV", "production").lower()
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
@@ -195,7 +196,7 @@ async def persist_room(room: Room) -> None:
 
 @app.on_event("startup")
 async def initialize_room_database():
-    global room_cleanup_task, BOT_USERNAME
+    global room_cleanup_task, BOT_USERNAME, BOT_WEBHOOK_READY
     if room_store:
         await room_store.connect()
         for saved in await room_store.load_rooms():
@@ -221,6 +222,7 @@ async def initialize_room_database():
             configured_username = await configure_bot(BOT_TOKEN, WEBAPP_URL)
             if configured_username:
                 BOT_USERNAME = configured_username
+            BOT_WEBHOOK_READY = True
         except Exception as exc:
             logging.getLogger("telegram_bot").warning(
                 "Could not configure Telegram bot integration (%s).", type(exc).__name__
@@ -668,7 +670,7 @@ async def public_ads():
 
 @app.get("/api/public/bot-config")
 def public_bot_config():
-    return {"username": BOT_USERNAME}
+    return {"username": BOT_USERNAME, "webhook_ready": BOT_WEBHOOK_READY}
 
 
 @app.post("/api/telegram/webhook")
