@@ -24,14 +24,19 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from storage import RoomStore
+from telegram_bot import configure_bot, handle_update as handle_telegram_update, webhook_secret
 import pool_engine
 import flick_engine
 
 APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
 load_dotenv(APP_DIR / ".env")
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("BOT_TOKEN") or "").strip()
 OWNER_ID = os.getenv("OWNER_TELEGRAM_ID", "").strip()
+BOT_USERNAME = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
+WEBAPP_URL = next((value.strip().rstrip("/") for value in (
+    os.getenv("WEBAPP_URL", ""), os.getenv("PUBLIC_APP_URL", ""), os.getenv("RENDER_EXTERNAL_URL", "")
+) if value.strip().lower().startswith("https://")), "")
 APP_ENV = os.getenv("APP_ENV", "production").lower()
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
@@ -190,29 +195,36 @@ async def persist_room(room: Room) -> None:
 
 @app.on_event("startup")
 async def initialize_room_database():
-    global room_cleanup_task
-    if not room_store:
-        room_cleanup_task = asyncio.create_task(expire_waiting_rooms())
-        return
-    await room_store.connect()
-    for saved in await room_store.load_rooms():
-        room = Room(
-            code=saved["code"],
-            game_id=saved["game_id"],
-            host_id=saved["host_id"],
-            mode=saved["mode"],
-            stake=saved["stake"],
-            option=saved["option"],
-            private=saved["private"],
-            max_players=saved["max_players"],
-            created_at=saved["created_at"],
-            status=saved["status"],
-            players=[Player(**player) for player in saved["players"]],
-            state=saved["state"],
-            escrowed=saved.get("escrowed", False),
-        )
-        rooms[room.code] = room
+    global room_cleanup_task, BOT_USERNAME
+    if room_store:
+        await room_store.connect()
+        for saved in await room_store.load_rooms():
+            room = Room(
+                code=saved["code"],
+                game_id=saved["game_id"],
+                host_id=saved["host_id"],
+                mode=saved["mode"],
+                stake=saved["stake"],
+                option=saved["option"],
+                private=saved["private"],
+                max_players=saved["max_players"],
+                created_at=saved["created_at"],
+                status=saved["status"],
+                players=[Player(**player) for player in saved["players"]],
+                state=saved["state"],
+                escrowed=saved.get("escrowed", False),
+            )
+            rooms[room.code] = room
     room_cleanup_task = asyncio.create_task(expire_waiting_rooms())
+    if BOT_TOKEN and WEBAPP_URL:
+        try:
+            configured_username = await configure_bot(BOT_TOKEN, WEBAPP_URL)
+            if configured_username:
+                BOT_USERNAME = configured_username
+        except Exception as exc:
+            logging.getLogger("telegram_bot").warning(
+                "Could not configure Telegram bot integration (%s).", type(exc).__name__
+            )
 
 
 @app.on_event("shutdown")
@@ -652,6 +664,36 @@ async def public_payment_settings():
 @app.get("/api/public/ads")
 async def public_ads():
     return await require_store().list_ads(active_only=True)
+
+
+@app.get("/api/public/bot-config")
+def public_bot_config():
+    return {"username": BOT_USERNAME}
+
+
+@app.post("/api/telegram/webhook")
+async def telegram_webhook(
+    request: Request,
+    telegram_secret: str = Header(default="", alias="X-Telegram-Bot-Api-Secret-Token"),
+):
+    if not BOT_TOKEN or not WEBAPP_URL:
+        raise HTTPException(status_code=503, detail="Telegram bot integration is not configured.")
+    if not hmac.compare_digest(telegram_secret, webhook_secret(BOT_TOKEN)):
+        raise HTTPException(status_code=403, detail="Invalid Telegram webhook signature.")
+    try:
+        update = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid Telegram update.")
+    if not isinstance(update, dict):
+        raise HTTPException(status_code=400, detail="Invalid Telegram update.")
+    try:
+        await handle_telegram_update(update, BOT_TOKEN, WEBAPP_URL, OWNER_ID, room_store)
+    except Exception as exc:
+        logging.getLogger("telegram_bot").warning(
+            "Telegram bot update failed (%s).", type(exc).__name__
+        )
+        raise HTTPException(status_code=500, detail="Telegram update could not be processed.")
+    return {"ok": True}
 
 
 @app.post("/api/wallet/deposits")

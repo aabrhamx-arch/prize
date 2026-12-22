@@ -537,13 +537,14 @@ $("file").onchange = async e => {
 };
 
 // APP SETTINGS
-const BOT_USERNAME = "YourBot";   // your bot username, without @
+let BOT_USERNAME = "";
+apiRequest("/api/public/bot-config").then(config => { BOT_USERNAME = String(config.username || "").replace(/^@/, ""); }).catch(() => {});
 const MIN_DEPOSIT = 50, MIN_WITHDRAW = 100;
 const BONUS_TEXT = "";            // e.g. "🎁 First deposit bonus 25%". Empty = hidden
 const REFERRAL_TEXT = "Invite your friends with your personal link.";
 const TERMS_TEXT = "Write your terms and conditions here.";
 const user = tg?.initDataUnsafe?.user;
-const refLink = () => `https://t.me/${BOT_USERNAME}?start=${user?.id || ""}`;
+const refLink = () => BOT_USERNAME ? `https://t.me/${BOT_USERNAME}?start=${user?.id || ""}` : location.origin;
   if (user) {
   $("uname").textContent = user.username || user.first_name;
   $("uid").textContent = "ID " + user.id;
@@ -551,6 +552,10 @@ const refLink = () => `https://t.me/${BOT_USERNAME}?start=${user?.id || ""}`;
   if (user.photo_url) { $("ava").textContent = ""; $("ava").style.backgroundImage = `url(${JSON.stringify(user.photo_url)})`; }
 }
 const pages = {
+  balance: ["Balance", "AB Prize wallet", () => `<div class="card"><div class="ttl">💰 Balance</div>
+    <div class="note" style="display:flex;justify-content:space-between">Available balance<b>Br ${balance === null ? "—" : balance.toLocaleString("en-US", {maximumFractionDigits:2})}</b></div>
+    <div class="note" style="display:flex;justify-content:space-between">Locked in games<b>Br ${Number(memberProfile?.locked || 0).toLocaleString("en-US", {maximumFractionDigits:2})}</b></div>
+    <button class="sm gold big" data-page="deposit">💳 Deposit</button><button class="sm on big" data-page="withdraw">💸 Withdraw</button></div>`],
   deposit: ["Deposit", "TeleBirr", () => `<div class="card"><div class="ttl">💳 Deposit</div>
     ${BONUS_TEXT ? `<div class="note bonus">${BONUS_TEXT}</div>` : ""}
     <label>Account name</label><b>${PAY_NAME()}</b>
@@ -692,6 +697,14 @@ document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => {
 });
 new MutationObserver(applyView).observe(grid, { subtree: true, childList: true, characterData: true });
 applyView(); // apply hidden games right away on first load
+const botAction = new URLSearchParams(location.search).get("action");
+if (["balance", "deposit", "withdraw"].includes(botAction)) {
+  setTimeout(() => loadBalance().finally(() => openPage(botAction)), 250);
+} else if (botAction === "support") {
+  setTimeout(() => openChat("faq"), 250);
+} else if (botAction === "play") {
+  setTimeout(() => document.getElementById("grid")?.scrollIntoView({behavior:"smooth", block:"start"}), 250);
+}
 </script>
 </body>
 </html>

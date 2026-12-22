@@ -8,9 +8,9 @@ This project uses Python to serve the Telegram Web App, game rooms, persistent m
 2. Double-click `start-local.bat`. It creates a virtual environment, installs the required packages, and starts the site.
 3. Open `http://127.0.0.1:8000` to preview it. Stop the server with Ctrl+C in its window.
 
-For Telegram, copy `.env.example` to `.env`, set `TELEGRAM_BOT_TOKEN` and `OWNER_TELEGRAM_ID`, set `APP_ENV=production`, and deploy this server over HTTPS. Set `DATABASE_URL` to a PostgreSQL connection URL for rooms, wallets, members, payment requests, advertisements, partner permissions, and game controls. The server applies SQL files in `migrations/` at startup. The Telegram Web App cannot open from a local `file://` URL.
+For Telegram, copy `.env.example` to `.env`, set `TELEGRAM_BOT_TOKEN` (or `BOT_TOKEN`), `OWNER_TELEGRAM_ID`, and `DATABASE_URL`, set `APP_ENV=production`, and deploy this server over HTTPS. Set `WEBAPP_URL` to the public HTTPS site URL; Render's `RENDER_EXTERNAL_URL` is used when `WEBAPP_URL` is empty. At startup, the server registers the Telegram webhook and Play menu button without logging the bot token. The server applies SQL files in `migrations/` at startup. The Telegram Web App cannot open from a local `file://` URL.
 
-This package serves the site and its Telegram Web App API. Point the existing bot's Web App button/menu to the deployed HTTPS URL; this folder does not include the bot's command/message handler source.
+The Telegram bot handler is part of this server. Its Telegram chat keyboard provides Play, Deposit, Withdraw, Balance, Contact Us, and More. Wallet actions use the same PostgreSQL member and payment records as the web app; deposits choose a saved owner or payment-partner TeleBirr account, and withdrawals are assigned to a configured withdrawal partner. Owners and partners receive dashboard buttons instead of player actions. The More menu also stores the user's English/Amharic preference in PostgreSQL.
 
 ## Owner, partner, and wallet controls
 

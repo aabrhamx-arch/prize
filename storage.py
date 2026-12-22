@@ -451,6 +451,22 @@ class RoomStore:
             row = await (await connection.execute("SELECT role FROM owner_partners WHERE telegram_id=%s", (telegram_id,))).fetchone()
         return row[0] if row else None
 
+    async def bot_language(self, telegram_id: str) -> str:
+        async with self.pool.connection() as connection:
+            row = await (await connection.execute(
+                "SELECT language FROM telegram_bot_preferences WHERE telegram_id=%s", (telegram_id,)
+            )).fetchone()
+        return row[0] if row else "en"
+
+    async def set_bot_language(self, telegram_id: str, language: str) -> None:
+        language = "am" if language == "am" else "en"
+        async with self.pool.connection() as connection:
+            await connection.execute(
+                """INSERT INTO telegram_bot_preferences (telegram_id, language) VALUES (%s,%s)
+                   ON CONFLICT (telegram_id) DO UPDATE SET language=EXCLUDED.language, updated_at=now()""",
+                (telegram_id, language),
+            )
+
     async def delete_partner(self, telegram_id: str) -> None:
         async with self.pool.connection() as connection:
             await connection.execute("DELETE FROM owner_partners WHERE telegram_id=%s", (telegram_id,))
