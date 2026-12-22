@@ -1,8 +1,142 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Partner approvals · AB Prize</title><script src="https://telegram.org/js/telegram-web-app.js"></script><style>:root{color-scheme:dark;--bg:#080e17;--panel:#121e30;--line:#283a52;--text:#f4f7fb;--muted:#91a4bc;--lime:#c9f46b;--green:#54d6a0;--red:#f47b8b}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 90% 0,#193c32,transparent 35%),var(--bg);color:var(--text);font:14px/1.45 system-ui,Segoe UI,sans-serif;padding:18px}main{max-width:850px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between}.top h1{font-size:22px}.top a{color:var(--lime);text-decoration:none}.card{margin-top:16px;border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:17px}.muted{color:var(--muted);font-size:12px}.row{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid #ffffff12}.grow{flex:1;min-width:0}.row b{display:block}.btn{border:0;border-radius:10px;padding:9px 12px;background:#193d32;color:#9ff0c8;font-weight:800;cursor:pointer}.btn.reject{background:#3b222d;color:#ffb5be}.empty{text-align:center;color:var(--muted);padding:35px 10px}.status{color:#ffce75;min-height:24px}.pill{font-size:10px;border:1px solid var(--line);padding:3px 8px;border-radius:20px;color:var(--muted)}@media(max-width:520px){body{padding:12px}.row{align-items:flex-start;flex-wrap:wrap}.row .grow{flex-basis:70%}}</style></head><body><main><header class="top"><div><div class="muted">AB PRIZE · PARTNER SPACE</div><h1 id="title">Payment approvals</h1></div><a href="/">Member site ↗</a></header><section class="card"><h2>My TeleBirr account</h2><p class="muted">Members will see the assigned deposit account. Withdrawal requests are routed to the configured withdrawal partner.</p>
-<form id="accountForm" style="display:grid;gap:9px;margin-top:12px"><label>Account holder name<input id="accountName" required maxlength="80" style="display:block;width:100%;padding:10px"></label><label>TeleBirr number<input id="accountNumber" required minlength="6" maxlength="24" inputmode="tel" style="display:block;width:100%;padding:10px"></label><button class="btn" type="submit">Save my account</button></form><p id="accountStatus" class="muted" role="status"></p></section>
-<section class="card"><div class="muted" id="permission"></div><div class="status" id="status"></div><div id="requests"></div></section></main><script>
-const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand()}const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));function headers(){const h={'Content-Type':'application/json'};if(tg?.initData)h['X-Telegram-InitData']=tg.initData;else h['X-Player-ID']=localStorage.getItem('tg-game-player')||'';return h}async function api(url,method='GET',body){const r=await fetch(url,{method,headers:headers(),body:body?JSON.stringify(body):undefined});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.detail||'Request failed');return d}
-async function load(){try{const me=await api('/api/partner/me');if(document.activeElement!==$('#accountName')&&document.activeElement!==$('#accountNumber')){$('#accountName').value=me.telebirr_name||'';$('#accountNumber').value=me.telebirr_number||''}const kind=me.role==='payment_approver'?'deposit':'withdraw';$('#title').textContent=kind==='deposit'?'Deposit approvals':'Withdrawal approvals';$('#permission').textContent=`Signed in as ${me.name}. This account can approve ${kind==='deposit'?'deposit':'withdrawal'} requests only.`;const items=await api('/api/partner/requests');$('#requests').innerHTML=items.length?items.map(p=>`<div class="row"><div class="grow"><b>${kind==='deposit'?'Deposit':'Withdrawal'} · Br ${Number(p.amount).toLocaleString()} · ${esc(p.member_name)}</b><span class="muted">Telegram ID ${esc(p.telegram_id)} · ${kind==='deposit'?'TeleBirr reference: '+esc(p.reference||'—'):'Pay to: '+esc(p.phone||'—')} · ${new Date(p.created_at*1000).toLocaleString()}</span></div><span class="pill">Pending</span><button class="btn" data-id="${p.id}" data-approve="true">Approve</button><button class="btn reject" data-id="${p.id}" data-approve="false">Reject</button></div>`).join(''):'<div class="empty">No pending requests for your permission.</div>';document.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{try{await api('/api/partner/requests/'+b.dataset.id+'/decision','POST',{approve:b.dataset.approve==='true'});$('#status').textContent='Request reviewed.';await load()}catch(e){$('#status').textContent=e.message}})}catch(e){$('#status').textContent=e.message;$('#requests').innerHTML='<div class="empty">Partner access is required. Ask the owner to assign one approval permission to your Telegram account.</div>'}}
-$('#accountForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/partner/payment-settings','PUT',{name:$('#accountName').value,number:$('#accountNumber').value});$('#accountStatus').textContent='TeleBirr account saved.';await load()}catch(err){$('#accountStatus').textContent=err.message}};
-load();setInterval(load,15000);
-</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#123b42">
+  <title>Partner workspace · AB Prize</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/static/owner-workspace.css">
+  <style>
+    :root{--bg:#edf2f1;--surface:#fff;--ink:#172a30;--muted:#65777c;--line:#dbe5e2;--accent:#087d72;--accent-soft:#e5f5f1;--danger:#ad3d4d;--gold:#b47b1f}
+    body{background:radial-gradient(ellipse at 88% -8%,#c9e8df 0,transparent 34%),#edf2f1;color:var(--ink)}
+    .workspace{min-height:100vh}
+    .masthead{position:sticky;top:0;z-index:5;box-shadow:0 8px 24px #123b4214}
+    .brand .logo{border-radius:13px;background:#baf0db;color:#123b42;box-shadow:0 5px 13px #061d2c30}
+    .main-inner{max-width:1320px;padding-top:32px}
+    .page-heading{align-items:flex-end;margin-bottom:20px}
+    .page-heading h1{font-size:clamp(30px,4vw,44px);letter-spacing:-1.8px}
+    .page-heading p{max-width:650px;margin-top:5px}
+    .role-tag{background:#e5f5f1;color:#087d72;border-color:#b9e3d9}
+    .role-tag.withdraw{background:#fff4df;color:#916018;border-color:#ead8ad}
+    .stats{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:16px}
+    .stat{border-radius:13px;padding:15px 17px;box-shadow:0 4px 16px #233b3b08}
+    .stat:before{width:30px;height:4px}
+    .stat:nth-child(1):before{background:#087d72}.stat:nth-child(2):before{background:#d19a35}.stat:nth-child(3):before{background:#7091a3}
+    .stat small{letter-spacing:.8px}
+    .partner-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(290px,.75fr);align-items:start;gap:16px}
+    .card{border-radius:14px;box-shadow:0 5px 20px #233b3b08;padding:20px}
+    .card-head{margin-bottom:15px}
+    .queue-card{min-height:480px}
+    .queue-head{align-items:center}
+    .queue-title{display:flex;align-items:center;gap:11px}
+    .quick-icon{width:42px;height:42px;border-radius:12px;background:#e5f5f1;color:#087d72;display:grid;place-items:center;font-size:21px}
+    .queue-card .card-head p{margin-top:4px}
+    .live-pill{display:inline-flex;align-items:center;gap:7px;border:1px solid #bde4d8;background:#eefaf6;color:#087b63;border-radius:30px;padding:6px 10px;font-size:11px;font-weight:800;white-space:nowrap}
+    .live-dot{width:7px;height:7px;border-radius:50%;background:#20ae7b;box-shadow:0 0 0 4px #20ae7b20}
+    .queue-list{display:grid;gap:11px}
+    .request-item{border:1px solid var(--line);border-radius:12px;background:#fcfdfd;padding:15px;transition:border-color .16s,transform .16s,box-shadow .16s}
+    .request-item:hover{border-color:#9bcfc2;transform:translateY(-1px);box-shadow:0 8px 18px #183c3910}
+    .request-top{display:flex;align-items:center;gap:11px}
+    .request-icon{width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:12px;background:#e8f5f0;color:#167d67;font-size:20px}
+    .request-icon.withdraw{background:#fff3df;color:#a56b16}
+    .request-summary{flex:1;min-width:0}
+    .request-summary small,.detail small{display:block;color:var(--muted);font-size:10px;letter-spacing:.55px;text-transform:uppercase;font-weight:750}
+    .request-summary b{display:block;font-size:22px;line-height:1.2;letter-spacing:-.6px}
+    .tag.wait{background:#fff5df;border-color:#efdfb9;color:#946319}
+    .request-member{display:flex;align-items:center;gap:9px;margin:14px 0 12px;padding-top:12px;border-top:1px solid #e9efed;min-width:0}
+    .person-avatar{width:34px;height:34px;display:grid;place-items:center;flex:none;border-radius:50%;background:#e2edf2;color:#345d68;font-size:13px;font-weight:850}
+    .request-member b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+    .request-member small{display:block;color:var(--muted);font-size:11px}
+    .request-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+    .detail{min-width:0;border:1px solid #e5ecea;border-radius:9px;background:#f7faf9;padding:9px 10px}
+    .detail b{display:block;margin-top:2px;font-size:12px;overflow-wrap:anywhere}
+    .request-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:13px}
+    .request-actions .btn{min-width:102px}
+    .request-actions .btn.good{background:#e4f4ec;border-color:#b6dfc7;color:#1c704c}
+    .request-actions .btn.reject{background:#fff0f1;border-color:#e9c2c7;color:#a63343}
+    .request-actions .btn:disabled{opacity:.6;cursor:wait}
+    .account-card{position:sticky;top:94px}
+    .account-intro{margin:0 0 14px;color:var(--muted);font-size:13px}
+    .account-state{display:flex;align-items:center;gap:9px;margin:0 0 15px;padding:11px 12px;border:1px solid #bfe2d4;border-radius:10px;background:#eff9f4;color:#206847;font-size:12px;font-weight:750}
+    .account-state.paused{border-color:#ebd5aa;background:#fff7e7;color:#8d6218}
+    .account-state.unset{border-color:#dbe5e2;background:#f4f7f6;color:#627477}
+    .account-form{display:grid;gap:12px}
+    .account-form label{margin:0}
+    .field{margin-top:5px;border-radius:9px;padding:11px 12px;background:#fbfdfc}
+    .btn.full{width:100%;padding:11px 15px;border-radius:9px}
+    .status-line{min-height:18px;margin-top:9px;color:var(--muted);font-size:12px}
+    .empty{padding:36px 20px;border-radius:12px;background:linear-gradient(145deg,#f7fbfa,#f1f7f5);border:1px dashed #c8d9d4}
+    .empty-icon{width:47px;height:47px;margin:0 auto 11px;border-radius:14px;display:grid;place-items:center;background:#e5f4ef;color:#087d72;font-size:23px}
+    .empty b{display:block;color:var(--ink);margin-bottom:4px}
+    .empty p{max-width:370px;margin:0 auto;font-size:13px;line-height:1.55}
+    .access-state{border:1px solid #e6cd99;border-radius:11px;background:#fff7e8;color:#79540e;padding:12px 14px;margin:0 0 15px;font-size:13px}
+    .toast{top:max(12px,env(safe-area-inset-top));border-radius:10px;background:#123b42;box-shadow:0 10px 25px #102a2d30}
+    .toast.error{background:#9c3544}
+    .muted{color:var(--muted)}
+    @media(max-width:850px){.partner-layout{grid-template-columns:minmax(0,1.3fr) minmax(270px,.8fr)}.account-card{position:static}.card{padding:16px}}
+    @media(max-width:700px){.masthead{position:relative}.main-inner{padding:21px 12px 32px}.page-heading{align-items:flex-start;flex-direction:column;gap:9px}.page-heading h1{font-size:32px}.stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.stat{padding:11px 9px}.stat small{font-size:9px;letter-spacing:.25px}.stat b{font-size:19px}.partner-layout{grid-template-columns:1fr;gap:11px}.queue-card{min-height:0}.live-pill{font-size:10px;padding:5px 8px}.request-item{padding:12px}.request-actions .btn{flex:1;min-width:0}.card-head{gap:9px}}
+    @media(max-width:390px){.top-actions .member-link{display:none}.stats{grid-template-columns:1fr 1fr}.stat:last-child{grid-column:1/-1}.request-details{grid-template-columns:1fr}.queue-title{gap:8px}.quick-icon{width:36px;height:36px}}
+  </style>
+</head>
+<body>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="workspace">
+    <header class="masthead">
+      <a class="brand" href="/partner"><span class="logo">AB</span><span><b>AB Prize</b><small>Partner workspace</small></span></a>
+      <div class="top-actions">
+        <a class="btn secondary member-link" href="/">Member site ↗</a>
+        <button class="btn secondary" id="refresh" type="button" aria-label="Refresh partner workspace">↻ Refresh</button>
+        <span class="owner-chip"><span class="owner-avatar" id="partnerAvatar">P</span><span id="partnerChip">Partner</span></span>
+      </div>
+    </header>
+    <main class="main-inner">
+      <section class="page-heading">
+        <div><div class="eyebrow">AB PRIZE / PARTNER CENTER</div><h1 id="title">Payment approvals</h1><p id="subtitle">Review requests assigned to your approval role and keep your TeleBirr details up to date.</p></div>
+        <span class="tag role-tag" id="roleTag">Loading permission…</span>
+      </section>
+      <div class="access-state" id="accessState" hidden></div>
+      <section class="stats" id="stats" aria-label="Partner account summary"></section>
+      <div class="partner-layout">
+        <section class="card queue-card">
+          <div class="card-head queue-head">
+            <div class="queue-title"><span class="quick-icon" id="queueIcon">⇄</span><div><h3 id="queueHeading">Approval queue</h3><p id="queueDescription" class="intro">Requests assigned to your partner account.</p></div></div>
+            <span class="live-pill"><span class="live-dot"></span>Live queue</span>
+          </div>
+          <div id="requests" class="queue-list"><div class="loading">Loading your requests…</div></div>
+          <p class="status-line" id="status" role="status" aria-live="polite"></p>
+        </section>
+        <section class="card account-card">
+          <div class="card-head"><div><h3>My TeleBirr account</h3><p>Members use this account for deposits routed to you.</p></div></div>
+          <div class="account-state unset" id="accountState"><span>●</span><span>Checking account status…</span></div>
+          <p class="account-intro" id="accountIntro">Enter the name and TeleBirr number that members should see.</p>
+          <form class="account-form" id="accountForm">
+            <label>Account holder name<input class="field" id="accountName" required maxlength="80" autocomplete="name" placeholder="Name on TeleBirr"></label>
+            <label>TeleBirr number<input class="field" id="accountNumber" required minlength="6" maxlength="24" inputmode="tel" autocomplete="tel" placeholder="+251…"></label>
+            <button class="btn full" id="saveAccount" type="submit">Save TeleBirr account</button>
+          </form>
+          <p class="status-line" id="accountStatus" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+    </main>
+  </div>
+<script>
+const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand()}
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function headers(){const h={'Content-Type':'application/json'};if(tg?.initData)h['X-Telegram-InitData']=tg.initData;else h['X-Player-ID']=localStorage.getItem('tg-game-player')||'';return h}
+async function api(url,method='GET',body){const r=await fetch(url,{method,headers:headers(),body:body?JSON.stringify(body):undefined,cache:'no-store'});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.detail||`Request failed (HTTP ${r.status})`);return d}
+let profile=null,queue=[],busy=false,loaded=false,toastTimer=0;
+function toast(message,error=false){const el=$('#toast');el.textContent=message;el.classList.toggle('error',error);el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3000)}
+function money(value){return Number(value||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}
+function renderStats(){const count=queue.length,role=profile?.role==='payment_approver'?'Deposit partner':'Withdrawal partner',configured=!!(profile?.telebirr_name&&profile?.telebirr_number);$('#stats').innerHTML=`<div class="stat"><small>WAITING FOR REVIEW</small><b>${count.toLocaleString()}</b></div><div class="stat"><small>YOUR PERMISSION</small><b style="font-size:clamp(16px,2vw,23px)">${role}</b></div><div class="stat"><small>TELEBIRR ACCOUNT</small><b style="font-size:clamp(16px,2vw,23px)">${configured?'Saved':'Not set'}</b></div>`}
+function emptyQueue(){return `<div class="empty"><span class="empty-icon">✓</span><b>All caught up</b><p>No pending ${profile?.role==='payment_approver'?'deposit':'withdrawal'} requests are assigned to you right now. New requests will appear here automatically.</p></div>`}
+function requestCard(p){const deposit=profile?.role==='payment_approver',amount=money(p.amount),name=p.member_name||'Member',secondary=deposit?`TeleBirr reference`:`Withdrawal number`,value=deposit?(p.reference||'—'):(p.phone||'—'),created=p.created_at?new Date(Number(p.created_at)*1000).toLocaleString():'—',kind=deposit?'Deposit':'Withdrawal';return `<article class="request-item"><div class="request-top"><span class="request-icon ${deposit?'':'withdraw'}">${deposit?'↓':'↑'}</span><div class="request-summary"><small>${kind} request</small><b>Br ${amount}</b></div><span class="tag wait">Pending</span></div><div class="request-member"><span class="person-avatar">${esc(String(name).trim().charAt(0).toUpperCase()||'M')}</span><div class="grow"><b>${esc(name)}</b><small>Telegram ID ${esc(p.telegram_id||'—')} · ${esc(created)}</small></div></div><div class="request-details"><div class="detail"><small>${secondary}</small><b>${esc(value)}</b></div><div class="detail"><small>Request</small><b>#${esc(p.id)}</b></div></div><div class="request-actions"><button class="btn good" type="button" data-decision-id="${esc(p.id)}" data-approve="true">✓ Approve</button><button class="btn reject" type="button" data-decision-id="${esc(p.id)}" data-approve="false">Reject</button></div></article>`}
+function renderQueue(){const deposit=profile?.role==='payment_approver';$('#queueIcon').textContent=deposit?'↓':'↑';$('#queueHeading').textContent=deposit?'Deposit requests':'Withdrawal requests';$('#queueDescription').textContent=deposit?'Check the TeleBirr reference before approving a deposit.':'Review each withdrawal and the member payout number.';$('#requests').innerHTML=queue.length?queue.map(requestCard).join(''):emptyQueue();document.querySelectorAll('[data-decision-id]').forEach(button=>button.onclick=()=>decide(button));renderStats()}
+function renderProfile(){const deposit=profile.role==='payment_approver',configured=!!(profile.telebirr_name&&profile.telebirr_number),enabled=profile.enabled!==false;$('#title').textContent=deposit?'Deposit approvals':'Withdrawal approvals';$('#subtitle').textContent=deposit?'Manage your deposit account and review member payment requests assigned to you.':'Manage your payout account and review member withdrawal requests assigned to you.';$('#roleTag').textContent=deposit?'Deposit approver':'Withdrawal approver';$('#roleTag').classList.toggle('withdraw',!deposit);$('#partnerChip').textContent=profile.name||'Partner';$('#partnerAvatar').textContent=(profile.name||'P').trim().charAt(0).toUpperCase();if(document.activeElement!==$('#accountName')&&document.activeElement!==$('#accountNumber')){$('#accountName').value=profile.telebirr_name||'';$('#accountNumber').value=profile.telebirr_number||''}const state=$('#accountState');state.classList.toggle('paused',configured&&!enabled);state.classList.toggle('unset',!configured);state.innerHTML=configured?`<span>${enabled?'●':'◌'}</span><span>${enabled?'Account saved and available':'Account saved · paused by the owner'}</span>`:'<span>○</span><span>No TeleBirr account saved yet</span>';$('#accountIntro').textContent=configured&&!enabled?'The owner has paused this account, so members will not see it when requesting a deposit. Contact the owner if it should be enabled.':deposit?'This is the account members may receive when a deposit is assigned to you.':'Save the TeleBirr account used for payout requests assigned to you.';$('#saveAccount').textContent=configured?'Update TeleBirr account':'Save TeleBirr account';renderStats()}
+async function load(){if(busy)return;busy=true;try{const me=await api('/api/partner/me');profile=me;const items=await api('/api/partner/requests');queue=Array.isArray(items)?items:[];renderProfile();renderQueue();$('#accessState').hidden=true;loaded=true}catch(e){if(!loaded){$('#stats').innerHTML='';$('#requests').innerHTML=`<div class="empty"><span class="empty-icon">!</span><b>Partner access required</b><p>${esc(e.message)}. Ask the owner to assign an approval permission to your Telegram account.</p></div>`;$('#accessState').textContent='Only accounts assigned as a deposit or withdrawal approver can use this workspace.';$('#accessState').hidden=false}else{$('#status').textContent='Could not refresh right now. Your previous request list is still shown.'} }finally{busy=false}}
+async function decide(button){if(busy)return;busy=true;document.querySelectorAll('[data-decision-id]').forEach(b=>b.disabled=true);try{await api('/api/partner/requests/'+encodeURIComponent(button.dataset.decisionId)+'/decision','POST',{approve:button.dataset.approve==='true'});toast(button.dataset.approve==='true'?'Request approved.':'Request rejected.');$('#status').textContent='Review saved.';busy=false;await load()}catch(e){toast(e.message,true);$('#status').textContent=e.message}finally{busy=false;document.querySelectorAll('[data-decision-id]').forEach(b=>b.disabled=false)}}
+$('#accountForm').onsubmit=async e=>{e.preventDefault();const button=$('#saveAccount');button.disabled=true;$('#accountStatus').textContent='Saving account…';try{const result=await api('/api/partner/payment-settings','PUT',{name:$('#accountName').value.trim(),number:$('#accountNumber').value.trim()});profile={...profile,...result};renderProfile();$('#accountStatus').textContent='TeleBirr account saved.';toast('TeleBirr account saved.')}catch(err){$('#accountStatus').textContent=err.message;toast(err.message,true)}finally{button.disabled=false}};
+$('#refresh').onclick=()=>load();load();setInterval(load,15000);
+</script>
+</body>
+</html>
