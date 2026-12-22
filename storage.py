@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import secrets
 import random
+import logging
 from pathlib import Path
 from typing import Any
 from decimal import Decimal
@@ -456,11 +457,34 @@ class RoomStore:
 
     async def game_controls(self) -> dict[str, dict[str, Any]]:
         async with self.pool.connection() as connection:
-            key_column = await self._game_control_key_column(connection)
-            rows = await (await connection.execute(
-                f"SELECT {key_column}, enabled, maintenance_message FROM game_controls"
+            settings = await (await connection.execute(
+                "SELECT setting_key, setting_value FROM app_settings WHERE setting_key LIKE 'game_control:%'"
             )).fetchall()
-        return {r[0]: {"enabled": r[1], "maintenance_message": r[2]} for r in rows}
+            controls: dict[str, dict[str, Any]] = {}
+            for setting_key, setting_value in settings:
+                try:
+                    control = json.loads(setting_value)
+                    game_id = setting_key.removeprefix("game_control:")
+                    if game_id and isinstance(control, dict):
+                        controls[game_id] = {
+                            "enabled": bool(control.get("enabled", True)),
+                            "maintenance_message": str(control.get("maintenance_message") or "In maintenance"),
+                        }
+                except (TypeError, ValueError):
+                    continue
+
+            # Read legacy rows so existing availability choices survive the move to app_settings.
+            try:
+                key_column = await self._game_control_key_column(connection)
+                rows = await (await connection.execute(
+                    f"SELECT {key_column}, enabled, maintenance_message FROM game_controls"
+                )).fetchall()
+            except Exception:
+                logging.exception("Could not read legacy game controls; using saved app settings")
+                rows = []
+        for game_id, enabled, message in rows:
+            controls.setdefault(game_id, {"enabled": enabled, "maintenance_message": message})
+        return controls
 
     async def _game_control_key_column(self, connection: Any) -> str:
         rows = await (await connection.execute(
@@ -476,36 +500,13 @@ class RoomStore:
 
     async def set_game_control(self, game_id: str, enabled: bool, message: str) -> None:
         async with self.pool.connection() as connection:
-            async with connection.transaction():
-                await connection.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("game-control:" + game_id,))
-                columns = await (await connection.execute(
-                    """SELECT column_name FROM information_schema.columns WHERE table_schema='public'
-                       AND table_name='game_controls' AND column_name IN ('game_id','game_key')"""
-                )).fetchall()
-                names = {r[0] for r in columns}
-                key = "game_id" if "game_id" in names else "game_key"
-                if names == {"game_id", "game_key"}:
-                    updated = await connection.execute(
-                        """UPDATE game_controls SET game_id=%s, enabled=%s, maintenance_message=%s, updated_at=now()
-                           WHERE game_id=%s OR game_key=%s""",
-                        (game_id, enabled, message[:240], game_id, game_id),
-                    )
-                else:
-                    updated = await connection.execute(
-                        f"UPDATE game_controls SET enabled=%s, maintenance_message=%s, updated_at=now() WHERE {key}=%s",
-                        (enabled, message[:240], game_id),
-                    )
-                if updated.rowcount == 0:
-                    if names == {"game_id", "game_key"}:
-                        await connection.execute(
-                            "INSERT INTO game_controls (game_id, game_key, enabled, maintenance_message) VALUES (%s,%s,%s,%s)",
-                            (game_id, game_id, enabled, message[:240]),
-                        )
-                    else:
-                        await connection.execute(
-                            f"INSERT INTO game_controls ({key}, enabled, maintenance_message) VALUES (%s,%s,%s)",
-                            (game_id, enabled, message[:240]),
-                        )
+            value = json.dumps({"enabled": enabled, "maintenance_message": message[:240]})
+            await connection.execute(
+                """INSERT INTO app_settings (setting_key, setting_value) VALUES (%s,%s)
+                   ON CONFLICT (setting_key) DO UPDATE
+                   SET setting_value=EXCLUDED.setting_value, updated_at=now()""",
+                ("game_control:" + game_id, value),
+            )
 
     async def payment_settings(self) -> dict[str, str]:
         async with self.pool.connection() as connection:

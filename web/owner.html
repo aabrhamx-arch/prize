@@ -29,7 +29,7 @@
     const active=location.pathname.split('/').filter(Boolean)[1]||'overview';let data={}, memberQuery='', memberOffset=0, memberHasMore=false, ledgerHasMore=false, ledgerOffset=0, reportOffset=0, ledgerPeriod='all', activeAdId=null, retainedAdImage='', searchTimer=null;
     const page=pages.find(p=>p[0]===active)||pages[0];
     function headers(){const h={'Content-Type':'application/json'};if(tg?.initData)h['X-Telegram-InitData']=tg.initData;else{h['X-Player-ID']=localStorage.getItem('tg-game-player')||'';h['X-Player-Name']='Owner'}return h}
-    async function api(url,method='GET',body){const r=await fetch(url,{method,headers:headers(),body:body?JSON.stringify(body):undefined,cache:'no-store'});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.detail||'Request failed');return d}
+    async function api(url,method='GET',body){const r=await fetch(url,{method,headers:headers(),body:body?JSON.stringify(body):undefined,cache:'no-store'});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.detail||`Request failed (HTTP ${r.status})`);return d}
     function toast(message){const el=$('#toast');el.textContent=message;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2800)}
     function drawNav(){ $('#nav').innerHTML=pages.map(([id,label,icon])=>`<a href="/owner/${id}" class="${active===id?'on':''}" ${active===id?'aria-current="page"':''}><span class="nav-icon">${icon}</span><span>${label}</span></a>`).join('') }
     function card(title,body,subtitle='',wide=false){return `<section class="card ${wide?'wide':''}"><div class="card-head"><div><h3>${title}</h3>${subtitle?`<p>${subtitle}</p>`:''}</div></div>${body}</section>`}
@@ -93,7 +93,7 @@
         if(active==='rooms')data.rooms=await api('/api/owner/rooms')
         render()
       }catch(e){$('#stats').innerHTML='';$('#view').innerHTML=`<section class="card"><h3>Owner access required</h3><p class="intro">${esc(e.message)}. Open this page from the Telegram bot using the configured owner account.</p></section>`}}
-    async function act(url,method,body,success){try{await api(url,method,body);toast(success);await load()}catch(e){toast(e.message)}}
+    async function act(url,method,body,success){try{const result=await api(url,method,body);const pending=Array.isArray(result?.room_cleanup_pending)?result.room_cleanup_pending.length:0;toast(pending?`${success}. ${pending} waiting room(s) remain blocked until maintenance ends.`:success);await load()}catch(e){toast(e.message)}}
     function bindAdjust(){document.querySelectorAll('[data-adjust]').forEach(b=>b.onclick=()=>{const input=$('#adjustForm [name="telegram_id"]');if(input){input.value=b.dataset.adjust;input.focus();$('#adjustForm').scrollIntoView({behavior:'smooth',block:'center'})}})}
     function bind(){
       document.querySelectorAll('[data-decision]').forEach(b=>b.onclick=async()=>{b.disabled=true;await act('/api/owner/payments/'+b.dataset.decision+'/decision','POST',{approve:b.dataset.approve==='true'},b.dataset.approve==='true'?'Payment request approved':'Payment request rejected')});

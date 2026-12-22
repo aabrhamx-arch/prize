@@ -11,6 +11,7 @@ import secrets
 import time
 import asyncio
 import math
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -1251,6 +1252,7 @@ async def owner_set_game(game_id: str, data: GameControlInput, request: Request)
         raise HTTPException(status_code=404, detail="Unknown game.")
     message = data.maintenance_message.strip() or "In maintenance"
     await require_store().set_game_control(game_id, data.enabled, message)
+    cleanup_pending = []
     if not data.enabled:
         for room in list(rooms.values()):
             if room.game_id != game_id or room.status != "waiting":
@@ -1258,24 +1260,32 @@ async def owner_set_game(game_id: str, data: GameControlInput, request: Request)
             async with room.input_lock:
                 if room.status != "waiting":
                     continue
+                cleanup_failed = False
                 try:
                     if room.escrowed:
                         await require_store().cancel_wagered_room(room.code)
                     else:
                         room.status = "cancelled"
                         await persist_room(room)
-                except Exception as exc:
-                    raise HTTPException(status_code=503, detail=f"Game disabled, but room {room.code} could not be safely refunded yet: {str(exc)[:120]}")
-                room.status = "cancelled"
-            await broadcast(room, {"type": "room_closed", "code": room.code,
-                                   "message": f"{message}. Any locked waiting-room stake was refunded."})
+                except Exception:
+                    cleanup_pending.append(room.code)
+                    cleanup_failed = True
+                    if not room.escrowed:
+                        room.status = "waiting"
+                    logging.exception("Could not close waiting room %s after saving game availability", room.code)
+                else:
+                    room.status = "cancelled"
+            close_message = (f"{message}. Room access is blocked until the game is enabled again."
+                             if cleanup_failed else f"{message}. Any locked waiting-room stake was refunded.")
+            await broadcast(room, {"type": "room_closed", "code": room.code, "message": close_message})
             for socket in list(room.sockets):
                 try:
                     await socket.close(code=1013, reason=message[:120])
                 except Exception:
                     pass
             room.sockets.clear()
-    return {"id": game_id, "enabled": data.enabled, "maintenance_message": message}
+    return {"id": game_id, "enabled": data.enabled, "maintenance_message": message,
+            "room_cleanup_pending": cleanup_pending}
 
 
 @app.get("/api/owner/ads")
