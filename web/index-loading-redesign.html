@@ -106,6 +106,19 @@
   .meta svg { width: 15px; height: 15px; fill: currentColor; }
   #chat { position: fixed; right: 16px; bottom: 26px; width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; background: #2a0f52; border: 1px solid #a855f7; box-shadow: 0 6px 20px #000a; cursor: pointer; }
   #chat svg { width: 27px; height: 27px; fill: #ffc814; }
+  .home-shortcuts { max-width: 588px; margin: 18px auto 0; padding: 0 16px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .home-shortcuts button,.home-keyboard button,.keyboard-more button { min-width: 0; border: 1px solid #ffffff12; border-radius: 13px; background: linear-gradient(145deg,#202b3c,#172131); color: #f4f7fb; font: inherit; font-weight: 650; cursor: pointer; box-shadow: inset 0 1px #ffffff08; }
+  .home-shortcuts button { min-height: 44px; padding: 10px; font-size: 11px; }
+  .home-shortcuts button:first-child { grid-column: 1/-1; background: linear-gradient(130deg,#244b74,#203955); }
+  .home-shortcuts button:active,.home-keyboard button:active,.keyboard-more button:active { transform: scale(.98); background-color: #29394d; }
+  .home-keyboard { position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding: 8px 12px max(9px,env(safe-area-inset-bottom)); background: linear-gradient(180deg,#111a28ee,#1a2636f7); border: 1px solid #ffffff10; border-bottom: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px #0007; }
+  .home-keyboard button { min-height: 45px; font-size: 11px; }
+  .keyboard-more { position: fixed; z-index: 7; left: 8px; right: 8px; bottom: calc(62px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding: 10px; border: 1px solid #ffffff14; border-radius: 18px; background: #172232f7; box-shadow: 0 10px 34px #0009; }
+  .keyboard-more button { min-height: 42px; font-size: 10.5px; }
+  .keyboard-more .keyboard-more-title { grid-column: 1/-1; min-height: 0; padding: 2px 4px 6px; border: 0; background: none; color: #adbad0; text-align: left; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; }
+  #homeKeyboard[hidden],#keyboardMore[hidden] { display:none!important }
+  .home-shortcuts[hidden] { display:none!important }
+  #chat { bottom: calc(76px + env(safe-area-inset-bottom)); }
 
   #chatPage { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; background: #0d0518; display: flex; flex-direction: column; }
   #chatPage[hidden], #panel[hidden] { display: none; }
@@ -270,7 +283,30 @@
   <button data-view="live">🔴 Live</button>
 </div>
 <div id="noLive" hidden>No live games right now</div>
+<section class="home-shortcuts" aria-label="Quick actions">
+  <button id="homePlay" data-menu-key="play">🎮 Play</button>
+  <button data-page="deposit" data-menu-key="deposit">💰 Deposit</button>
+  <button data-page="withdraw" data-menu-key="withdraw">💸 Withdraw</button>
+  <button data-page="balance" data-menu-key="balance">💰 Balance</button>
+  <button data-act="support" data-menu-key="contact">📞 Contact Us</button>
+</section>
 <main id="grid"></main>
+<nav class="home-keyboard" id="homeKeyboard" aria-label="Main menu">
+  <button data-page="deposit" data-menu-key="deposit">💰 Deposit</button>
+  <button id="keyboardMore" aria-expanded="false" data-menu-key="more">☰ More</button>
+</nav>
+<div class="keyboard-more" id="keyboardMorePanel" hidden>
+  <span class="keyboard-more-title">More options</span>
+  <button data-page="balance" data-menu-key="balance">💰 Balance</button>
+  <button id="keyboardLanguage" data-menu-key="language">🌐 Language</button>
+  <button data-page="deposit" data-menu-key="deposit">💰 Deposit</button>
+  <button data-page="withdraw" data-menu-key="withdraw">💸 Withdraw</button>
+  <button data-act="support" data-menu-key="support">📞 Support</button>
+  <button id="keyboardBack" data-menu-key="back">⬅ Back</button>
+  <div id="languageChoices" hidden style="grid-column:1/-1;display:flex;gap:6px">
+    <button data-language-choice="en">English</button><button data-language-choice="am">አማርኛ</button>
+  </div>
+</div>
 <button id="chat" aria-label="Support"><svg viewBox="0 0 24 24"><path d="M9 3C4.6 3 1 6 1 9.7c0 2 1.1 3.8 2.8 5L3 17l2.8-1.4c1 .3 2 .5 3.2.5-.9-5 3.6-8.3 8-7.8C16.2 5.3 13 3 9 3zm7 7c-3.9 0-7 2.500-7 5.6s3.100 5.6 7 5.6c.9 0 1.800-.2 2.600-.4L21 22l-.7-2c1.6-1 2.7-2.6 2.7-4.4 0-3.100-3.100-5.6-7-5.6z"/></svg></button>
 <div id="shade" hidden></div>
 <div id="loader" role="status" aria-live="polite">
@@ -477,11 +513,12 @@ function showTab(t) {
   }
 }
 function openChat(t) {
+  $("homeKeyboard").hidden = true; $("keyboardMorePanel").hidden = true;
   page.style.top = document.querySelector("header").offsetHeight + "px";
   page.hidden = false; document.body.style.overflow = "hidden"; showTab(t);
   tg?.BackButton?.show();
 }
-function closeChat() { page.hidden = true; document.body.style.overflow = ""; tg?.BackButton?.hide(); }
+function closeChat() { page.hidden = true; document.body.style.overflow = ""; if(sub_.hidden) $("homeKeyboard").hidden=false; tg?.BackButton?.hide(); }
 tg?.BackButton?.onClick(closeChat);
 let sending = false;
 async function send(type, data) {
@@ -551,6 +588,7 @@ const refLink = () => `https://t.me/${BOT_USERNAME}?start=${user?.id || ""}`;
   if (user.photo_url) { $("ava").textContent = ""; $("ava").style.backgroundImage = `url(${JSON.stringify(user.photo_url)})`; }
 }
 const pages = {
+  balance: ["Balance", "Wallet", () => `<div class="card dbal">Available balance<b class="balv">—</b>ETB</div><button class="sm on big" data-act="refresh">↻ Refresh balance</button>`],
   deposit: ["Deposit", "TeleBirr", () => `<div class="card"><div class="ttl">💳 Deposit</div>
     ${BONUS_TEXT ? `<div class="note bonus">${BONUS_TEXT}</div>` : ""}
     <label>Account name</label><b>${PAY_NAME()}</b>
@@ -577,7 +615,8 @@ const pages = {
   terms: ["Terms & Conditions", "", () => `<div class="card">${TERMS_TEXT}</div>`],
 };
 const sub_ = $("subPage"), drawer = $("drawer"), shade = $("shade"), sheet = $("sheet");
-function closeOverlays() { drawer.hidden = shade.hidden = sheet.hidden = true; }
+function closeKeyboardMenu(){$("keyboardMorePanel").hidden=true;$("languageChoices").hidden=true;$("keyboardMore").setAttribute("aria-expanded","false")}
+function closeOverlays() { drawer.hidden = shade.hidden = sheet.hidden = true; closeKeyboardMenu(); }
 function openPage(k) {
   closeOverlays(); closeChat();
   const [title, badge, body] = pages[k];
@@ -592,6 +631,7 @@ function openPage(k) {
     });
   }
   showBalance();
+  $("homeKeyboard").hidden=true;
   sub_.style.top = document.querySelector("header").offsetHeight + "px";
   sub_.hidden = false; document.body.style.overflow = "hidden";
   tg?.BackButton?.show();
@@ -602,7 +642,7 @@ function openPage(k) {
     $("pbody").innerHTML=requests+ledger||"<div class=\"card\">No transactions yet.</div>";
   }).catch(e => { $("pbody").innerHTML=`<div class="card">${String(e.message)}</div>`; });
 }
-function closePage() { sub_.hidden = true; document.body.style.overflow = ""; tg?.BackButton?.hide(); }
+function closePage() { sub_.hidden = true; document.body.style.overflow = ""; if(page.hidden) $("homeKeyboard").hidden=false; tg?.BackButton?.hide(); }
 tg?.BackButton?.onClick(closePage);
 async function copy(t) {
   try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast("Could not copy"); }
@@ -641,14 +681,25 @@ const acts = {
     if (await send("password", { text })) { closePage(); toast("Password saved"); }
   },
 };
+const homeMenuCopy={
+  en:{play:"🎮 Play",deposit:"💰 Deposit",withdraw:"💸 Withdraw",balance:"💰 Balance",contact:"📞 Contact Us",more:"☰ More",language:"🌐 Language",support:"📞 Support",back:"⬅ Back"},
+  am:{play:"🎮 መጫወት",deposit:"💰 ገንዘብ አስገባ",withdraw:"💸 ገንዘብ አውጣ",balance:"💰 ቀሪ ሂሳብ",contact:"📞 አግኙን",more:"☰ ተጨማሪ",language:"🌐 ቋንቋ",support:"📞 ድጋፍ",back:"⬅ ተመለስ"}
+};
+function setHomeMenuLanguage(language){const selected=homeMenuCopy[language]?language:"en";try{localStorage.setItem("ab-home-menu-language",selected)}catch{}document.querySelectorAll("[data-menu-key]").forEach(button=>{const text=homeMenuCopy[selected][button.dataset.menuKey];if(text)button.textContent=text})}
+setHomeMenuLanguage(localStorage.getItem("ab-home-menu-language")||"en");
+$("homePlay").onclick=()=>{if(view!=="game")document.querySelector('[data-view="game"]')?.click();$("keyboardMorePanel").hidden=true;document.querySelector('#grid')?.scrollIntoView({behavior:"smooth",block:"start"})};
+$("keyboardMore").onclick=()=>{const panel=$("keyboardMorePanel");panel.hidden=!panel.hidden;$("keyboardMore").setAttribute("aria-expanded",String(!panel.hidden));if(panel.hidden)$("languageChoices").hidden=true};
+$("keyboardBack").onclick=closeKeyboardMenu;
+$("keyboardLanguage").onclick=()=>{$("languageChoices").hidden=!$("languageChoices").hidden};
+document.querySelectorAll("[data-language-choice]").forEach(button=>button.onclick=()=>{setHomeMenuLanguage(button.dataset.languageChoice);$("languageChoices").hidden=true;toast(button.dataset.languageChoice==="am"?"የምናሌ ቋንቋ ተቀይሯል":"Menu language updated")});
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.page) openPage(b.dataset.page);
   else if (b.dataset.act) acts[b.dataset.act]();
   else if ("lang" in b.dataset) document.querySelectorAll("[data-lang]").forEach(x => x.classList.toggle("on", x === b));
 });
-$("menuBtn").onclick = () => { sheet.hidden = true; drawer.hidden = shade.hidden = false; };
-$("bell").onclick = () => { sheet.hidden = shade.hidden = false; };
+$("menuBtn").onclick = () => { closeKeyboardMenu(); sheet.hidden = true; drawer.hidden = shade.hidden = false; };
+$("bell").onclick = () => { closeKeyboardMenu(); sheet.hidden = shade.hidden = false; };
 shade.onclick = closeOverlays;
 $("wallet").onclick = () => openPage("deposit");
 
