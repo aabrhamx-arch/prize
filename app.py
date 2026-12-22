@@ -1189,28 +1189,29 @@ async def owner_decide_payment(request_id: int, data: PaymentDecision, request: 
 
 @app.get("/api/owner/ledger")
 async def owner_ledger(request: Request, offset: int = 0, limit: int = 400, period: str = "all"):
-    owner = is_owner(request)
+    is_owner(request)
     if period not in {"all", "day", "week", "month", "year"}:
         raise HTTPException(status_code=400, detail="Choose a valid transaction period.")
-    limit = max(1, min(limit, 1000))
-    items = await require_store().ledger_history(limit=limit, offset=max(0, offset), period=period)
-    for item in items:
-        if item["actor_id"] == owner["id"]:
-            item["actor_name"] = "Owner"
+    limit = max(1, min(limit, 100))
+    items = await require_store().owner_money_history(period=period, limit=limit, offset=max(0, offset))
     return {"items": items, "offset": max(0, offset), "limit": limit, "more": len(items) == limit}
 
 
-@app.get("/api/owner/financial-report")
-async def owner_financial_report(request: Request, period: str = "day", offset: int = 0):
+@app.get("/api/owner/partner-cash")
+async def owner_partner_cash(request: Request, period: str = "all"):
     is_owner(request)
     if period not in {"day", "week", "month", "year", "all"}:
-        raise HTTPException(status_code=400, detail="Choose a valid reporting period.")
-    report = await require_store().owner_financial_report(period, max(0, offset))
-    for game in report["games"]:
-        game["name"] = GAME_CONFIG.get(game["game_id"], {}).get("name", "Unattributed historical fees" if game["game_id"] == "unattributed" else game["game_id"])
-    for match in report["matches"]:
-        match["game_name"] = GAME_CONFIG.get(match["game_id"], {}).get("name", match["game_id"])
-    return report
+        raise HTTPException(status_code=400, detail="Choose a valid partner cash report period.")
+    return await require_store().owner_partner_cash_report(period)
+
+
+@app.post("/api/owner/partners/{telegram_id}/collect")
+async def owner_collect_partner_cash(telegram_id: str, request: Request):
+    owner = is_owner(request)
+    try:
+        return await require_store().collect_partner_cash(telegram_id, owner["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 
 @app.get("/api/owner/payment-settings")

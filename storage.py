@@ -768,45 +768,112 @@ class RoomStore:
             )).fetchone()
         return {"members": row[0], "pending_requests": row[1], "service_fees": float(row[2]), "wallet_balances": float(row[3])}
 
-    async def owner_financial_report(self, period: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
-        # Reporting periods follow Ethiopia time, with Monday as the start of the week.
+    @staticmethod
+    def _period_start(period: str) -> str:
         unit = {"day": "day", "week": "week", "month": "month", "year": "year"}.get(period)
+        return unit or "all"
+
+    async def owner_money_history(self, period: str, offset: int = 0, limit: int = 100) -> list[dict[str, Any]]:
+        unit = self._period_start(period)
+        date_unit = unit if unit != "all" else "day"
         async with self.pool.connection() as connection:
-            bounds = await (await connection.execute(
-                """SELECT CASE WHEN %s::text IS NULL THEN '1970-01-01'::timestamptz ELSE
-                   date_trunc(%s::text, now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa' END""",
-                (unit, unit),
-            )).fetchone()
-            start = bounds[0]
-            payments = await (await connection.execute(
-                """SELECT kind, COALESCE(sum(amount),0), count(*) FROM payment_requests
-                   WHERE status='approved' AND reviewed_at >= %s GROUP BY kind""", (start,)
-            )).fetchall()
-            games = await (await connection.execute(
-                """SELECT game_id, count(*), COALESCE(sum(pot),0), COALESCE(sum(fee),0)
-                   FROM game_settlements WHERE settled_at >= %s AND result='win' GROUP BY game_id ORDER BY game_id""", (start,)
-            )).fetchall()
-            ledger_fee = await (await connection.execute(
-                """SELECT COALESCE(sum(fee_amount),0) FROM wallet_ledger WHERE created_at >= %s""", (start,)
-            )).fetchone()
             rows = await (await connection.execute(
-                """SELECT room_code, game_id, winner_id, pot, fee, payout, result, settled_at
-                   FROM game_settlements WHERE settled_at >= %s ORDER BY settled_at DESC, room_code DESC
-                   LIMIT %s OFFSET %s""", (start, limit, offset)
+                """SELECT p.id, p.telegram_id, m.display_name, m.member_no, p.kind, p.amount, p.status,
+                          p.reference, p.phone, p.assigned_partner,
+                          COALESCE(NULLIF(op.display_name,''), NULLIF(p.destination_name,''),
+                                   NULLIF(p.assigned_partner,''), 'Owner account'),
+                          p.reviewed_by,
+                          COALESCE(reviewer_member.display_name, reviewer_partner.display_name, p.reviewed_by, '—'),
+                          p.created_at, p.reviewed_at, COALESCE(p.reviewed_at,p.created_at)
+                   FROM payment_requests p
+                   JOIN members m USING (telegram_id)
+                   LEFT JOIN owner_partners op ON op.telegram_id=p.assigned_partner
+                   LEFT JOIN members reviewer_member ON reviewer_member.telegram_id=p.reviewed_by
+                   LEFT JOIN owner_partners reviewer_partner ON reviewer_partner.telegram_id=p.reviewed_by
+                   WHERE (%s::text='all' OR COALESCE(p.reviewed_at,p.created_at) >=
+                     date_trunc(%s::text, now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa')
+                   ORDER BY COALESCE(p.reviewed_at,p.created_at) DESC, p.id DESC
+                   LIMIT %s OFFSET %s""", (unit, date_unit, limit, max(0, offset))
             )).fetchall()
-        payment_totals = {r[0]: {"amount": float(r[1]), "count": r[2]} for r in payments}
-        game_totals = [{"game_id": r[0], "matches": r[1], "pot": float(r[2]), "commission": float(r[3])} for r in games]
-        recorded_fees = sum(Decimal(str(r[3])) for r in games)
-        legacy_fees = max(Decimal("0"), Decimal(str(ledger_fee[0])) - recorded_fees)
-        if legacy_fees:
-            game_totals.append({"game_id": "unattributed", "matches": 0, "pot": 0, "commission": float(legacy_fees)})
-        return {
-            "deposits": payment_totals.get("deposit", {}).get("amount", 0),
-            "withdrawals": payment_totals.get("withdraw", {}).get("amount", 0),
-            "commission": sum(g["commission"] for g in game_totals),
-            "games": game_totals,
-            "matches": [{"room": r[0], "game_id": r[1], "winner_id": r[2], "pot": float(r[3]),
-                         "commission": float(r[4]), "payout": float(r[5]), "result": r[6],
-                         "created_at": r[7].timestamp()} for r in rows],
-            "more": len(rows) == limit,
-        }
+        return [{"id": r[0], "telegram_id": r[1], "member_name": r[2], "member_no": r[3],
+                 "kind": r[4], "amount": float(r[5]), "status": r[6], "reference": r[7],
+                 "phone": r[8], "partner_id": r[9], "partner_name": r[10], "reviewed_by": r[11],
+                 "reviewer_name": r[12], "created_at": r[13].timestamp(),
+                 "reviewed_at": r[14].timestamp() if r[14] else None,
+                 "transaction_at": r[15].timestamp()} for r in rows]
+
+    async def owner_partner_cash_report(self, period: str) -> list[dict[str, Any]]:
+        unit = self._period_start(period)
+        async with self.pool.connection() as connection:
+            if unit == "all":
+                start = await (await connection.execute("SELECT '1970-01-01'::timestamptz")).fetchone()
+            else:
+                start = await (await connection.execute(
+                    "SELECT date_trunc(%s::text, now() AT TIME ZONE 'Africa/Addis_Ababa') AT TIME ZONE 'Africa/Addis_Ababa'",
+                    (unit,),
+                )).fetchone()
+            rows = await (await connection.execute(
+                """WITH partner_ids AS (
+                       SELECT telegram_id AS partner_id FROM owner_partners
+                       UNION SELECT assigned_partner FROM payment_requests
+                             WHERE COALESCE(assigned_partner,'')<>''
+                       UNION SELECT partner_id FROM partner_cash_collections
+                   ), payment_totals AS (
+                       SELECT assigned_partner AS partner_id,
+                         COALESCE(sum(amount) FILTER (WHERE status='approved' AND kind='deposit'),0) AS deposits_all,
+                         COALESCE(sum(amount) FILTER (WHERE status='approved' AND kind='withdraw'),0) AS withdrawals_all,
+                         COALESCE(sum(amount) FILTER (WHERE status='approved' AND kind='deposit' AND reviewed_at >= %s),0) AS deposits_period,
+                         COALESCE(sum(amount) FILTER (WHERE status='approved' AND kind='withdraw' AND reviewed_at >= %s),0) AS withdrawals_period
+                       FROM payment_requests WHERE COALESCE(assigned_partner,'')<>'' GROUP BY assigned_partner
+                   ), collection_totals AS (
+                       SELECT partner_id, COALESCE(sum(amount),0) AS collections_all,
+                         COALESCE(sum(amount) FILTER (WHERE collected_at >= %s),0) AS collections_period
+                       FROM partner_cash_collections GROUP BY partner_id
+                   )
+                   SELECT ids.partner_id,
+                     COALESCE(NULLIF(op.display_name,''), NULLIF(m.display_name,''), ids.partner_id),
+                     op.role, (op.telegram_id IS NOT NULL),
+                     COALESCE(pt.deposits_all,0), COALESCE(pt.withdrawals_all,0),
+                     COALESCE(ct.collections_all,0), COALESCE(pt.deposits_period,0),
+                     COALESCE(pt.withdrawals_period,0), COALESCE(ct.collections_period,0)
+                   FROM partner_ids ids
+                   LEFT JOIN owner_partners op ON op.telegram_id=ids.partner_id
+                   LEFT JOIN members m ON m.telegram_id=ids.partner_id
+                   LEFT JOIN payment_totals pt USING (partner_id)
+                   LEFT JOIN collection_totals ct USING (partner_id)
+                   ORDER BY COALESCE(NULLIF(op.display_name,''), NULLIF(m.display_name,''), ids.partner_id)""",
+                (start[0], start[0], start[0]),
+            )).fetchall()
+        result = []
+        for row in rows:
+            deposits_all, withdrawals_all, collected_all = (Decimal(str(value)) for value in row[4:7])
+            balance = deposits_all - withdrawals_all - collected_all
+            result.append({"partner_id": row[0], "name": row[1], "role": row[2] or "former partner",
+                           "active": row[3], "deposits": float(row[7]), "withdrawals": float(row[8]),
+                           "collected": float(row[9]), "balance_due": float(max(balance, Decimal("0"))),
+                           "reimbursement_due": float(max(-balance, Decimal("0")))})
+        return result
+
+    async def collect_partner_cash(self, partner_id: str, owner_id: str) -> dict[str, Any]:
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                await connection.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))", ("partner-cash:" + partner_id,)
+                )
+                row = await (await connection.execute(
+                    """SELECT
+                         COALESCE(sum(amount) FILTER (WHERE status='approved' AND kind='deposit'),0) -
+                         COALESCE(sum(amount) FILTER (WHERE status='approved' AND kind='withdraw'),0) -
+                         COALESCE((SELECT sum(amount) FROM partner_cash_collections WHERE partner_id=%s),0)
+                       FROM payment_requests WHERE assigned_partner=%s""", (partner_id, partner_id)
+                )).fetchone()
+                balance = Decimal(str(row[0] or 0)).quantize(Decimal("0.01"))
+                if balance <= 0:
+                    raise ValueError("This partner has no money to collect.")
+                inserted = await (await connection.execute(
+                    """INSERT INTO partner_cash_collections (partner_id, amount, collected_by)
+                       VALUES (%s,%s,%s) RETURNING id, collected_at""",
+                    (partner_id, balance, owner_id),
+                )).fetchone()
+        return {"partner_id": partner_id, "amount": float(balance), "balance_due": 0.0,
+                "collection_id": inserted[0], "collected_at": inserted[1].timestamp()}
