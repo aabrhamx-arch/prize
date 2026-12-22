@@ -613,38 +613,56 @@ class RoomStore:
             )
         return edge
 
-    async def create_ad(self, title: str, body: str, image_url: str, target_url: str, actor_id: str) -> dict[str, Any]:
+    async def create_ad(self, title: str, body: str, image_url: str, target_url: str, actor_id: str,
+                        show_in_bot_welcome: bool = False) -> dict[str, Any]:
         async with self.pool.connection() as connection:
-            row = await (await connection.execute(
-                """INSERT INTO adverts (title, body, image_url, target_url, created_by)
-                   VALUES (%s,%s,%s,%s,%s) RETURNING id, title, body, image_url, target_url, active, created_at""",
-                (title[:120], body[:500], image_url[:4_200_000], target_url[:1000], actor_id),
-            )).fetchone()
+            async with connection.transaction():
+                if show_in_bot_welcome:
+                    await connection.execute("UPDATE adverts SET show_in_bot_welcome=false WHERE show_in_bot_welcome=true")
+                row = await (await connection.execute(
+                    """INSERT INTO adverts (title, body, image_url, target_url, created_by, show_in_bot_welcome)
+                       VALUES (%s,%s,%s,%s,%s,%s)
+                       RETURNING id, title, body, image_url, target_url, active, created_at, show_in_bot_welcome""",
+                    (title[:120], body[:500], image_url[:4_200_000], target_url[:1000], actor_id, show_in_bot_welcome),
+                )).fetchone()
         return self._ad(row)
 
-    async def update_ad(self, ad_id: int, title: str, body: str, image_url: str, target_url: str) -> dict[str, Any]:
+    async def update_ad(self, ad_id: int, title: str, body: str, image_url: str, target_url: str,
+                        show_in_bot_welcome: bool = False) -> dict[str, Any]:
         async with self.pool.connection() as connection:
-            row = await (await connection.execute(
-                """UPDATE adverts SET title=%s, body=%s, image_url=%s, target_url=%s
-                   WHERE id=%s
-                   RETURNING id, title, body, image_url, target_url, active, created_at""",
-                (title[:120], body[:500], image_url[:4_200_000], target_url[:1000], ad_id),
-            )).fetchone()
+            async with connection.transaction():
+                if show_in_bot_welcome:
+                    await connection.execute("UPDATE adverts SET show_in_bot_welcome=false WHERE show_in_bot_welcome=true AND id<>%s", (ad_id,))
+                row = await (await connection.execute(
+                    """UPDATE adverts SET title=%s, body=%s, image_url=%s, target_url=%s, show_in_bot_welcome=%s
+                       WHERE id=%s
+                       RETURNING id, title, body, image_url, target_url, active, created_at, show_in_bot_welcome""",
+                    (title[:120], body[:500], image_url[:4_200_000], target_url[:1000], show_in_bot_welcome, ad_id),
+                )).fetchone()
         if not row:
             raise ValueError("Advertisement not found.")
         return self._ad(row)
 
     @staticmethod
     def _ad(row: Any) -> dict[str, Any]:
-        return {"id": row[0], "title": row[1], "body": row[2], "image_url": row[3], "target_url": row[4], "active": row[5], "created_at": row[6].timestamp()}
+        return {"id": row[0], "title": row[1], "body": row[2], "image_url": row[3], "target_url": row[4], "active": row[5], "created_at": row[6].timestamp(), "show_in_bot_welcome": row[7]}
 
     async def list_ads(self, active_only: bool = False) -> list[dict[str, Any]]:
         async with self.pool.connection() as connection:
             rows = await (await connection.execute(
-                "SELECT id, title, body, image_url, target_url, active, created_at FROM adverts WHERE (%s=false OR active=true) ORDER BY created_at DESC",
+                "SELECT id, title, body, image_url, target_url, active, created_at, show_in_bot_welcome FROM adverts WHERE (%s=false OR active=true) ORDER BY created_at DESC",
                 (active_only,),
             )).fetchall()
         return [self._ad(r) for r in rows]
+
+    async def set_ad_bot_welcome(self, ad_id: int, enabled: bool) -> None:
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                if enabled:
+                    await connection.execute("UPDATE adverts SET show_in_bot_welcome=false WHERE show_in_bot_welcome=true AND id<>%s", (ad_id,))
+                result = await connection.execute("UPDATE adverts SET show_in_bot_welcome=%s WHERE id=%s", (enabled, ad_id))
+                if result.rowcount == 0:
+                    raise ValueError("Advertisement not found.")
 
     async def set_ad_active(self, ad_id: int, active: bool) -> None:
         async with self.pool.connection() as connection:

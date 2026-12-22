@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import base64
+import json
 import logging
 import random
 from typing import Any
@@ -140,6 +142,32 @@ async def _send(token: str, chat_id: str | int, text: str, reply_markup: dict[st
     if reply_markup:
         payload["reply_markup"] = reply_markup
     await _api(token, "sendMessage", payload)
+
+
+async def _send_welcome_photo(token: str, chat_id: str | int, image_url: str,
+                              caption: str, reply_markup: dict[str, Any]) -> None:
+    if image_url.startswith("data:image/"):
+        header, encoded = image_url.split(",", 1)
+        mime = header[5:].split(";", 1)[0]
+        content = base64.b64decode(encoded, validate=True)
+        extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}.get(mime, "img")
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(
+                f"https://api.telegram.org/bot{token}/sendPhoto",
+                data={"chat_id": str(chat_id), "caption": caption[:1024], "reply_markup": json.dumps(reply_markup)},
+                files={"photo": (f"welcome.{extension}", content, mime)},
+            )
+            response.raise_for_status()
+            result = response.json()
+        if not result.get("ok"):
+            raise RuntimeError("Telegram API rejected sendPhoto.")
+        return
+    await _api(token, "sendPhoto", {
+        "chat_id": chat_id,
+        "photo": image_url,
+        "caption": caption[:1024],
+        "reply_markup": reply_markup,
+    })
 
 
 async def _wallet_action(token: str, chat_id: str | int, user_id: str, action: str,
@@ -361,11 +389,24 @@ async def handle_update(update: dict[str, Any], token: str, app_url: str, owner_
         _wallet_flows.pop(user_id, None)
         _support_users.discard(user_id)
         welcome = f"Welcome to AB Prize, {name}! Choose a button to play or manage your wallet." if language != "am" else f"ወደ AB Prize እንኳን ደህና መጡ {name}! ለመጫወት ወይም ዋሌትዎን ለማስተዳደር ቁልፍ ይምረጡ።"
-        await _api(token, "sendMessage", {
-            "chat_id": chat_id,
-            "text": welcome,
-            "reply_markup": _inline_menu(app_url, language, owner, partner),
-        })
+        sent_photo = False
+        if store:
+            try:
+                bot_ad = next((ad for ad in await store.list_ads(active_only=True)
+                               if ad.get("show_in_bot_welcome") and ad.get("image_url")), None)
+                if bot_ad:
+                    caption = "\n".join(part for part in (welcome, bot_ad.get("title", ""), bot_ad.get("body", "")) if part).strip()
+                    await _send_welcome_photo(token, chat_id, bot_ad["image_url"], caption,
+                                              _inline_menu(app_url, language, owner, partner))
+                    sent_photo = True
+            except Exception:
+                LOGGER.exception("Could not send the selected Telegram welcome advertisement.")
+        if not sent_photo:
+            await _api(token, "sendMessage", {
+                "chat_id": chat_id,
+                "text": welcome,
+                "reply_markup": _inline_menu(app_url, language, owner, partner),
+            })
         await _send(token, chat_id, "Main menu" if language != "am" else "ዋና ምናሌ", _reply_keyboard(app_url, language, owner, partner))
         return
 

@@ -491,6 +491,7 @@ class AdInput(BaseModel):
     body: str = Field(default="", max_length=500)
     image_url: str = Field(default="", max_length=4_200_000)
     target_url: str = Field(default="", max_length=1000)
+    show_in_bot_welcome: bool = False
 
 
 class WalletRequest(BaseModel):
@@ -506,6 +507,10 @@ class PaymentDecision(BaseModel):
 
 class AdToggle(BaseModel):
     active: bool
+
+
+class AdBotWelcomeToggle(BaseModel):
+    enabled: bool
 
 
 def verify_telegram_init_data(raw: str) -> dict:
@@ -1372,7 +1377,7 @@ async def owner_ads(request: Request):
 async def owner_create_ad(data: AdInput, request: Request):
     owner = is_owner(request)
     image_url = validate_ad_image(data.image_url)
-    return await require_store().create_ad(data.title.strip(), data.body.strip(), image_url, data.target_url.strip(), owner["id"])
+    return await require_store().create_ad(data.title.strip(), data.body.strip(), image_url, data.target_url.strip(), owner["id"], data.show_in_bot_welcome)
 
 
 def validate_ad_image(raw_image: str) -> str:
@@ -1397,9 +1402,19 @@ async def owner_update_ad(ad_id: int, data: AdInput, request: Request):
     is_owner(request)
     image_url = validate_ad_image(data.image_url)
     try:
-        return await require_store().update_ad(ad_id, data.title.strip(), data.body.strip(), image_url, data.target_url.strip())
+        return await require_store().update_ad(ad_id, data.title.strip(), data.body.strip(), image_url, data.target_url.strip(), data.show_in_bot_welcome)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.put("/api/owner/ads/{ad_id}/bot-welcome")
+async def owner_set_bot_welcome_ad(ad_id: int, data: AdBotWelcomeToggle, request: Request):
+    is_owner(request)
+    try:
+        await require_store().set_ad_bot_welcome(ad_id, data.enabled)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return {"id": ad_id, "show_in_bot_welcome": data.enabled}
 
 
 @app.put("/api/owner/ads/{ad_id}")
