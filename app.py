@@ -486,6 +486,10 @@ class TelebirrInput(BaseModel):
     number: str = Field(min_length=6, max_length=24)
 
 
+class DepositAccountAvailability(BaseModel):
+    enabled: bool
+
+
 class AdInput(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     body: str = Field(default="", max_length=500)
@@ -1306,6 +1310,23 @@ async def owner_delete_payment_account(account_id: int, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     return {"ok": True}
+
+
+@app.put("/api/owner/deposit-accounts/{source}/{account_id}/availability")
+async def owner_set_deposit_account_availability(source: str, account_id: str,
+                                                 data: DepositAccountAvailability, request: Request):
+    is_owner(request)
+    store = require_store()
+    try:
+        if source == "owner":
+            await store.set_owner_payment_account_enabled(int(account_id), data.enabled)
+        elif source == "partner":
+            await store.set_partner_payment_account_enabled(account_id, data.enabled)
+        else:
+            raise HTTPException(status_code=404, detail="Saved TeleBirr account not found.")
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return {"source": source, "account_id": account_id, "enabled": data.enabled}
 
 
 @app.get("/api/owner/games")

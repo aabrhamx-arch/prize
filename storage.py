@@ -536,12 +536,20 @@ class RoomStore:
             row = await (await connection.execute(
                 """INSERT INTO owner_payment_accounts (telebirr_name, telebirr_number)
                    VALUES (%s,%s) ON CONFLICT (telebirr_number) DO NOTHING
-                   RETURNING id, telebirr_name, telebirr_number""",
+                   RETURNING id, telebirr_name, telebirr_number, enabled""",
                 (name.strip()[:80], number[:24]),
             )).fetchone()
         if not row:
             raise ValueError("This TeleBirr number is already in the saved account list.")
-        return {"id": row[0], "telebirr_name": row[1], "telebirr_number": row[2]}
+        return {"id": row[0], "telebirr_name": row[1], "telebirr_number": row[2], "enabled": row[3]}
+
+    async def set_owner_payment_account_enabled(self, account_id: int, enabled: bool) -> None:
+        async with self.pool.connection() as connection:
+            result = await connection.execute(
+                "UPDATE owner_payment_accounts SET enabled=%s WHERE id=%s", (enabled, account_id)
+            )
+            if result.rowcount == 0:
+                raise ValueError("Saved TeleBirr account not found.")
 
     async def delete_payment_account(self, account_id: int) -> None:
         async with self.pool.connection() as connection:
@@ -551,22 +559,32 @@ class RoomStore:
         if not row:
             raise ValueError("Saved TeleBirr account not found.")
 
-    async def partner_payment_account(self, telegram_id: str) -> dict[str, str]:
+    async def partner_payment_account(self, telegram_id: str) -> dict[str, Any]:
         async with self.pool.connection() as connection:
             row = await (await connection.execute(
-                "SELECT telebirr_name, telebirr_number FROM owner_partners WHERE telegram_id=%s", (telegram_id,)
+                "SELECT telebirr_name, telebirr_number, account_enabled FROM owner_partners WHERE telegram_id=%s", (telegram_id,)
             )).fetchone()
-        return {"telebirr_name": row[0], "telebirr_number": row[1]} if row else {}
+        return {"telebirr_name": row[0], "telebirr_number": row[1], "enabled": row[2]} if row else {}
 
-    async def set_partner_payment_account(self, telegram_id: str, name: str, number: str) -> dict[str, str]:
+    async def set_partner_payment_account(self, telegram_id: str, name: str, number: str) -> dict[str, Any]:
         async with self.pool.connection() as connection:
             row = await (await connection.execute(
                 """UPDATE owner_partners SET telebirr_name=%s, telebirr_number=%s
-                   WHERE telegram_id=%s RETURNING telegram_id""", (name, number, telegram_id)
+                   WHERE telegram_id=%s RETURNING telegram_id, account_enabled""", (name, number, telegram_id)
             )).fetchone()
         if not row:
             raise ValueError("Partner account not found.")
-        return {"telebirr_name": name, "telebirr_number": number}
+        return {"telebirr_name": name, "telebirr_number": number, "enabled": row[1]}
+
+    async def set_partner_payment_account_enabled(self, telegram_id: str, enabled: bool) -> None:
+        async with self.pool.connection() as connection:
+            result = await connection.execute(
+                """UPDATE owner_partners SET account_enabled=%s
+                   WHERE telegram_id=%s AND telebirr_name<>'' AND telebirr_number<>''""",
+                (enabled, telegram_id),
+            )
+            if result.rowcount == 0:
+                raise ValueError("Saved partner TeleBirr account not found.")
 
     async def deposit_destination(self, role: str = "payment_approver") -> dict[str, str]:
         accounts = await self.payment_accounts(role)
@@ -577,19 +595,21 @@ class RoomStore:
         async with self.pool.connection() as connection:
             if role in {None, "payment_approver"}:
                 owner_rows = await (await connection.execute(
-                    "SELECT id, telebirr_name, telebirr_number FROM owner_payment_accounts ORDER BY id"
+                    """SELECT id, telebirr_name, telebirr_number, enabled FROM owner_payment_accounts
+                       WHERE (%s::text IS NULL OR enabled=true) ORDER BY id""", (role,)
                 )).fetchall()
             else:
                 owner_rows = []
             rows = await (await connection.execute(
-                """SELECT telegram_id, display_name, telebirr_name, telebirr_number, role FROM owner_partners
+                """SELECT telegram_id, display_name, telebirr_name, telebirr_number, role, account_enabled FROM owner_partners
                    WHERE (%s::text IS NULL OR role=%s) AND telebirr_name<>'' AND telebirr_number<>''
-                   ORDER BY display_name, telegram_id""", (role, role)
+                     AND (%s::text IS NULL OR account_enabled=true)
+                   ORDER BY display_name, telegram_id""", (role, role, role)
             )).fetchall()
         accounts.extend({"id": r[0], "partner_id": "", "destination_id": f"owner:{r[0]}", "source": "Owner",
-                         "telebirr_name": r[1], "telebirr_number": r[2]} for r in owner_rows)
+                         "telebirr_name": r[1], "telebirr_number": r[2], "enabled": r[3]} for r in owner_rows)
         accounts.extend({"partner_id": r[0], "destination_id": "partner:" + r[0], "source": r[1],
-                         "telebirr_name": r[2], "telebirr_number": r[3], "role": r[4]} for r in rows)
+                         "telebirr_name": r[2], "telebirr_number": r[3], "role": r[4], "enabled": r[5]} for r in rows)
         return accounts
 
     async def skyline_crash_edge(self) -> Decimal:
