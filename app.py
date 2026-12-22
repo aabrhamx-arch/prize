@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 from decimal import Decimal
 from html import escape as html_escape
+from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -109,6 +110,10 @@ rooms: dict[str, Room] = {}
 room_store = RoomStore(DATABASE_URL) if DATABASE_URL else None
 room_cleanup_task: asyncio.Task | None = None
 skyline_crash_task: asyncio.Task | None = None
+skyline_crash_memory_mode = False
+skyline_crash_memory_lock = asyncio.Lock()
+skyline_crash_memory_round: dict[str, Any] | None = None
+skyline_crash_memory_history: list[dict[str, Any]] = []
 pool_resolution_tasks: set[str] = set()
 FLICK_RECONNECT_SECONDS = 30
 
@@ -217,7 +222,7 @@ async def initialize_room_database():
                 escrowed=saved.get("escrowed", False),
             )
             rooms[room.code] = room
-        skyline_crash_task = asyncio.create_task(run_skyline_crash_rounds())
+    skyline_crash_task = asyncio.create_task(run_skyline_crash_rounds())
     room_cleanup_task = asyncio.create_task(expire_waiting_rooms())
     if BOT_TOKEN and WEBAPP_URL:
         try:
@@ -249,18 +254,67 @@ async def close_room_database():
 
 async def run_skyline_crash_rounds():
     """Advance the one shared Crash timeline even when no members are connected."""
-    assert room_store is not None
     while True:
+        await shared_skyline_crash_state()
+        await asyncio.sleep(1)
+
+
+async def _memory_skyline_crash_state(edge: Decimal) -> dict[str, Any]:
+    """Keep a shared process-wide round running if database state is unavailable."""
+    global skyline_crash_memory_round, skyline_crash_memory_history
+    async with skyline_crash_memory_lock:
+        now_ms = int(time.time() * 1000)
+
+        def new_point() -> float:
+            edge_value = float(min(Decimal("0.20"), max(Decimal("0"), edge)))
+            random_value = secrets.randbits(52) / 2**52
+            return min(1000.0, max(1.0, math.floor(100 * (1 - edge_value) / (1 - random_value)) / 100))
+
+        if skyline_crash_memory_round is None:
+            skyline_crash_memory_round = {"round": 1, "started_at_ms": now_ms, "crash": new_point()}
+        current = skyline_crash_memory_round
+        while True:
+            bet_ends = current["started_at_ms"] + 6000
+            crash_at = bet_ends + math.log(current["crash"]) / 0.06 * 1000
+            round_ends = crash_at + 3500
+            if now_ms < round_ends:
+                break
+            skyline_crash_memory_history.insert(0, {"round": current["round"], "crash": current["crash"]})
+            skyline_crash_memory_history = skyline_crash_memory_history[:12]
+            current = {"round": current["round"] + 1, "started_at_ms": int(round_ends), "crash": new_point()}
+            skyline_crash_memory_round = current
+        phase = "bet" if now_ms < bet_ends else "fly" if now_ms < crash_at else "crash"
+        recent = list(skyline_crash_memory_history)
+        if phase == "crash" and (not recent or recent[0]["round"] != current["round"]):
+            recent.insert(0, {"round": current["round"], "crash": current["crash"]})
+        return {
+            "round": current["round"], "phase": phase,
+            "started_at_ms": int(current["started_at_ms"]),
+            "bet_ends_at_ms": int(bet_ends), "crash_at_ms": int(crash_at),
+            "round_ends_at_ms": int(round_ends),
+            "crash_multiplier": current["crash"] if phase == "crash" else None,
+            "server_now_ms": now_ms, "edge": float(edge), "history": recent,
+        }
+
+
+async def shared_skyline_crash_state() -> dict[str, Any]:
+    """Use the database timeline when healthy, with one shared live fallback."""
+    global skyline_crash_memory_mode
+    edge = Decimal("0.03")
+    if room_store:
         try:
             edge = await room_store.skyline_crash_edge()
-            await room_store.skyline_crash_live_state(edge)
+            if not skyline_crash_memory_mode:
+                return await room_store.skyline_crash_live_state(edge)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logging.getLogger("skyline_crash").warning(
-                "Could not advance shared Crash round (%s).", type(exc).__name__
-            )
-        await asyncio.sleep(1)
+            if not skyline_crash_memory_mode:
+                logging.getLogger("skyline_crash").exception(
+                    "Database round sync failed; switching to the shared live fallback (%s).", type(exc).__name__
+                )
+            skyline_crash_memory_mode = True
+    return await _memory_skyline_crash_state(edge)
 
 
 async def expire_waiting_rooms():
@@ -678,10 +732,7 @@ async def crash_public_config():
 
 @app.get("/api/crash/state")
 async def crash_public_state():
-    if not room_store:
-        raise HTTPException(status_code=503, detail="The shared Skyline Crash server is not configured.")
-    edge = await room_store.skyline_crash_edge()
-    return await room_store.skyline_crash_live_state(edge)
+    return await shared_skyline_crash_state()
 
 
 @app.get("/api/me")
