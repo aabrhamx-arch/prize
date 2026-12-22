@@ -764,9 +764,15 @@ class RoomStore:
                 """SELECT (SELECT count(*) FROM members),
                           (SELECT count(*) FROM payment_requests WHERE status='pending'),
                           (SELECT COALESCE(sum(fee_amount),0) FROM wallet_ledger),
-                          (SELECT COALESCE(sum(balance),0) FROM members)"""
+                          (SELECT COALESCE(sum(balance + locked),0) FROM members)"""
             )).fetchone()
-        return {"members": row[0], "pending_requests": row[1], "service_fees": float(row[2]), "wallet_balances": float(row[3])}
+        return {
+            "members": row[0],
+            "pending_requests": row[1],
+            "service_fees": float(row[2]),
+            "wallet_balances": float(row[3]),
+            "member_funds_held": float(row[3]),
+        }
 
     @staticmethod
     def _period_start(period: str) -> str:

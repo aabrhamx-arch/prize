@@ -1144,6 +1144,19 @@ async def owner_members(request: Request, search: str = "", offset: int = 0, lim
     return await require_store().list_members(search=search, limit=max(1, min(limit, 250)), offset=max(0, offset))
 
 
+@app.get("/api/owner/members/{telegram_id}/transactions")
+async def owner_member_transactions(telegram_id: str, request: Request, offset: int = 0, limit: int = 100):
+    owner = is_owner(request)
+    limit = max(1, min(limit, 100))
+    items = await require_store().ledger_history(limit=limit + 1, telegram_id=telegram_id, offset=max(0, offset))
+    more = len(items) > limit
+    items = items[:limit]
+    for item in items:
+        if item["actor_id"] == owner["id"]:
+            item["actor_name"] = "Owner"
+    return {"items": items, "offset": max(0, offset), "limit": limit, "more": more}
+
+
 @app.post("/api/owner/members")
 async def owner_add_member(data: MemberInput, request: Request):
     owner = is_owner(request)
