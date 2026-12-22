@@ -108,6 +108,7 @@ class Room:
 rooms: dict[str, Room] = {}
 room_store = RoomStore(DATABASE_URL) if DATABASE_URL else None
 room_cleanup_task: asyncio.Task | None = None
+skyline_crash_task: asyncio.Task | None = None
 pool_resolution_tasks: set[str] = set()
 FLICK_RECONNECT_SECONDS = 30
 
@@ -196,7 +197,7 @@ async def persist_room(room: Room) -> None:
 
 @app.on_event("startup")
 async def initialize_room_database():
-    global room_cleanup_task, BOT_USERNAME, BOT_WEBHOOK_READY
+    global room_cleanup_task, skyline_crash_task, BOT_USERNAME, BOT_WEBHOOK_READY
     if room_store:
         await room_store.connect()
         for saved in await room_store.load_rooms():
@@ -216,6 +217,7 @@ async def initialize_room_database():
                 escrowed=saved.get("escrowed", False),
             )
             rooms[room.code] = room
+        skyline_crash_task = asyncio.create_task(run_skyline_crash_rounds())
     room_cleanup_task = asyncio.create_task(expire_waiting_rooms())
     if BOT_TOKEN and WEBAPP_URL:
         try:
@@ -231,15 +233,34 @@ async def initialize_room_database():
 
 @app.on_event("shutdown")
 async def close_room_database():
-    global room_cleanup_task
-    if room_cleanup_task:
-        room_cleanup_task.cancel()
-        try:
-            await room_cleanup_task
-        except asyncio.CancelledError:
-            pass
+    global room_cleanup_task, skyline_crash_task
+    for task in (room_cleanup_task, skyline_crash_task):
+        if task:
+            task.cancel()
+    for task in (room_cleanup_task, skyline_crash_task):
+        if task:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
     if room_store:
         await room_store.close()
+
+
+async def run_skyline_crash_rounds():
+    """Advance the one shared Crash timeline even when no members are connected."""
+    assert room_store is not None
+    while True:
+        try:
+            edge = await room_store.skyline_crash_edge()
+            await room_store.skyline_crash_live_state(edge)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logging.getLogger("skyline_crash").warning(
+                "Could not advance shared Crash round (%s).", type(exc).__name__
+            )
+        await asyncio.sleep(1)
 
 
 async def expire_waiting_rooms():
@@ -653,6 +674,14 @@ async def list_games():
 async def crash_public_config():
     edge = await room_store.skyline_crash_edge() if room_store else Decimal("0.03")
     return {"edge": float(edge)}
+
+
+@app.get("/api/crash/state")
+async def crash_public_state():
+    if not room_store:
+        raise HTTPException(status_code=503, detail="The shared Skyline Crash server is not configured.")
+    edge = await room_store.skyline_crash_edge()
+    return await room_store.skyline_crash_live_state(edge)
 
 
 @app.get("/api/me")

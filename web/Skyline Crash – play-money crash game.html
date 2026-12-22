@@ -3,7 +3,7 @@
 <head><script id="tg-online-seed">(function(){var q=new URLSearchParams(location.search),room=q.get('room');window.__TG_ONLINE_ROOM=!!room;if(!room)return;var seed=2166136261;for(var c of room)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;Math.random=function(){seed+=0x6D2B79F5;var t=seed;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}})();</script>
 <meta charset="utf-8">
 <title>Skyline Crash – play-money crash game</title>
-<meta name="claude:search" content="A play-money crash game, similar to Aviator-style multiplier games. Place a bet, watch the multiplier climb and cash out before it crashes. Uses provably fair HMAC-SHA256 seeds and a 3% house edge. Flies a green-yellow-red Ethiopian-style airliner. Dark flight-deck look. Signed-in players with the page open share the same rounds and see each other’s real bets and wins.">
+<meta name="claude:search" content="A play-money crash game with one server-synchronized live round shared by all members. The shared round schedule continues while no members are connected. No real funds or payouts.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
@@ -146,30 +146,14 @@ h2{font:800 1.05rem "Bricolage Grotesque",sans-serif;margin:0 0 6px}
 </main>
 
 <script>
-/* ===== "Server" module: everything here would run on your backend in a real build ===== */
-let EDGE = 0.03;
-const K = 0.06, MAX_MULT = 1000, BET_MS = 6000, PAUSE_MS = 3500;
-const enc = new TextEncoder();
-const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
-const randHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
-async function sha256(s){ return hex(await crypto.subtle.digest('SHA-256', enc.encode(s))); }
-async function hmac(key, msg){
-  const k = await crypto.subtle.importKey('raw', enc.encode(key), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
-  return hex(await crypto.subtle.sign('HMAC', k, enc.encode(msg)));
-}
-async function crashPoint(serverSeed, clientSeed, nonce){
-  const h = parseInt((await hmac(serverSeed, clientSeed + ':' + nonce)).slice(0, 13), 16); // 52 bits
-  const r = h / Math.pow(2, 52);                                   // uniform [0,1)
-  const c = Math.floor(100 * (1 - EDGE) / (1 - r)) / 100;
-  return Math.min(MAX_MULT, Math.max(1, c));
-}
+/* Multiplier animation follows the server-synchronized shared round state. */
+const K = 0.06, MAX_MULT = 1000, BET_MS = 6000;
 const multAt = t => Math.floor(Math.exp(K * t) * 100) / 100;       // t in seconds
-const tCrash = c => Math.log(c) / K;
 
 /* ===== Game state ===== */
 const MIN_BET = 5, MAX_BET = 5000, MAX_TOTAL = 10000, SLOTS = 2;   // per bet, per person per round, bets per round
 const $ = id => document.getElementById(id);
-let balance = 1000, nonce = 0, round = null, bets = [null, null], queued = [null, null], history = [];
+let balance = 1000, round = null, bets = [null, null], queued = [null, null], history = [];
 try { const b = parseFloat(localStorage.getItem('sc_bal')); if (b > 0) balance = b; } catch(e){}
 const save = () => { try { localStorage.setItem('sc_bal', balance); } catch(e){} };
 const showBal = () => { $('bal').textContent = balance.toFixed(2); save(); };
@@ -186,25 +170,61 @@ function checkBet(i, amount, forQueue){
   return null;
 }
 
-const EPOCH = Date.UTC(2026, 11, 1);
-function crashOf(i){ // deterministic per round number, so every player sees the same flight
-  let h = Math.imul(i + 1, 0x9E3779B1) ^ 0x85EBCA6B;
-  h = Math.imul(h ^ h >>> 15, 0x2C1B3C6D); h = Math.imul(h ^ h >>> 12, 0x297A2D39); h ^= h >>> 15;
-  const r = (h >>> 0) / 4294967296;
-  return Math.min(MAX_MULT, Math.max(1, Math.floor(100 * (1 - EDGE) / (1 - r)) / 100));
+let serverClockOffset = 0, crashSyncBusy = false;
+function applySharedCrashState(state){
+  serverClockOffset = Number(state.server_now_ms) - Date.now();
+  const perfNow = performance.now(), serverNow = Date.now() + serverClockOffset;
+  const age = Math.max(0, serverNow - Number(state.started_at_ms));
+  const changedRound = !round || round.n !== Number(state.round);
+  const previousPhase = changedRound ? null : round.phase;
+  if (changedRound){
+    bets = [null, null];
+    round = { n:Number(state.round), phase:state.phase, crash:state.crash_multiplier == null ? null : Number(state.crash_multiplier),
+      tBet:perfNow-age, betEndsAt:Number(state.bet_ends_at_ms), crashAt:Number(state.crash_at_ms), endsAt:Number(state.round_ends_at_ms), recorded:false };
+    pts = [];
+    if (state.phase === 'bet') for (let i=0;i<SLOTS;i++) if (queued[i]){ takeBet(i,queued[i].amount,queued[i].auto); queued[i]=null; }
+  } else {
+    round.phase = state.phase;
+    if (state.crash_multiplier != null) round.crash = Number(state.crash_multiplier);
+    round.betEndsAt = Number(state.bet_ends_at_ms); round.crashAt = Number(state.crash_at_ms); round.endsAt = Number(state.round_ends_at_ms);
+    round.tBet = perfNow-age;
+  }
+  const elapsed = Math.max(0, serverNow - Number(state.started_at_ms));
+  round.tFly = perfNow - Math.max(0, elapsed - BET_MS);
+  round.tCrash = perfNow - Math.max(0, serverNow - Number(state.crash_at_ms));
+  round.tEnd = perfNow - Math.max(0, serverNow - Number(state.round_ends_at_ms));
+  const enteringFlight = state.phase === 'fly' && (changedRound || previousPhase === 'bet');
+  if (enteringFlight){
+    pts = [];
+    const flightAge = Math.min(Math.max(0,(serverNow-Number(state.bet_ends_at_ms))/1000),Math.max(0,(Number(state.crash_at_ms)-Number(state.bet_ends_at_ms))/1000));
+    for(let t=0.1;t<flightAge;t+=0.1) pts.push([t,multAt(t)]);
+    if(flightAge>0) pts.push([flightAge,multAt(flightAge)]);
+  }
+  if (state.phase === 'crash' && !round.recorded){
+    round.recorded = true;
+    const flightSeconds = Math.max(0,(round.crashAt-round.betEndsAt)/1000);
+    if (!pts.length) for(let t=0.1;t<flightSeconds;t+=0.1) pts.push([t,multAt(t)]);
+    if(flightSeconds>0) pts.push([flightSeconds,round.crash]);
+    snapshotRound();
+    history.unshift({ c:round.crash, n:round.n }); history=history.slice(0,30);
+  }
+  const sharedHistory = Array.isArray(state.history) ? state.history.map(item=>({c:Number(item.crash),n:Number(item.round)})) : [];
+  if (state.phase === 'crash' && round.crash != null && !sharedHistory.some(item=>item.n===round.n)) sharedHistory.unshift({c:round.crash,n:round.n});
+  history = sharedHistory.slice(0,30);
+  renderHist(); share(); updateUI();
+  if (previousPhase !== state.phase || changedRound) renderBets(true);
 }
-function slotAt(now){ let i = 0, t = EPOCH; for (;;){ const c = crashOf(i), len = BET_MS + tCrash(c) * 1000 + PAUSE_MS; if (t + len > now) return { i, t, c }; t += len; i++; } }
-function prepare(){
-  const now = Date.now(), s = slotAt(now + 30), age = Math.max(0, now - s.t), pn = performance.now();
-  round = { n: s.i, crash: s.c, phase: 'bet', tBet: pn - age };
-  pts = [];
-  if (age >= BET_MS){ // joined mid-round: catch up to the shared clock
-    const T = (age - BET_MS) / 1000;
-    round.phase = 'fly'; round.tFly = pn - (age - BET_MS) ;
-    for (let t = 0; t < T; t += 0.1){ const m = multAt(t); if (m >= s.c) break; pts.push([t, m]); }
-    if (multAt(T) >= s.c){ round.phase = 'crash'; round.tCrash = round.tFly + tCrash(s.c) * 1000; }
-  } else for (let i = 0; i < SLOTS; i++) if (queued[i]){ takeBet(i, queued[i].amount, queued[i].auto); queued[i] = null; }
-  share(); updateUI();
+async function syncSharedCrashState(){
+  if (crashSyncBusy) return;
+  crashSyncBusy = true;
+  try {
+    const response = await fetch('/api/crash/state',{cache:'no-store'});
+    if (!response.ok) throw new Error('shared round unavailable');
+    applySharedCrashState(await response.json());
+  } catch(error) {
+    $('st').textContent = 'Connecting to shared live rounds…';
+    console.warn('Could not sync Skyline Crash round:',error);
+  } finally { crashSyncBusy = false; }
 }
 
 function takeBet(i, amount, auto){
@@ -226,43 +246,34 @@ function cashOut(i, m){
   share(); updateUI();
 }
 
-function endRound(){
-  round.phase = 'crash'; round.tCrash = round.tFly + tCrash(round.crash) * 1000;
-  snapshotRound();
-  history.unshift({ c: round.crash, s: round.serverSeed, cs: round.clientSeed, n: round.nonce });
-  history = history.slice(0, 30); renderHist();
-  const lost = bets.reduce((s, b) => s + (b && !b.cashed ? b.amount : 0), 0);
-  
-  updateUI();
-}
-
 /* ===== Main loop ===== */
 let pts = [];
 function frame(now){
   if (round){
     if (round.phase === 'bet'){
       const left = Math.max(0, BET_MS - (now - round.tBet));
-      $('st').textContent = 'Betting closes in ' + (left / 1000).toFixed(1) + 's';
+      $('st').textContent = 'Round #' + round.n + ' · betting closes in ' + (left / 1000).toFixed(1) + 's';
       $('mx').textContent = '1.00x'; $('mult').className = 'mult';
-      if (left <= 0){ round.phase = 'fly'; round.tFly = round.tBet + BET_MS; pts = []; updateUI(); }
     } else if (round.phase === 'fly'){
-      const t = (now - round.tFly) / 1000, m = multAt(t);
-      if (m >= round.crash){ endRound(); }
-      else {
+      const flightSeconds = Math.max(0,(round.crashAt-round.betEndsAt)/1000);
+      const rawT = Math.max(0,(now-round.tFly)/1000), t = Math.min(rawT,flightSeconds), m = multAt(t);
+      if (rawT < flightSeconds){
         $('mx').textContent = m.toFixed(2) + 'x';
         let open = 0;
         pts.push([t, m]);
-        for (let i = 0; i < SLOTS; i++){
+        for (let i = 0; i < SLOTS && rawT < flightSeconds; i++){
           const b = bets[i];
           if (b && !b.cashed && b.auto && m >= b.auto) cashOut(i, b.auto); // paid at exactly the target
           if (b && !b.cashed){ open += b.amount * m; $('go' + i).textContent = 'Cash out\n' + (b.amount * m).toFixed(2); }
         }
-        $('st').textContent = '';
+        $('st').textContent = 'Shared round #' + round.n;
+      } else {
+        $('mx').textContent = multAt(flightSeconds).toFixed(2) + 'x';
+        $('st').textContent = 'Round result syncing…';
       }
     } else if (round.phase === 'crash'){
       $('mx').textContent = round.crash.toFixed(2) + 'x'; $('mult').className = 'mult crashed';
-      $('st').textContent = '';
-      if (now - round.tCrash > PAUSE_MS){ bets = [null, null]; round = null; msg(''); prepare(); }
+      $('st').textContent = 'Round #' + round.n;
     }
   }
   renderBets(); draw(); requestAnimationFrame(frame);
@@ -413,8 +424,9 @@ function placeBet(i){
   if (!round) return;
   const bet = bets[i];
   if (round.phase === 'fly' && bet && !bet.cashed){
-    const m = multAt((performance.now() - round.tFly) / 1000); // server clock decides
-    return m < round.crash ? cashOut(i, m) : null;
+    if (Date.now()+serverClockOffset >= round.crashAt) return;
+    const m = multAt(Math.min((round.crashAt-round.betEndsAt)/1000,(performance.now()-round.tFly)/1000));
+    return cashOut(i, m);
   }
   if (round.phase === 'bet' && bet){ balance += bet.amount; showBal(); bets[i] = null; msg(''); share(); return updateUI(); }
   if (round.phase !== 'bet' && queued[i]){ queued[i] = null; msg(''); return updateUI(); }
@@ -505,7 +517,10 @@ $('onlav').innerHTML = avatar(me.av);
 const showOnline = () => { $('onl').textContent = Math.max(1, room$ ? room$.peers().filter(p => p.kind === 'viewer').length : 0) + ' online'; };
 (async () => { try { const c = window.claude && await claude.use('room'); if (c){ room$ = c; c.onPeers(() => { showOnline(); renderBets(true); }); showOnline(); share(); } } catch(e){} })();
 
-(async()=>{try{const response=await fetch('/api/crash/config',{cache:'no-store'});if(response.ok){const config=await response.json(),edge=Number(config.edge);if(Number.isFinite(edge)&&edge>=0&&edge<=0.2)EDGE=edge}}catch(error){console.warn('Using default Skyline Crash edge:',error)}showBal();prepare();requestAnimationFrame(frame)})();
+showBal();
+requestAnimationFrame(frame);
+syncSharedCrashState();
+setInterval(syncSharedCrashState,1000);
 </script>
 <script src="/static/online-bridge.js"></script></body>
 </html>

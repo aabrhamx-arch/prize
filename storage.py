@@ -4,6 +4,8 @@ import json
 import secrets
 import random
 import logging
+import math
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from decimal import Decimal
@@ -632,6 +634,77 @@ class RoomStore:
                 (str(edge),),
             )
         return edge
+
+    @staticmethod
+    def _skyline_crash_point(edge: Decimal) -> Decimal:
+        random_value = secrets.randbits(52) / 2**52
+        point = math.floor(100 * (1 - float(edge)) / (1 - random_value)) / 100
+        return Decimal(str(min(1000, max(1, point)))).quantize(Decimal("0.01"))
+
+    async def skyline_crash_live_state(self, edge: Decimal) -> dict[str, Any]:
+        """Return the shared always-on crash round, advancing it even after downtime."""
+        edge = min(Decimal("0.20"), max(Decimal("0"), edge))
+        async with self.pool.connection() as connection:
+            async with connection.transaction():
+                now = await (await connection.execute("SELECT clock_timestamp()")).fetchone()
+                now = now[0]
+                first_point = self._skyline_crash_point(edge)
+                await connection.execute(
+                    """INSERT INTO skyline_crash_live (singleton, round_no, started_at, crash_multiplier)
+                       VALUES (true, 1, %s, %s) ON CONFLICT (singleton) DO NOTHING""",
+                    (now, first_point),
+                )
+                row = await (await connection.execute(
+                    """SELECT round_no, started_at, crash_multiplier FROM skyline_crash_live
+                       WHERE singleton=true FOR UPDATE"""
+                )).fetchone()
+                round_no, started_at, point = int(row[0]), row[1], Decimal(row[2])
+                completed = []
+                while True:
+                    bet_ends_at = started_at + timedelta(seconds=6)
+                    crash_at = bet_ends_at + timedelta(seconds=math.log(float(point)) / 0.06)
+                    ends_at = crash_at + timedelta(milliseconds=3500)
+                    if now < ends_at:
+                        break
+                    completed.append((round_no, point, crash_at))
+                    if len(completed) > 20:
+                        completed.pop(0)
+                    round_no += 1
+                    started_at = ends_at
+                    point = self._skyline_crash_point(edge)
+                if completed:
+                    await connection.executemany(
+                        """INSERT INTO skyline_crash_history (round_no, crash_multiplier, crashed_at)
+                           VALUES (%s, %s, %s) ON CONFLICT (round_no) DO NOTHING""",
+                        completed,
+                    )
+                    await connection.execute(
+                        """UPDATE skyline_crash_live SET round_no=%s, started_at=%s, crash_multiplier=%s
+                           WHERE singleton=true""",
+                        (round_no, started_at, point),
+                    )
+                await connection.execute(
+                    """DELETE FROM skyline_crash_history WHERE round_no < %s""",
+                    (max(1, round_no - 20),),
+                )
+                phase = "bet" if now < bet_ends_at else "fly" if now < crash_at else "crash"
+                history_rows = await (await connection.execute(
+                    """SELECT round_no, crash_multiplier FROM skyline_crash_history
+                       ORDER BY round_no DESC LIMIT 12"""
+                )).fetchall()
+        to_ms = lambda value: int(value.timestamp() * 1000)
+        return {
+            "round": round_no,
+            "phase": phase,
+            "started_at_ms": to_ms(started_at),
+            "bet_ends_at_ms": to_ms(bet_ends_at),
+            "crash_at_ms": to_ms(crash_at),
+            "round_ends_at_ms": to_ms(ends_at),
+            "crash_multiplier": float(point) if phase == "crash" else None,
+            "server_now_ms": to_ms(now),
+            "edge": float(edge),
+            "history": [{"round": int(item[0]), "crash": float(item[1])} for item in history_rows],
+        }
 
     async def create_ad(self, title: str, body: str, image_url: str, target_url: str, actor_id: str,
                         show_in_bot_welcome: bool = False) -> dict[str, Any]:
