@@ -81,7 +81,12 @@ $('form').onsubmit=e=>{e.preventDefault();const v=$('amount').value.trim();if(!/
 $('cancel').onclick=async()=>{if(!seat||busy)return;busy=true;$('cancel').disabled=true;
  try{await api('/api/rooms/'+encodeURIComponent(seat.code)+'/leave','POST');clearSeat();notice('Search cancelled.');await wallet();await cards()}catch(e){notice(e.message,true)}finally{busy=false;$('cancel').disabled=false;await poll()}};
 (async()=>{try{const games=await api('/api/games');const g=games.find(x=>x.id==='xo');if(!g||!g.enabled||!g.money_ready)throw Error(g?.maintenance_message||'XO is unavailable');
- setEnabled(true);await wallet();await cards();try{seat=JSON.parse(sessionStorage.getItem(key))}catch{}if(seat)await poll()
+ setEnabled(true);await wallet();await cards();try{seat=JSON.parse(sessionStorage.getItem(key))}catch{}if(seat){await poll();return}
+ const url=new URL(location.href),again=url.searchParams.get('again');
+ if(again!==null){url.searchParams.delete('again');history.replaceState(null,'',url.pathname+url.search+url.hash);
+   if(again==='FREE'||/^[0-9]{1,8}(?:\.[0-9]{1,2})?$/.test(again)&&Number(again)>=5)await match(again);
+   else notice('Choose a stake to play again.',true);
+ }
  }catch(e){setEnabled(false);notice(e.message,true)}})();
 setInterval(()=>{tick();if(seat)poll()},1000);
 setInterval(()=>{if(enabled&&!seat&&!busy)cards().catch(()=>{})},5000);

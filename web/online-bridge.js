@@ -66,7 +66,7 @@
     return node || null;
   }
   function isUi(target) {
-    return target?.closest?.('#tg-online-badge, #mygames-back');
+    return target?.closest?.('#tg-online-badge, #mygames-back, [data-xo-nav]');
   }
   function send(input) {
     if (!socket || socket.readyState !== WebSocket.OPEN || !room || room.status !== 'started') return false;
