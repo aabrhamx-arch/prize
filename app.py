@@ -1141,6 +1141,8 @@ async def leave_room(code: str, request: Request):
     return {"cancelled": room.code, "refunded": room.escrowed, "left": user["id"]}
 
 async def broadcast(room: Room, message: dict):
+    if room.game_id == "zone" and message.get("type") == "game_state" and isinstance(message.get("state"), dict):
+        message = dict(message, state=dict(message["state"], server_now=time.time()))
     dead = []
     for ws in list(room.sockets):
         try:
@@ -1175,7 +1177,8 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
     room.disconnected_at.pop(player.player_id, None)
     await websocket.send_json({"type": "room", "room": room_view(room)})
     if room.state is not None:
-        await websocket.send_json({"type": "game_state", "state": room.state})
+        state = dict(room.state, server_now=time.time()) if room.game_id == "zone" else room.state
+        await websocket.send_json({"type": "game_state", "state": state})
     await broadcast(room, {"type": "room", "room": room_view(room)})
     try:
         while True:

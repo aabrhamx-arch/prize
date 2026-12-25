@@ -110,6 +110,21 @@ canvas{width:100%;height:auto;aspect-ratio:9/16;touch-action:none;user-select:no
 #st{min-height:20px;margin:6px 0 0;font-size:12px}
 .ov.fx{inset:0;width:min(100%,600px);height:100dvh;padding:20px;overflow:auto;justify-content:safe center}
 #connection[hidden]{display:none}
+#shotTools{position:fixed;z-index:60;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92%,420px);padding:16px;border:1px solid #6a55e0;border-radius:16px;background:#140d33;box-shadow:0 0 0 100vmax #07031ab8}
+#shotTools[hidden]{display:none}
+#shotTools header{display:flex;align-items:center;justify-content:space-between;font-weight:700;margin-bottom:8px}
+#shotTools header button{flex:none}
+#shotTools .row{margin:5px 0;gap:5px}
+#shotTools button{min-height:38px;padding:5px}
+#shotTools label{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0}
+#shotTools input{flex:1;min-width:0;accent-color:#27e6ff;touch-action:pan-y}
+#shotTools .shoot{width:100%;background:#27c3ad;color:#061028;font-weight:800}
+#shotTools button:disabled{opacity:.55}
+#leaveDialog{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#07031acc;padding:16px}
+#leaveDialog[hidden]{display:none}
+#leaveDialog>div{width:min(100%,380px);border:1px solid #6a55e0;border-radius:16px;background:#140d33;padding:16px}
+#leaveDialog h2{font-size:18px;letter-spacing:0;color:#eaf6ff}
+#leaveDialog p{margin:8px 0}
 @media (orientation:landscape) and (max-height:650px){
  #app{max-width:100%;padding-top:4px;padding-bottom:4px}
  #game:not(.hide){display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,24%);grid-template-rows:auto 5px minmax(0,1fr) auto;column-gap:10px;align-items:center}
@@ -144,9 +159,24 @@ canvas{width:100%;height:auto;aspect-ratio:9/16;touch-action:none;user-select:no
    <button id="again">Back to lobby</button>
   </div>
  </div>
- <div id="ctl"><button id="bh">? Help</button><button id="styleBtn">Style</button><button id="bs">♪ Sound on</button><button id="bf">⚑ Forfeit</button></div>
+ <div id="ctl"><button id="aimBtn">Aim / Shoot</button><button id="bh">? Help</button><button id="styleBtn">Style</button><button id="bs">♪ Sound on</button><button id="bf">⚑ Forfeit</button></div>
  <div id="st"></div>
+ <section id="shotTools" role="dialog" aria-modal="true" aria-label="Aim and shoot" hidden>
+  <header>Aim and shoot <button type="button" id="closeShot">Close</button></header>
+  <div class="row" id="strikerChoices" aria-label="Choose striker">
+   <button type="button" data-index="0">1</button><button type="button" data-index="1">2</button>
+   <button type="button" data-index="2">3</button><button type="button" data-index="3">4</button>
+  </div>
+  <label>Aim <input id="aimAngle" type="range" min="0" max="359" value="270"><output id="angleValue">270°</output></label>
+  <label>Power <input id="shotPower" type="range" min="8" max="100" value="65"><output id="powerValue">65%</output></label>
+  <button type="button" id="shootButton" class="shoot">Shoot selected striker</button>
+ </section>
  </div>
+</div>
+<div id="leaveDialog" role="dialog" aria-modal="true" aria-label="Leave match" hidden>
+ <div><h2>Leave this match?</h2><p>Your opponent will win the match and stake.</p>
+ <div class="row"><button id="stayMatch">Keep playing</button><button id="leaveMatch">Forfeit</button></div>
+ <p id="leaveError" role="status"></p></div>
 </div>
 <div id="connection" role="status" style="position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:20;background:#21184c;border:1px solid #6a55e0;color:#eaf6ff;padding:8px 14px;border-radius:12px"><span id="connectionText">Connecting to match…</span></div>
 <div class="ov fx hide" id="help">
@@ -159,8 +189,8 @@ canvas{width:100%;height:auto;aspect-ratio:9/16;touch-action:none;user-select:no
    <div class="row" id="tbl"><button data-t="ice" class="on">Neon</button><button data-t="night">Plasma</button><button data-t="felt">Aqua</button></div>
    <p class="lbl">Strikers</p>
    <div class="row" id="skn"><button data-k="classic" class="on">Classic</button><button data-k="neon">Neon</button><button data-k="metal">Metal</button></div><button class="go" data-x="sty">Done</button></div>
-<script src="/static/zone-art.js"></script>
-<script src="/static/zone-client.js"></script>
-<script src="/static/online-bridge.js"></script>
+<script src="/static/zone-art.js?v=2"></script>
+<script src="/static/zone-client.js?v=3"></script>
+<script src="/static/online-bridge.js?v=3"></script>
 </body>
 </html>
