@@ -6,47 +6,82 @@
 <title>Lucky Brass XO · AB Prize</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101725;color:#eef3ff;font:15px/1.5 system-ui,sans-serif}
-main{max-width:650px;margin:auto;padding:16px}header{display:flex;justify-content:space-between;align-items:center;gap:10px}
-a,button,select{font:inherit;border:1px solid #3b4c67;border-radius:11px;padding:10px 14px}
-a{color:#e5eaff;text-decoration:none;background:#24334b}button{cursor:pointer;background:#8b70dc;color:white;font-weight:750}
-button:disabled{opacity:.55;cursor:default}.panel{background:#192438;border:1px solid #30415a;border-radius:18px;padding:18px;margin-top:16px}
-h1,h2,p{margin:0}h1{font-size:30px}.muted{color:#a7b6cd;font-size:14px}.wallet{color:#b7f4cf;font-weight:700;text-align:right}
-label{display:block;margin:14px 0 6px;color:#b9c6db}select{width:100%;background:#111a2b;color:#fff}
-.primary{width:100%;margin-top:14px;background:#8b70dc}.secondary{background:#24334b;margin-top:12px}
-#notice{color:#ffcf8e;margin-top:12px}#notice.error{background:#642630;color:#fff;padding:10px;border-radius:10px}
+:root{color-scheme:dark;--bg:#0b111a;--card:#111a28;--line:#26334a;--gold:#ffc637;--mut:#9ba9bf;--ink:#e8effa;--green:#50d993}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif;min-height:100dvh}
+main{width:min(100%,560px);margin:auto;padding:14px 14px 24px}header,.hero{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.logo{font:900 clamp(18px,5vw,27px)/1 Georgia,serif;color:var(--gold);white-space:nowrap}.logo b{color:#36cce2}
+.wallet,.back{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 10px;font-weight:700;font-size:13px}
+.back{color:var(--ink);text-decoration:none;border-radius:10px;white-space:nowrap}
+.hero{margin:14px 0 3px}.hero h1{margin:0;flex:1;text-align:center;color:var(--gold);font-size:20px;padding-right:57px}
+p{margin:0}.sub{text-align:center;color:var(--mut);font-size:13px;margin-bottom:12px}
+#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+.stake{background:var(--card);border:1px solid var(--line);border-radius:14px;min-height:162px;padding:10px 5px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.icon{width:33px;height:33px;border-radius:50%;display:grid;place-items:center;background:var(--accent);box-shadow:0 0 16px color-mix(in srgb,var(--accent),transparent 55%);font-size:17px}
+.amount{font:900 23px/1 Georgia,serif;color:var(--accent)}.unit,.waitingCount{font-size:11px;color:var(--mut)}.rule{height:1px;width:80%;background:var(--line);margin:3px}
+.tag{color:var(--green);background:#123323;border:1px solid #245b39;border-radius:20px;padding:2px 9px;font-size:11px;font-weight:700}
+.custom{display:flex;gap:7px;margin-top:10px}.custom input{min-width:0;flex:1;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px}
+.action{border:0;border-radius:12px;background:linear-gradient(90deg,#ffcf21,#ff9b00);color:#201500;font-weight:800;padding:10px 13px}
+#free{display:block;margin:10px auto 0;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 14px;color:var(--mut)}
+button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#waiting{text-align:center;margin:18px auto;max-width:400px}#waiting h2{font-size:19px;color:var(--gold)}
+.spinner{width:44px;height:44px;margin:20px auto 10px;border:3px solid var(--line);border-top-color:var(--gold);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+#cancel{width:100%;border:1px solid var(--line);background:var(--card);border-radius:13px;padding:12px;margin-top:12px;font-weight:750}
+#notice{margin-top:10px;text-align:center;color:var(--mut)}#notice.error{background:#642630;color:#fff;border-radius:10px;padding:10px}
 [hidden]{display:none!important}
 </style>
 </head>
 <body><main>
-<header><a href="/">← Home</a><span class="wallet" id="wallet">Loading wallet…</span></header>
-<section class="panel"><p class="muted">AB PRIZE · ONLINE GAME</p><h1>Lucky Brass XO</h1><p class="muted">Play against another member. We’ll find an opponent with the same entry stake and start automatically.</p></section>
-<section class="panel" id="setup"><h2>Find an opponent</h2>
-<form id="form"><label for="stake">Entry stake</label><select id="stake" required></select>
-<button class="primary" id="play" disabled>Play online</button></form></section>
-<section class="panel" id="waiting" hidden><h2>Looking for an opponent…</h2>
-<p class="muted" id="countdown"></p><button class="secondary" id="cancel">Cancel search</button></section>
+<header><div class="logo">LUCKY BRASS <b>XO</b></div><span class="wallet" id="wallet">Loading wallet…</span></header>
+<section id="setup">
+<div class="hero"><a class="back" href="/">‹ Home</a><h1>Choose your stake</h1></div>
+<p class="sub">Pick a stake or enter your own amount. We’ll find a player at the same stake.</p>
+<div id="cards"></div>
+<form class="custom" id="form"><input id="amount" inputmode="decimal" placeholder="Your own amount (min 5)" aria-label="Custom stake in Birr" required><button class="action" id="create" disabled>Create table</button></form>
+<button id="free" type="button" disabled>Free match</button>
+</section>
+<section id="waiting" hidden><h2 id="tableTitle"></h2><div class="spinner"></div>
+<p class="sub" id="countdown" role="status">Looking for an opponent…</p>
+<button id="cancel">Cancel and get my stake back</button></section>
 <p id="notice" role="status"></p>
 </main><script>
 const $=id=>document.getElementById(id),tg=window.Telegram?.WebApp;
 if(tg){tg.ready();tg.expand()}
-let seat=null,busy=false,polling=false;
-const key='ab-wallet-seat-xo';
+let seat=null,busy=false,polling=false,enabled=false,expires=0;
+const key='ab-wallet-seat-xo',presets=['10','20','50','100'];
+const icons=['🎯','🕹️','💎','👑'],colors=['#ffc637','#4ade80','#38bdf8','#d946ef'];
 function headers(){const h={'Content-Type':'application/json'};if(tg?.initData)h['X-Telegram-InitData']=tg.initData;else{let id=localStorage.getItem('tg-game-player');if(!id){id='guest-'+crypto.randomUUID();localStorage.setItem('tg-game-player',id)}h['X-Player-ID']=id;h['X-Player-Name']='Player'}return h}
 async function api(path,method='GET',body){const r=await fetch(path,{method,headers:headers(),cache:'no-store',body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Request failed');return d}
 function notice(t='',error=false){$('notice').textContent=t;$('notice').classList.toggle('error',error)}
-async function wallet(){try{const p=await api('/api/me');$('wallet').textContent=p.role==='owner'?'Owner account':'Home wallet · Br '+Number(p.balance||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}catch{$('wallet').textContent='Wallet unavailable'}}
-function clearSeat(){seat=null;sessionStorage.removeItem(key);$('setup').hidden=false;$('waiting').hidden=true}
-function update(r){if(r.status==='started'||r.status==='finished'){sessionStorage.removeItem(key);location.href='/play/xo?room='+encodeURIComponent(r.code)+'&token='+encodeURIComponent(seat.token);return}
- if(r.status!=='waiting'){clearSeat();notice('Search ended. You can try again.');wallet();return}
- $('setup').hidden=true;$('waiting').hidden=false;$('countdown').textContent='Search expires in '+Math.ceil(r.expires_in||0)+'s. Your entry is held while waiting.'}
+async function wallet(){try{const p=await api('/api/me');$('wallet').textContent=p.role==='owner'?'Owner account':'👛 Br '+Number(p.balance||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}catch{$('wallet').textContent='Wallet unavailable'}}
+function clearSeat(){seat=null;expires=0;sessionStorage.removeItem(key);$('setup').hidden=false;$('waiting').hidden=true}
+function update(r){
+ if(r.status==='started'||r.status==='finished'){sessionStorage.removeItem(key);location.href='/play/xo?room='+encodeURIComponent(r.code)+'&token='+encodeURIComponent(seat.token);return}
+ if(r.status!=='waiting'){clearSeat();notice('Search ended. Any locked stake was refunded.');wallet();return}
+ $('setup').hidden=true;$('waiting').hidden=false;$('tableTitle').textContent=r.stake==='FREE'?'Free table':'Br '+r.stake+' table';
+ expires=Date.now()+Math.max(0,r.expires_in||0)*1000;tick();
+}
+function tick(){if(seat&&expires)$('countdown').textContent='Looking for an opponent… '+Math.max(0,Math.ceil((expires-Date.now())/1000))+'s'}
 function remember(r){seat={code:r.code,token:r.player_token};sessionStorage.setItem(key,JSON.stringify(seat));update(r)}
+async function match(stake){if(busy||!enabled)return;busy=true;notice();setEnabled(false);
+ try{remember(await api('/api/xo/matchmake','POST',{stake}))}catch(e){notice(e.message,true)}finally{busy=false;setEnabled(enabled);await wallet()}}
+function setEnabled(on){enabled=on;$('create').disabled=$('free').disabled=!on;for(const b of $('cards').children)b.disabled=!on}
+$('free').onclick=()=>match('FREE');
 async function poll(){if(!seat||busy||polling)return;polling=true;try{update(await api('/api/rooms/'+encodeURIComponent(seat.code)))}catch(e){notice(e.message,true)}finally{polling=false}}
-$('form').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('play').disabled=true;notice();try{remember(await api('/api/xo/matchmake','POST',{stake:$('stake').value}))}catch(e){notice(e.message,true)}finally{busy=false;$('play').disabled=false}};
-$('cancel').onclick=async()=>{if(!seat||busy)return;busy=true;try{await api('/api/rooms/'+encodeURIComponent(seat.code)+'/leave','POST');clearSeat();notice('Search cancelled.');await wallet()}catch(e){notice(e.message,true)}finally{busy=false;await poll()}};
+async function cards(){
+ const list=await api('/api/rooms?game_id=xo');const root=$('cards');root.replaceChildren();
+ presets.forEach((v,i)=>{const n=list.filter(r=>Number(r.stake)===Number(v)&&r.player_count===1).length;
+ const b=document.createElement('button');b.type='button';b.className='stake';b.style.setProperty('--accent',colors[i]);b.disabled=!enabled;
+ b.innerHTML='<span class="icon">'+icons[i]+'</span><span class="amount">'+v+'</span><span class="unit">BIRR</span><span class="rule"></span><span class="waitingCount">● '+n+' waiting</span><span class="unit">🏆 '+(Number(v)*2)+' ETB pot</span><span class="tag">'+(n?'Find player':'Open a table')+'</span>';
+ b.onclick=()=>match(v);root.append(b)});
+}
+$('form').onsubmit=e=>{e.preventDefault();const v=$('amount').value.trim();if(!/^[0-9]{1,8}(?:\.[0-9]{1,2})?$/.test(v)||Number(v)<5){notice('Enter at least Br 5, with up to two decimal places.',true);return}match(v)};
+$('cancel').onclick=async()=>{if(!seat||busy)return;busy=true;$('cancel').disabled=true;
+ try{await api('/api/rooms/'+encodeURIComponent(seat.code)+'/leave','POST');clearSeat();notice('Search cancelled.');await wallet();await cards()}catch(e){notice(e.message,true)}finally{busy=false;$('cancel').disabled=false;await poll()}};
 (async()=>{try{const games=await api('/api/games');const g=games.find(x=>x.id==='xo');if(!g||!g.enabled||!g.money_ready)throw Error(g?.maintenance_message||'XO is unavailable');
- for(const v of g.stakes){const o=document.createElement('option');o.value=v;o.textContent=v==='FREE'?'Free':'Br '+v;$('stake').append(o)}
- $('stake').value=g.stakes.includes('50')?'50':g.stakes[0];$('play').disabled=false;await wallet();try{seat=JSON.parse(sessionStorage.getItem(key))}catch{}if(seat)await poll()
- }catch(e){notice(e.message,true)}})();
-setInterval(poll,1000);
+ setEnabled(true);await wallet();await cards();try{seat=JSON.parse(sessionStorage.getItem(key))}catch{}if(seat)await poll()
+ }catch(e){setEnabled(false);notice(e.message,true)}})();
+setInterval(()=>{tick();if(seat)poll()},1000);
+setInterval(()=>{if(enabled&&!seat&&!busy)cards().catch(()=>{})},5000);
 </script></body></html>

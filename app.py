@@ -53,7 +53,7 @@ GAME_CONFIG = {
     "fruit": {"name": "Fruit Fever 27", "theme": "fruit", "min": 2, "max": 8, "modes": ["Fruit Challenge"], "stakes": ["FREE", "10", "25", "50", "100"], "options": ["1 round", "3 rounds"]},
     "flick": {"name": "Flick Pitch", "theme": "flick", "min": 2, "max": 2, "modes": ["Penalty Duel"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["First to 5 kicks", "First to 10 kicks"]},
     "bingo": {"name": "Lucky Brass Bingo", "theme": "bingo", "min": 2, "max": 20, "modes": ["Bingo Room"], "stakes": ["FREE", "10", "25", "50", "100"], "options": ["1 card", "2 cards"]},
-    "xo": {"name": "Lucky Brass XO", "theme": "xo", "min": 2, "max": 2, "modes": ["Classic XO"], "stakes": ["FREE", "10", "25", "50", "100"], "options": ["3 × 3 board", "Best of 3"]},
+    "xo": {"name": "Lucky Brass XO", "theme": "xo", "min": 2, "max": 2, "modes": ["Classic XO"], "stakes": ["FREE", "10", "20", "25", "50", "100"], "options": ["3 × 3 board", "Best of 3"]},
     "checkers": {"name": "Checkers", "theme": "checkers", "min": 2, "max": 2, "modes": ["Classic Checkers"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["5 min", "10 min", "No timer"]},
     "chess": {"name": "Chess", "theme": "chess", "min": 2, "max": 2, "modes": ["Rapid", "Blitz", "No timer"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["3 min", "5 min", "10 min"]},
     "pool": {"name": "8 Ball Pool", "theme": "pool", "min": 2, "max": 2, "modes": ["8 Ball"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["Standard", "Quick match"]},
@@ -67,6 +67,7 @@ ONLINE_READY = set(GAME_CONFIG)
 MONEY_READY = {"xo", "pool", "flick", "zone"}
 ROOM_FEE_RATE = Decimal("0.10")
 ROOM_WAIT_TTL_SECONDS = 2 * 60
+XO_WAIT_TTL_SECONDS = 45
 XO_TURN_TIMEOUT_SECONDS = 20
 GAME_FILES = {
     "kangaroo": "Spot_Kick_House_Edge.html", "royal": "Royal Spin.html",
@@ -413,9 +414,9 @@ async def expire_waiting_rooms():
                     await expire_zone_turn(room, now)
                 except Exception:
                     pass
-            if room.status == "waiting" and now - room.created_at >= ROOM_WAIT_TTL_SECONDS:
+            if room.status == "waiting" and now - room.created_at >= room_wait_seconds(room):
                 async with room.input_lock:
-                    if room.status != "waiting" or time.time() - room.created_at < ROOM_WAIT_TTL_SECONDS:
+                    if room.status != "waiting" or time.time() - room.created_at < room_wait_seconds(room):
                         continue
                     try:
                         if room.escrowed:
@@ -598,6 +599,14 @@ class RoomCreate(BaseModel):
 class XOMatchmaking(BaseModel):
     stake: str
 
+
+def normalize_xo_stake(stake: str) -> str:
+    if stake == "FREE":
+        return stake
+    if not re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,2})?", stake) or Decimal(stake) < 5:
+        raise HTTPException(status_code=400, detail="Enter at least Br 5, with up to two decimal places.")
+    return format(Decimal(stake).normalize(), "f")
+
 class MemberInput(BaseModel):
     telegram_id: str = Field(min_length=3, max_length=32)
     name: str = Field(min_length=1, max_length=80)
@@ -742,12 +751,16 @@ async def require_player(user: dict) -> None:
         raise HTTPException(status_code=403, detail="Partner accounts use the partner approvals page.")
 
 
+def room_wait_seconds(room: Room) -> int:
+    return XO_WAIT_TTL_SECONDS if room.game_id == "xo" else ROOM_WAIT_TTL_SECONDS
+
+
 def room_view(room: Room, include_players: bool = True) -> dict:
     now = time.time()
     result = {"code": room.code, "game_id": room.game_id, "game_name": GAME_CONFIG[room.game_id]["name"],
               "mode": room.mode, "stake": room.stake, "option": room.option, "private": room.private,
               "max_players": room.max_players, "status": room.status, "player_count": len(room.players),
-              "created_at": room.created_at, "expires_in": max(0.0, ROOM_WAIT_TTL_SECONDS - (now - room.created_at)) if room.status == "waiting" else 0.0,
+              "created_at": room.created_at, "expires_in": max(0.0, room_wait_seconds(room) - (now - room.created_at)) if room.status == "waiting" else 0.0,
               "host_id": room.host_id,
               "escrowed": room.escrowed, "money_ready": room.game_id in MONEY_READY}
     result["host_name"] = next((p.name for p in room.players if p.player_id == room.host_id), "Host")
@@ -784,7 +797,7 @@ async def health():
 async def list_games():
     controls = await game_controls()
     return [{"id": key, **value, "color": GAME_COLORS[key], "online_ready": key in ONLINE_READY,
-             "room_wait_seconds": ROOM_WAIT_TTL_SECONDS,
+             "room_wait_seconds": XO_WAIT_TTL_SECONDS if key == "xo" else ROOM_WAIT_TTL_SECONDS,
              "money_ready": key in MONEY_READY,
              "money_note": ("Wallet stakes use server-validated results with a 10% service fee." if key in MONEY_READY
                             else "Free online rooms are available. Wallet stakes unlock after server-side game validation."),
@@ -925,26 +938,25 @@ async def matchmake_xo(data: XOMatchmaking, request: Request):
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="The owner manages games and cannot play.")
     config = GAME_CONFIG["xo"]
-    if data.stake not in config["stakes"]:
-        raise HTTPException(status_code=400, detail="Choose an available entry stake.")
+    stake = normalize_xo_stake(data.stake)
     async with xo_matchmaking_lock:
         # Resume an existing match before looking for another opponent.
         for room in sorted(rooms.values(), key=lambda r: r.created_at, reverse=True):
             if room.game_id != "xo" or room.status not in {"waiting", "started"}:
                 continue
-            if room.status == "waiting" and time.time() - room.created_at >= ROOM_WAIT_TTL_SECONDS:
+            if room.status == "waiting" and time.time() - room.created_at >= room_wait_seconds(room):
                 continue
             player = next((p for p in room.players if p.player_id == user["id"]), None)
             if player:
                 return {**room_view(room), "player_token": player.token, "player_id": player.player_id}
         for room in sorted(rooms.values(), key=lambda r: r.created_at):
             if (room.game_id == "xo" and room.status == "waiting" and not room.private
-                    and room.stake == data.stake and len(room.players) == 1
-                    and time.time() - room.created_at < ROOM_WAIT_TTL_SECONDS):
+                    and normalize_xo_stake(room.stake) == stake and len(room.players) == 1
+                    and time.time() - room.created_at < room_wait_seconds(room)):
                 joined = await join_room(room.code, request)
                 await start_room_game(room)
                 return {**joined, **room_view(room)}
-        return await create_room(RoomCreate(game_id="xo", mode=config["modes"][0], stake=data.stake,
+        return await create_room(RoomCreate(game_id="xo", mode=config["modes"][0], stake=stake,
                                             option=config["options"][0], max_players=2), request)
 
 @app.get("/api/rooms/{code}")
@@ -964,10 +976,12 @@ async def create_room(data: RoomCreate, request: Request):
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="The owner manages games and cannot join a game.")
     config = GAME_CONFIG[data.game_id]
-    custom_stake = data.game_id in {"flick", "zone"} and bool(re.fullmatch(r"[0-9]{1,15}(?:\.[0-9]{1,2})?", data.stake)) and Decimal(data.stake) > 0
+    if data.game_id == "xo":
+        data.stake = normalize_xo_stake(data.stake)
+    custom_stake = (data.game_id == "xo" and data.stake != "FREE") or (data.game_id in {"flick", "zone"} and bool(re.fullmatch(r"[0-9]{1,15}(?:\.[0-9]{1,2})?", data.stake)) and Decimal(data.stake) > 0)
     if data.mode not in config["modes"] or (data.stake not in config["stakes"] and not custom_stake) or data.option not in config["options"]:
         raise HTTPException(status_code=400, detail="Choose one of the available game settings.")
-    if custom_stake:
+    if custom_stake and data.game_id != "xo":
         data.stake = format(Decimal(data.stake).quantize(Decimal("0.01")), "f")
     if not config["min"] <= data.max_players <= config["max"]:
         raise HTTPException(status_code=400, detail="Invalid player count for this game.")
@@ -1007,7 +1021,7 @@ async def join_room(code: str, request: Request):
         raise HTTPException(status_code=403, detail="The owner manages games from the owner page and cannot join a game.")
     await ensure_game_enabled(room.game_id)
     async with room.input_lock:
-        if room.status == "waiting" and time.time() - room.created_at >= ROOM_WAIT_TTL_SECONDS:
+        if room.status == "waiting" and time.time() - room.created_at >= room_wait_seconds(room):
             raise HTTPException(status_code=410, detail="This room has expired. Waiting rooms close after two minutes.")
         if room.status in {"cancelled", "finished"}:
             raise HTTPException(status_code=409, detail="This room is closed.")
@@ -1065,7 +1079,7 @@ async def start_room_game(room: Room):
     async with room.input_lock:
         if room.status != "waiting":
             raise HTTPException(status_code=409, detail="This room has already started or closed.")
-        if time.time() - room.created_at >= ROOM_WAIT_TTL_SECONDS:
+        if time.time() - room.created_at >= room_wait_seconds(room):
             raise HTTPException(status_code=410, detail="This room has expired. Waiting rooms close after two minutes.")
         if len(room.players) < GAME_CONFIG[room.game_id]["min"]:
             raise HTTPException(status_code=409, detail="Waiting for more players.")
