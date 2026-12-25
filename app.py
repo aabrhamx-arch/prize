@@ -108,6 +108,7 @@ class Room:
     input_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 rooms: dict[str, Room] = {}
+xo_matchmaking_lock = asyncio.Lock()
 room_store = RoomStore(DATABASE_URL) if DATABASE_URL else None
 room_cleanup_task: asyncio.Task | None = None
 skyline_crash_task: asyncio.Task | None = None
@@ -593,6 +594,10 @@ class RoomCreate(BaseModel):
     private: bool = False
     max_players: int = Field(ge=2, le=20)
 
+
+class XOMatchmaking(BaseModel):
+    stake: str
+
 class MemberInput(BaseModel):
     telegram_id: str = Field(min_length=3, max_length=32)
     name: str = Field(min_length=1, max_length=80)
@@ -911,6 +916,37 @@ async def list_rooms(game_id: str):
     return [room_view(r) for r in rooms.values() if r.game_id == game_id and r.status == "waiting" and not r.private
             and (r.stake == "FREE" or r.escrowed)]
 
+
+@app.post("/api/xo/matchmake")
+async def matchmake_xo(data: XOMatchmaking, request: Request):
+    await ensure_game_enabled("xo")
+    user = actor(request)
+    await require_player(user)
+    if OWNER_ID and user["id"] == OWNER_ID:
+        raise HTTPException(status_code=403, detail="The owner manages games and cannot play.")
+    config = GAME_CONFIG["xo"]
+    if data.stake not in config["stakes"]:
+        raise HTTPException(status_code=400, detail="Choose an available entry stake.")
+    async with xo_matchmaking_lock:
+        # Resume an existing match before looking for another opponent.
+        for room in sorted(rooms.values(), key=lambda r: r.created_at, reverse=True):
+            if room.game_id != "xo" or room.status not in {"waiting", "started"}:
+                continue
+            if room.status == "waiting" and time.time() - room.created_at >= ROOM_WAIT_TTL_SECONDS:
+                continue
+            player = next((p for p in room.players if p.player_id == user["id"]), None)
+            if player:
+                return {**room_view(room), "player_token": player.token, "player_id": player.player_id}
+        for room in sorted(rooms.values(), key=lambda r: r.created_at):
+            if (room.game_id == "xo" and room.status == "waiting" and not room.private
+                    and room.stake == data.stake and len(room.players) == 1
+                    and time.time() - room.created_at < ROOM_WAIT_TTL_SECONDS):
+                joined = await join_room(room.code, request)
+                await start_room_game(room)
+                return {**joined, **room_view(room)}
+        return await create_room(RoomCreate(game_id="xo", mode=config["modes"][0], stake=data.stake,
+                                            option=config["options"][0], max_players=2), request)
+
 @app.get("/api/rooms/{code}")
 async def get_room(code: str):
     room = rooms.get(code.upper())
@@ -1022,6 +1058,10 @@ async def start_room(code: str, request: Request):
         raise HTTPException(status_code=403, detail="The owner manages games and cannot play.")
     if user["id"] != room.host_id:
         raise HTTPException(status_code=403, detail="Only the room creator can start it.")
+    return await start_room_game(room)
+
+
+async def start_room_game(room: Room):
     async with room.input_lock:
         if room.status != "waiting":
             raise HTTPException(status_code=409, detail="This room has already started or closed.")
@@ -1750,6 +1790,8 @@ async def lobby(game_id: str):
         page = (WEB_DIR / "zone-lobby.html").read_text(encoding="utf-8")
     elif game_id == "flick":
         page = (WEB_DIR / "flick-lobby.html").read_text(encoding="utf-8")
+    elif game_id == "xo":
+        page = (WEB_DIR / "xo-lobby.html").read_text(encoding="utf-8")
     else:
         page = (WEB_DIR / "wallet-lobby.html").read_text(encoding="utf-8")
     return HTMLResponse(page.replace("</head>", '<script src="/static/partner-guard.js"></script></head>', 1))

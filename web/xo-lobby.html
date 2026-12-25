@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lucky Brass XO · AB Prize</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101725;color:#eef3ff;font:15px/1.5 system-ui,sans-serif}
+main{max-width:650px;margin:auto;padding:16px}header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+a,button,select{font:inherit;border:1px solid #3b4c67;border-radius:11px;padding:10px 14px}
+a{color:#e5eaff;text-decoration:none;background:#24334b}button{cursor:pointer;background:#8b70dc;color:white;font-weight:750}
+button:disabled{opacity:.55;cursor:default}.panel{background:#192438;border:1px solid #30415a;border-radius:18px;padding:18px;margin-top:16px}
+h1,h2,p{margin:0}h1{font-size:30px}.muted{color:#a7b6cd;font-size:14px}.wallet{color:#b7f4cf;font-weight:700;text-align:right}
+label{display:block;margin:14px 0 6px;color:#b9c6db}select{width:100%;background:#111a2b;color:#fff}
+.primary{width:100%;margin-top:14px;background:#8b70dc}.secondary{background:#24334b;margin-top:12px}
+#notice{color:#ffcf8e;margin-top:12px}#notice.error{background:#642630;color:#fff;padding:10px;border-radius:10px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<header><a href="/">← Home</a><span class="wallet" id="wallet">Loading wallet…</span></header>
+<section class="panel"><p class="muted">AB PRIZE · ONLINE GAME</p><h1>Lucky Brass XO</h1><p class="muted">Play against another member. We’ll find an opponent with the same entry stake and start automatically.</p></section>
+<section class="panel" id="setup"><h2>Find an opponent</h2>
+<form id="form"><label for="stake">Entry stake</label><select id="stake" required></select>
+<button class="primary" id="play" disabled>Play online</button></form></section>
+<section class="panel" id="waiting" hidden><h2>Looking for an opponent…</h2>
+<p class="muted" id="countdown"></p><button class="secondary" id="cancel">Cancel search</button></section>
+<p id="notice" role="status"></p>
+</main><script>
+const $=id=>document.getElementById(id),tg=window.Telegram?.WebApp;
+if(tg){tg.ready();tg.expand()}
+let seat=null,busy=false,polling=false;
+const key='ab-wallet-seat-xo';
+function headers(){const h={'Content-Type':'application/json'};if(tg?.initData)h['X-Telegram-InitData']=tg.initData;else{let id=localStorage.getItem('tg-game-player');if(!id){id='guest-'+crypto.randomUUID();localStorage.setItem('tg-game-player',id)}h['X-Player-ID']=id;h['X-Player-Name']='Player'}return h}
+async function api(path,method='GET',body){const r=await fetch(path,{method,headers:headers(),cache:'no-store',body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Request failed');return d}
+function notice(t='',error=false){$('notice').textContent=t;$('notice').classList.toggle('error',error)}
+async function wallet(){try{const p=await api('/api/me');$('wallet').textContent=p.role==='owner'?'Owner account':'Home wallet · Br '+Number(p.balance||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}catch{$('wallet').textContent='Wallet unavailable'}}
+function clearSeat(){seat=null;sessionStorage.removeItem(key);$('setup').hidden=false;$('waiting').hidden=true}
+function update(r){if(r.status==='started'||r.status==='finished'){sessionStorage.removeItem(key);location.href='/play/xo?room='+encodeURIComponent(r.code)+'&token='+encodeURIComponent(seat.token);return}
+ if(r.status!=='waiting'){clearSeat();notice('Search ended. You can try again.');wallet();return}
+ $('setup').hidden=true;$('waiting').hidden=false;$('countdown').textContent='Search expires in '+Math.ceil(r.expires_in||0)+'s. Your entry is held while waiting.'}
+function remember(r){seat={code:r.code,token:r.player_token};sessionStorage.setItem(key,JSON.stringify(seat));update(r)}
+async function poll(){if(!seat||busy||polling)return;polling=true;try{update(await api('/api/rooms/'+encodeURIComponent(seat.code)))}catch(e){notice(e.message,true)}finally{polling=false}}
+$('form').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('play').disabled=true;notice();try{remember(await api('/api/xo/matchmake','POST',{stake:$('stake').value}))}catch(e){notice(e.message,true)}finally{busy=false;$('play').disabled=false}};
+$('cancel').onclick=async()=>{if(!seat||busy)return;busy=true;try{await api('/api/rooms/'+encodeURIComponent(seat.code)+'/leave','POST');clearSeat();notice('Search cancelled.');await wallet()}catch(e){notice(e.message,true)}finally{busy=false;await poll()}};
+(async()=>{try{const games=await api('/api/games');const g=games.find(x=>x.id==='xo');if(!g||!g.enabled||!g.money_ready)throw Error(g?.maintenance_message||'XO is unavailable');
+ for(const v of g.stakes){const o=document.createElement('option');o.value=v;o.textContent=v==='FREE'?'Free':'Br '+v;$('stake').append(o)}
+ $('stake').value=g.stakes.includes('50')?'50':g.stakes[0];$('play').disabled=false;await wallet();try{seat=JSON.parse(sessionStorage.getItem(key))}catch{}if(seat)await poll()
+ }catch(e){notice(e.message,true)}})();
+setInterval(poll,1000);
+</script></body></html>
