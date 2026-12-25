@@ -165,7 +165,9 @@
     observer.observe(document.body, {childList:true,subtree:true});
     hideLocalRoomActions();
   };
-  forceHumanMode();
+  // These games already have human-only controls. Avoid observing every
+  // canvas HUD update with the legacy game-control observer.
+  if (gameId !== 'flick' && gameId !== 'zone') forceHumanMode();
 
   window.addEventListener('click', event => {
     if (!event.isTrusted || isUi(event.target) || event.target.closest?.('canvas')) return;

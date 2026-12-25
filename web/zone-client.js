@@ -17,17 +17,23 @@ function showResult(s,me){
  }catch{}
  $('#end').classList.remove('hide');
 }
-function pt(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+function pt(e){
+ const r=cv.getBoundingClientRect(),style=getComputedStyle(cv);
+ const l=parseFloat(style.borderLeftWidth)||0,t=parseFloat(style.borderTopWidth)||0;
+ const w=r.width-l-(parseFloat(style.borderRightWidth)||0),h=r.height-t-(parseFloat(style.borderBottomWidth)||0);
+ return{x:(e.clientX-r.left-l)*W/Math.max(1,w),y:(e.clientY-r.top-t)*H/Math.max(1,h)};
+}
 function updateHud(){
  if(!S)return;
- $('#s0').textContent=S.sc[0];$('#s1').textContent=S.sc[1];
+ const put=(id,value)=>{const el=$(id);if(el.textContent!==String(value))el.textContent=value};
+ put('#s0',S.sc[0]);put('#s1',S.sc[1]);
  $('#a0').classList.toggle('turn',S.turn===0&&!S.over);$('#a1').classList.toggle('turn',S.turn===1&&!S.over);
  const seconds=Math.max(0,Math.ceil(S.deadline-Date.now()/1000));
  const clock=Math.max(0,Math.ceil(S.turnDeadline-Date.now()/1000));
- $('#tm').textContent=seconds?Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):'Overtime';
+ put('#tm',seconds?Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):'Overtime');
  $('#bi').style.transform='scaleX('+Math.min(1,clock/60)+')';
- $('#st').textContent=Date.now()<noticeUntil?noticeText:S.over?'Match finished':S.phase==='roll'?'Discs moving…':
-   (S.turn===S.me?'Your turn':'Opponent’s turn')+' · '+clock+'s · Zones '+S.own.filter(x=>x===0).length+' / '+S.own.filter(x=>x===1).length;
+ put('#st',Date.now()<noticeUntil?noticeText:S.over?'Match finished':S.phase==='roll'?'Discs moving…':
+   (S.turn===S.me?'Your turn · Drag a glowing striker and release':'Opponent’s turn')+' · '+clock+'s · Zones '+S.own.filter(x=>x===0).length+' / '+S.own.filter(x=>x===1).length);
 }
 function applyZoneState(s){
  if(!s||s.kind!=='zone')return;
@@ -44,7 +50,6 @@ function applyZoneState(s){
  lastSequence=s.sequence;
  if(!S){
    $('#game').classList.remove('hide');
-   document.body.style.overflow='hidden';
  }
  S={me,turn:s.turn,sc:s.score,own:s.owners,act:s.active_zones,over:s.status==='done',
     phase:'aim',deadline:s.match_deadline,turnDeadline:s.turn_deadline||0,readyAt:s.ready_at||0,drag:null};
@@ -79,26 +84,32 @@ function applyZoneState(s){
 }
 window.addEventListener('tg-game-state',e=>applyZoneState(e.detail));
 cv.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;
  if(!connected||!S||S.over||S.phase!=='aim'||S.turn!==S.me||pending||pointer!==null||Date.now()/1000<S.readyAt||Date.now()/1000>=S.turnDeadline)return;
  const p=pt(e);let index=-1,dist=Infinity;
- bd.forEach((b,i)=>{if(b.puck||b.t!==S.me)return;const d=Math.hypot(b.x-p.x,b.y-p.y);if(d<b.r+16&&d<dist){index=i;dist=d}});
+ const r=cv.getBoundingClientRect(),touchPadding=e.pointerType==='touch'?Math.max(16,12*W/Math.max(1,r.width)):16;
+ bd.forEach((b,i)=>{if(b.puck||b.t!==S.me)return;const d=Math.hypot(b.x-p.x,b.y-p.y);if(d<b.r+touchPadding&&d<dist){index=i;dist=d}});
  if(index<0)return;
  if(AC?.state==='suspended')AC.resume().catch(()=>{});
  else if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)();AC.resume().catch(()=>{})}catch{}}
  e.preventDefault();pointer=e.pointerId;S.drag={index,x:p.x,y:p.y,s:bd[index]};
- cv.setPointerCapture(pointer);
+ try{cv.setPointerCapture(pointer)}catch{}
 });
-cv.addEventListener('pointermove',e=>{if(e.pointerId!==pointer||!S?.drag)return;const p=pt(e);S.drag.x=p.x;S.drag.y=p.y});
-cv.addEventListener('pointerup',e=>{
+window.addEventListener('pointermove',e=>{if(e.pointerId!==pointer||!S?.drag)return;const p=pt(e);S.drag.x=p.x;S.drag.y=p.y;e.preventDefault()},{passive:false});
+window.addEventListener('pointerup',e=>{
  if(e.pointerId!==pointer||!S?.drag)return;
  const d=S.drag,p=pt(e),vx=d.s.x-p.x,vy=d.s.y-p.y,power=Math.min(1,Math.hypot(vx,vy)*40/MAXV);
  S.drag=null;pointer=null;
+ try{if(cv.hasPointerCapture(e.pointerId))cv.releasePointerCapture(e.pointerId)}catch{}
  if(power<.1||S.turn!==S.me||S.over)return;
  pending=true;
  window.dispatchEvent(new CustomEvent('tg-zone-shot-intent',{detail:{index:d.index,angle:Math.atan2(vy,vx),power}}));
  setTimeout(()=>{pending=false},3000);
 });
-cv.addEventListener('pointercancel',()=>{pointer=null;if(S)S.drag=null});
+function cancelDrag(e){if(e&&e.pointerId!==undefined&&e.pointerId!==pointer)return;pointer=null;if(S)S.drag=null}
+window.addEventListener('pointercancel',cancelDrag);
+cv.addEventListener('lostpointercapture',cancelDrag);
+window.addEventListener('blur',()=>cancelDrag());
 $('#bh').onclick=()=>$('#help').classList.remove('hide');
 $('#hc').onclick=()=>$('#help').classList.add('hide');
 $('#bs').onclick=()=>{muted=!muted;$('#bs').textContent=muted?'✕ Sound off':'♪ Sound on'};
