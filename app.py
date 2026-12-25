@@ -10,6 +10,7 @@ import re
 import secrets
 import time
 import asyncio
+from contextlib import nullcontext
 import math
 import logging
 from dataclasses import dataclass, field
@@ -67,7 +68,7 @@ ONLINE_READY = set(GAME_CONFIG)
 MONEY_READY = {"xo", "pool", "flick", "zone"}
 ROOM_FEE_RATE = Decimal("0.10")
 ROOM_WAIT_TTL_SECONDS = 2 * 60
-XO_WAIT_TTL_SECONDS = 45
+XO_WAIT_TTL_SECONDS = 120
 XO_TURN_TIMEOUT_SECONDS = 20
 GAME_FILES = {
     "kangaroo": "Spot_Kick_House_Edge.html", "royal": "Royal Spin.html",
@@ -415,18 +416,22 @@ async def expire_waiting_rooms():
                 except Exception:
                     pass
             if room.status == "waiting" and now - room.created_at >= room_wait_seconds(room):
-                async with room.input_lock:
-                    if room.status != "waiting" or time.time() - room.created_at < room_wait_seconds(room):
-                        continue
-                    try:
-                        if room.escrowed:
-                            await require_store().cancel_wagered_room(room.code)
-                        else:
-                            room.status = "cancelled"
-                            await persist_room(room)
-                    except Exception:
-                        continue
-                    room.status = "cancelled"
+                # A player accepted before the deadline must finish matching
+                # before the waiting room can be cancelled.
+                async with (xo_matchmaking_lock if room.game_id == "xo" else nullcontext()):
+                    async with room.input_lock:
+                        if room.status != "waiting" or time.time() - room.created_at < room_wait_seconds(room):
+                            continue
+                        try:
+                            if room.escrowed:
+                                await require_store().cancel_wagered_room(room.code)
+                            else:
+                                room.status = "cancelled"
+                                await persist_room(room)
+                        except Exception:
+                            room.status = "waiting"
+                            continue
+                        room.status = "cancelled"
                 await broadcast(room, {"type": "room_closed", "code": room.code,
                                        "message": "Room expired; any locked stake was refunded."})
                 for socket in list(room.sockets):
@@ -954,7 +959,7 @@ async def matchmake_xo(data: XOMatchmaking, request: Request):
                     and normalize_xo_stake(room.stake) == stake and len(room.players) == 1
                     and time.time() - room.created_at < room_wait_seconds(room)):
                 joined = await join_room(room.code, request)
-                await start_room_game(room)
+                await start_room_game(room, matched=True)
                 return {**joined, **room_view(room)}
         return await create_room(RoomCreate(game_id="xo", mode=config["modes"][0], stake=stake,
                                             option=config["options"][0], max_players=2), request)
@@ -1075,11 +1080,11 @@ async def start_room(code: str, request: Request):
     return await start_room_game(room)
 
 
-async def start_room_game(room: Room):
+async def start_room_game(room: Room, *, matched: bool = False):
     async with room.input_lock:
         if room.status != "waiting":
             raise HTTPException(status_code=409, detail="This room has already started or closed.")
-        if time.time() - room.created_at >= room_wait_seconds(room):
+        if not matched and time.time() - room.created_at >= room_wait_seconds(room):
             raise HTTPException(status_code=410, detail="This room has expired. Waiting rooms close after two minutes.")
         if len(room.players) < GAME_CONFIG[room.game_id]["min"]:
             raise HTTPException(status_code=409, detail="Waiting for more players.")

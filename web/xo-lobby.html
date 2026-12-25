@@ -62,7 +62,8 @@ function update(r){
  $('setup').hidden=true;$('waiting').hidden=false;$('tableTitle').textContent=r.stake==='FREE'?'Free table':'Br '+r.stake+' table';
  expires=Date.now()+Math.max(0,r.expires_in||0)*1000;tick();
 }
-function tick(){if(seat&&expires)$('countdown').textContent='Looking for an opponent… '+Math.max(0,Math.ceil((expires-Date.now())/1000))+'s'}
+function tick(){if(!seat||!expires)return;const left=Math.max(0,Math.ceil((expires-Date.now())/1000));
+ $('countdown').textContent=left?'Looking for an opponent… '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):'Closing search and releasing your stake…'}
 function remember(r){seat={code:r.code,token:r.player_token};sessionStorage.setItem(key,JSON.stringify(seat));update(r)}
 async function match(stake){if(busy||!enabled)return;busy=true;notice();setEnabled(false);
  try{remember(await api('/api/xo/matchmake','POST',{stake}))}catch(e){notice(e.message,true)}finally{busy=false;setEnabled(enabled);await wallet()}}
