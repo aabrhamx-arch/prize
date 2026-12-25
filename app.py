@@ -28,6 +28,7 @@ from storage import RoomStore
 from telegram_bot import configure_bot, handle_update as handle_telegram_update, webhook_secret
 import pool_engine
 import flick_engine
+import zone_engine
 
 APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
@@ -47,7 +48,7 @@ GAME_CONFIG = {
     "kangaroo": {"name": "Kangaroo Kick", "theme": "kick", "min": 2, "max": 2, "modes": ["Penalty Duel"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["First to 5 kicks", "First to 10 kicks"]},
     "royal": {"name": "Royal Spin", "theme": "royal", "min": 2, "max": 8, "modes": ["Quick Spin", "Tournament"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["5 rounds", "10 rounds"]},
     "skyline": {"name": "Skyline Crash", "theme": "skyline", "min": 2, "max": 8, "modes": ["Crash Room"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["Shared round", "Private round"]},
-    "zone": {"name": "Zone Strike", "theme": "zone", "min": 2, "max": 2, "modes": ["1 vs 1"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["Best of 3", "Best of 5"]},
+    "zone": {"name": "Zone Strike", "theme": "zone", "min": 2, "max": 2, "modes": ["1 vs 1"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["First to 5 goals", "First to 10 goals"]},
     "keno": {"name": "Yene Keno", "theme": "keno", "min": 2, "max": 8, "modes": ["Shared Draw"], "stakes": ["FREE", "10", "25", "50", "100"], "options": ["10 numbers", "20 numbers"]},
     "fruit": {"name": "Fruit Fever 27", "theme": "fruit", "min": 2, "max": 8, "modes": ["Fruit Challenge"], "stakes": ["FREE", "10", "25", "50", "100"], "options": ["1 round", "3 rounds"]},
     "flick": {"name": "Flick Pitch", "theme": "flick", "min": 2, "max": 2, "modes": ["Penalty Duel"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["First to 5 kicks", "First to 10 kicks"]},
@@ -63,13 +64,13 @@ GAME_COLORS = {"kangaroo":"#f5b83d","royal":"#e9a83c","skyline":"#55e8ff","zone"
 ONLINE_READY = set(GAME_CONFIG)
 # A game is eligible for wallet stakes only after every move and result is
 # checked by the server. The other games keep free rooms until that work lands.
-MONEY_READY = {"xo", "pool", "flick"}
+MONEY_READY = {"xo", "pool", "flick", "zone"}
 ROOM_FEE_RATE = Decimal("0.10")
 ROOM_WAIT_TTL_SECONDS = 2 * 60
 XO_TURN_TIMEOUT_SECONDS = 20
 GAME_FILES = {
     "kangaroo": "Spot_Kick_House_Edge.html", "royal": "Royal Spin.html",
-    "skyline": "Skyline Crash – play-money crash game.html", "zone": "Zone Strike (1).html",
+    "skyline": "Skyline Crash – play-money crash game.html", "zone": "Zone Strike (2).html",
     "keno": "keno.html", "fruit": "Fruit Fever 27.html", "flick": "Flick Pitch (6).html",
     "bingo": "Lucky Brass Bingo Live (1).html", "xo": "Lucky Brass XO Live.html",
     "checkers": "checkers (1).html", "chess": "chess (1).html", "pool": "8-ball-pool (3).html",
@@ -128,6 +129,8 @@ async def forfeit_flick(room: Room, loser_id: str, disconnected_only: bool = Fal
                 return False
         winner = next(p for p in room.players if p.player_id != loser_id)
         state = dict(room.state or {}, status="done", winner_id=winner.player_id, turn_deadline=None)
+        if room.game_id == "zone":
+            state.update(sequence=state.get("sequence", 0) + 1, animation=None)
         if room.escrowed:
             state["settlement"] = await require_store().settle_wagered_room(
                 room.code, winner.player_id, state, ROOM_FEE_RATE)
@@ -172,6 +175,48 @@ async def expire_flick_turn(room: Room, now: float) -> None:
     await broadcast(room, {"type": "game_state", "state": result})
     if done:
         await broadcast(room, {"type": "room", "room": room_view(room)})
+
+
+async def expire_zone_turn(room: Room, now: float) -> None:
+    async with room.input_lock:
+        state = room.state
+        if room.status != 'started' or not isinstance(state, dict) or state.get('status') != 'playing':
+            return
+        if now < state.get('ready_at', 0):
+            return
+        result = zone_engine.rotate(state, now)
+        if now >= state['match_deadline'] and state['score'][0] != state['score'][1]:
+            result = zone_engine.finish_if_needed(result, now)
+            result['sequence'] = state['sequence'] + 1
+            result['animation'] = None
+        elif now >= state['turn_deadline']:
+            side = state['turn']
+            counts = list(state['timeouts']); counts[side] += 1
+            other = 1-side
+            done = counts[side] >= zone_engine.MAX_TIMEOUTS
+            result = dict(result, timeouts=counts, turn=other, turn_player_id=state['players'][other]['id'],
+                          sequence=state['sequence']+1, status='done' if done else 'playing',
+                          winner_id=state['players'][other]['id'] if done else None,
+                          turn_deadline=None if done else now+zone_engine.TURN_SECONDS,
+                          animation=None)
+        elif result['zone_rotation'] == state['zone_rotation']:
+            return
+        else:
+            result['animation'] = None
+        done = result['status'] == 'done'
+        if done and room.escrowed:
+            result['settlement'] = await require_store().settle_wagered_room(
+                room.code, result['winner_id'], result, ROOM_FEE_RATE)
+        room.state = result
+        if done: room.status = 'finished'
+        if not (done and room.escrowed):
+            try:
+                await persist_room(room)
+            except Exception:
+                room.state, room.status = state, 'started'
+                raise
+    await broadcast(room, {'type': 'game_state', 'state': result})
+    if done: await broadcast(room, {'type': 'room', 'room': room_view(room)})
 
 
 def room_record(room: Room) -> dict:
@@ -348,6 +393,22 @@ async def expire_waiting_rooms():
                     await expire_flick_turn(room, now)
                 except Exception:
                     pass  # Retry on the next tick if persistence is unavailable.
+            elif room.status == "started" and room.game_id == "zone":
+                for player in room.players:
+                    if not room.connections.get(player.player_id):
+                        since = room.disconnected_at.setdefault(player.player_id, now)
+                        if now-since >= FLICK_RECONNECT_SECONDS and any(
+                            room.connections.get(p.player_id) for p in room.players if p.player_id != player.player_id
+                        ):
+                            try:
+                                await forfeit_flick(room, player.player_id, disconnected_only=True)
+                            except Exception:
+                                pass
+                            break
+                try:
+                    await expire_zone_turn(room, now)
+                except Exception:
+                    pass
             if room.status == "waiting" and now - room.created_at >= ROOM_WAIT_TTL_SECONDS:
                 async with room.input_lock:
                     if room.status != "waiting" or time.time() - room.created_at < ROOM_WAIT_TTL_SECONDS:
@@ -864,7 +925,7 @@ async def create_room(data: RoomCreate, request: Request):
     if OWNER_ID and user["id"] == OWNER_ID:
         raise HTTPException(status_code=403, detail="The owner manages games and cannot join a game.")
     config = GAME_CONFIG[data.game_id]
-    custom_stake = data.game_id == "flick" and bool(re.fullmatch(r"[0-9]{1,15}(?:\.[0-9]{1,2})?", data.stake)) and Decimal(data.stake) > 0
+    custom_stake = data.game_id in {"flick", "zone"} and bool(re.fullmatch(r"[0-9]{1,15}(?:\.[0-9]{1,2})?", data.stake)) and Decimal(data.stake) > 0
     if data.mode not in config["modes"] or (data.stake not in config["stakes"] and not custom_stake) or data.option not in config["options"]:
         raise HTTPException(status_code=400, detail="Choose one of the available game settings.")
     if custom_stake:
@@ -986,6 +1047,13 @@ async def start_room(code: str, request: Request):
             for player in room.players:
                 if not room.connections.get(player.player_id):
                     room.disconnected_at[player.player_id] = time.time()
+        elif room.game_id == "zone":
+            room.state = zone_engine.new_state(
+                [{"id": p.player_id, "name": p.name} for p in room.players[:2]], room.option
+            )
+            for player in room.players:
+                if not room.connections.get(player.player_id):
+                    room.disconnected_at[player.player_id] = time.time()
         try:
             await persist_room(room)
         except Exception:
@@ -993,7 +1061,7 @@ async def start_room(code: str, request: Request):
             room.state = None
             raise
     await broadcast(room, {"type": "room_started", "room": room_view(room)})
-    if room.game_id in {"xo", "pool", "flick"}:
+    if room.game_id in {"xo", "pool", "flick", "zone"}:
         await broadcast(room, {"type": "game_state", "state": room.state})
     return room_view(room)
 
@@ -1034,7 +1102,7 @@ async def leave_room(code: str, request: Request):
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
     user = actor(request)
-    if room.game_id == "flick" and room.status == "started":
+    if room.game_id in {"flick", "zone"} and room.status == "started":
         if not await forfeit_flick(room, user["id"]):
             raise HTTPException(status_code=403, detail="You are not an active player.")
         return {"finished": room.code}
@@ -1125,7 +1193,30 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
                 if room.status != "started":
                     continue
                 action = message.get("action")
-                if room.game_id == "flick" and isinstance(action, dict) and action.get("kind") == "flick_shot":
+                if room.game_id == "zone" and isinstance(action, dict) and action.get("kind") == "zone_shot":
+                    async with room.input_lock:
+                        before = room.state
+                        if not isinstance(before, dict) or room.status != "started":
+                            continue
+                        try:
+                            state = zone_engine.shot(before, player.player_id, action.get("index"),
+                                                     action.get("angle"), action.get("power"))
+                            if state["status"] == "done":
+                                if room.escrowed:
+                                    state["settlement"] = await require_store().settle_wagered_room(
+                                        room.code, state["winner_id"], state, ROOM_FEE_RATE)
+                                room.status = "finished"
+                            room.state = state
+                            if not room.escrowed or room.status != "finished":
+                                await persist_room(room)
+                        except Exception as exc:
+                            room.state, room.status = before, "started"
+                            await websocket.send_json({"type": "error", "message": str(exc)[:180]})
+                            continue
+                    await broadcast(room, {"type": "game_state", "state": state})
+                    if room.status == "finished":
+                        await broadcast(room, {"type": "room", "room": room_view(room)})
+                elif room.game_id == "flick" and isinstance(action, dict) and action.get("kind") == "flick_shot":
                     async with room.input_lock:
                         before = room.state
                         if not isinstance(before, dict):
@@ -1649,7 +1740,9 @@ async def lobby(game_id: str):
     await ensure_game_enabled(game_id)
     if game_id not in MONEY_READY:
         return HTMLResponse(game_page_html(game_id))
-    if game_id == "flick":
+    if game_id == "zone":
+        page = (WEB_DIR / "zone-lobby.html").read_text(encoding="utf-8")
+    elif game_id == "flick":
         page = (WEB_DIR / "flick-lobby.html").read_text(encoding="utf-8")
     else:
         page = (WEB_DIR / "wallet-lobby.html").read_text(encoding="utf-8")

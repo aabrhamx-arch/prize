@@ -21,9 +21,12 @@
   badge.id = 'tg-online-badge';
   badge.innerHTML = '<b>● ONLINE</b><span>Connecting…</span><small id="tg-online-wallet">Wallet: loading…</small>';
   badge.style.cssText = 'position:fixed;z-index:2147483647;right:7px;top:7px;max-width:190px;padding:6px 9px;border:1px solid #ffffff30;border-radius:9px;background:#08111ddd;color:#fff;font:700 9px/1.35 system-ui,sans-serif;box-shadow:0 2px 10px #0006;pointer-events:none;backdrop-filter:blur(6px)';
-  if (gameId === 'flick') badge.style.display = 'none';
+  if ((gameId === 'flick' || gameId === 'zone')) badge.style.display = 'none';
   document.body.appendChild(badge);
-  const setStatus = (text) => { badge.querySelector('span').textContent = text; };
+  const setStatus = (text) => {
+    badge.querySelector('span').textContent = text;
+    if (gameId === 'zone') window.dispatchEvent(new CustomEvent('tg-zone-connection', {detail:text}));
+  };
   const tg = window.Telegram?.WebApp;
   const walletHeaders = () => {
     const headers = {};
@@ -166,7 +169,7 @@
 
   window.addEventListener('click', event => {
     if (!event.isTrusted || isUi(event.target) || event.target.closest?.('canvas')) return;
-    if (gameId === 'flick') return;
+    if ((gameId === 'flick' || gameId === 'zone')) return;
     if (gameId === 'pool') {
       if (event.target.closest?.('#snd')) return;
       consume(event);
@@ -186,7 +189,7 @@
     consume(event);
   }, true);
   window.addEventListener('pointerdown', event => {
-    if (gameId === 'flick') return;
+    if ((gameId === 'flick' || gameId === 'zone')) return;
     if (gameId === 'pool') {
       if (!event.isTrusted || isUi(event.target)) return;
       if (!poolTurn()) consume(event);
@@ -213,23 +216,26 @@
     dragTarget = null;
   }, true);
   window.addEventListener('keydown', event => {
-    if (gameId === 'flick') return;
+    if ((gameId === 'flick' || gameId === 'zone')) return;
     if (!event.isTrusted || isUi(event.target) || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
     if (!room || room.status !== 'started') { consume(event); return; }
     if (!relayEvent(event, 'keydown')) setStatus('Room connection unavailable');
     consume(event);
   }, true);
   document.addEventListener('input', event => {
-    if (gameId === 'flick') return;
+    if ((gameId === 'flick' || gameId === 'zone')) return;
     if (event.isTrusted && room?.status === 'started' && !isUi(event.target)) relayEvent(event, 'input');
   }, true);
   document.addEventListener('change', event => {
-    if (gameId === 'flick') return;
+    if ((gameId === 'flick' || gameId === 'zone')) return;
     if (event.isTrusted && room?.status === 'started' && !isUi(event.target)) relayEvent(event, 'change');
   }, true);
   window.addEventListener('tg-pool-shot-intent', event => {
     if (!poolTurn()) return;
     if (!sendAction({kind:'pool_shot', ...(event.detail || {})})) setStatus('Room connection unavailable');
+  });
+  window.addEventListener('tg-zone-shot-intent', event => {
+    if (!sendAction({kind:'zone_shot', ...(event.detail || {})})) setStatus('Room connection unavailable');
   });
   window.addEventListener('tg-flick-shot-intent', event => {
     if (!sendAction({kind:'flick_shot', ...(event.detail || {})})) setStatus('Room connection unavailable');
@@ -243,14 +249,14 @@
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let leaving = false, retry = 0;
   window.addEventListener('pagehide', () => { leaving = true; });
-  window.addEventListener('pageshow', () => { if (leaving) { leaving = false; if (gameId === 'flick') connect(); } });
+  window.addEventListener('pageshow', () => { if (leaving) { leaving = false; if ((gameId === 'flick' || gameId === 'zone')) connect(); } });
   function connect() {
   socket = new WebSocket(proto + '//' + location.host + '/ws/rooms/' + encodeURIComponent(roomCode) + '?token=' + encodeURIComponent(token));
   socket.onopen = () => { retry = 0; setStatus('Connected'); };
   socket.onclose = () => {
     if (leaving) return;
     setStatus('Reconnecting…');
-    if (gameId === 'flick') setTimeout(() => { if (!leaving && socket.readyState === WebSocket.CLOSED) connect(); }, Math.min(5000, 1000 * ++retry));
+    if ((gameId === 'flick' || gameId === 'zone')) setTimeout(() => { if (!leaving && socket.readyState === WebSocket.CLOSED) connect(); }, Math.min(5000, 1000 * ++retry));
   };
   socket.onerror = () => setStatus('Connection error');
   socket.onmessage = event => {
@@ -266,7 +272,10 @@
         refreshWallet();
       }
     }
-    else if (message.type === 'error') setStatus(message.message || 'Game server error');
+    else if (message.type === 'error') {
+      setStatus(message.message || 'Game server error');
+      if (gameId === 'zone') window.dispatchEvent(new CustomEvent('tg-zone-error', {detail:message.message}));
+    }
     else if (message.type === 'room_closed') { setStatus(message.message || 'Room closed'); location.href = '/lobby/' + encodeURIComponent(gameId); }
   };
   }

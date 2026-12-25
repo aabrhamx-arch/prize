@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zone Strike</title>
+<meta name="claude:search" content="Online two-player Zone Strike arena with rotating zones, striker physics and sound effects.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#07031a;--ink:#eaf6ff;--mut:#8fa3d6;--panel:#140d33;--line:#3a2a7a;--red:#27e6ff;--blue:#ff3dac;--acc:#12a594;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#07031a;--ink:#eaf6ff;--mut:#8fa3d6;--panel:#140d33;--line:#3a2a7a}}
+:root[data-theme="dark"]{--bg:#07031a;--ink:#eaf6ff;--mut:#8fa3d6;--panel:#140d33;--line:#3a2a7a}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:500 15px/1.4 'Bricolage Grotesque',system-ui,sans-serif;display:flex;justify-content:center}
+#app{width:100%;max-width:600px;padding:10px 10px 16px}
+#hud{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-bottom:6px}
+.pl{display:flex;align-items:baseline;gap:8px;font-weight:700}
+.pl b{font-size:34px;line-height:1}
+.pl.r{justify-content:flex-end}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+#tm{font-size:22px;font-weight:700;text-align:center;min-width:80px}
+#bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-bottom:8px}
+#bar i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left}
+#wrap{position:relative}
+canvas{width:100%;height:auto;display:block;border-radius:14px;touch-action:none;background:#e6edf2}
+#st{margin:8px 2px 0;min-height:44px;color:var(--mut)}
+#st strong{color:var(--ink)}
+.ov{position:absolute;inset:0;background:color-mix(in srgb,var(--bg) 88%,transparent);border-radius:14px;display:flex;flex-direction:column;justify-content:center;padding:22px;gap:12px}
+.ov.hide{display:none}
+h1{margin:0;font-size:38px;line-height:1;letter-spacing:-.02em}
+p{margin:0}
+.row{display:flex;gap:8px}
+button{font:inherit;font-weight:700;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);padding:10px 12px;border-radius:10px;cursor:pointer;flex:1}
+button.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+button.go{background:var(--ink);color:var(--bg);border-color:var(--ink);padding:14px}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.small{font-size:13px;color:var(--mut)}
+#ctl{display:flex;gap:6px;margin-bottom:8px}#ctl button{padding:7px 4px;font-size:13px;border-radius:8px}
+.ov{overflow:auto}
+button.sec{background:transparent}
+.lbl{font-size:13px;color:var(--mut);margin-bottom:-6px}
+.ov ol{margin:0;padding-left:20px}.ov li{margin-bottom:4px}
+#wrap{width:min(100%,calc((100dvh - 215px)*.5625));min-width:300px;margin:0 auto}
+button{border:0;border-radius:12px;background:linear-gradient(180deg,var(--panel),color-mix(in srgb,var(--panel) 82%,var(--line)));box-shadow:0 3px 0 var(--line),0 6px 12px rgba(0,0,0,.12);transition:transform .08s,box-shadow .08s}
+button:active{transform:translateY(3px);box-shadow:0 0 0 var(--line)}
+button.on{background:linear-gradient(180deg,#27c3ad,#12a594);color:#fff;box-shadow:0 3px 0 #0b6f63,0 6px 12px rgba(18,165,148,.35)}
+button.go{background:linear-gradient(180deg,#ff8a5c,#e4572e);color:#fff;font-size:17px;box-shadow:0 4px 0 #a63a18,0 8px 16px rgba(228,87,46,.35)}
+#ctl button{border-radius:999px;padding:8px 4px}
+html{background:#07031a}
+body{min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#2a1260 0%,#07031a 65%)}
+button{color:#eaf6ff;background:linear-gradient(180deg,#1c1450,#110a33);border:1.5px solid #4b3bb5;border-radius:12px;box-shadow:0 3px 0 #000,0 6px 12px rgba(0,0,0,.4)}
+button.on,button.go{color:#061028;border-color:#9be9ff;background:linear-gradient(180deg,#38f0ff,#7a5cff);box-shadow:0 3px 0 #3d2bb0,0 6px 14px rgba(219,163,46,.3)}
+button.go{font-size:17px}
+#ctl{margin:12px 0 0}
+#ctl button{border-radius:14px;border-color:#6a55e0;color:#eaf6ff;background:linear-gradient(180deg,#2a1e6e,#1a1250);box-shadow:0 3px 0 #1c0f09,0 6px 12px rgba(0,0,0,.4);padding:10px 4px}
+h1{color:#27e6ff;text-shadow:0 2px 0 #5a2d9c}
+.pc{display:flex;flex-direction:column;align-items:center;gap:2px}
+.av{width:64px;height:64px;border-radius:14px;border:2px solid #27e6ff;display:grid;place-items:center;font-size:36px;background:linear-gradient(160deg,#3b5f8a,#1a2638)}
+#a0{background:linear-gradient(160deg,#a84a2c,#3a1a14)}
+.av.turn{box-shadow:0 0 0 3px #27e6ff,0 0 18px #27e6ff}
+.nm{font-size:14px}.sc{display:flex;align-items:center;gap:6px}.sc b{font-size:28px;line-height:1}
+.dsc{width:22px;height:22px;border-radius:50%;display:inline-block;border:2px solid #fff6}.dsc.r{background:var(--red)}.dsc.b{background:var(--blue)}
+.mid{text-align:center}.mid small{color:var(--mut);letter-spacing:.1em;font-size:11px}
+#bar{background:#1c1450;border:1px solid #4b3bb5}#bar i{background:linear-gradient(90deg,#27e6ff,#e4572e)}
+canvas{border-radius:18px;border:3px solid #1a1250;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+#game.hide,#lobby.hide{display:none}
+.ov.fx{position:fixed;z-index:50;border-radius:0;background:rgba(7,3,26,.97);max-width:600px;margin:0 auto}
+#lobby{min-height:calc(100dvh - 24px);display:flex;flex-direction:column;gap:12px}
+.brand{color:#27e6ff;font-weight:700;letter-spacing:.25em;font-size:13px;text-align:center}
+.lt{display:flex;align-items:center;gap:10px}
+.lav{position:relative}.lav .av{width:58px;height:58px;font-size:32px;background:linear-gradient(160deg,#a84a2c,#3a1a14)}
+.lv{position:absolute;right:-4px;bottom:-4px;background:#27e6ff;color:#061028;border-radius:50%;width:20px;height:20px;font:700 12px/20px sans-serif;text-align:center;font-style:normal}
+.lw{background:#140d33;border:1px solid #3a2a7a;border-radius:14px;padding:6px 12px;display:flex;flex-direction:column;line-height:1.25}.lw span{color:#27e6ff;font-weight:700}
+.lic{margin-left:auto;display:flex;gap:6px}.lic button{flex:none;width:52px;padding:6px 0;border-radius:14px;display:flex;flex-direction:column;align-items:center;font-size:20px;line-height:1.1}.lic small{font-size:10px;color:var(--mut);font-weight:500}
+.lh{display:flex;align-items:center;gap:8px;margin-top:6px}.gdot{width:10px;height:10px;border-radius:50%;background:#22c55e}
+.cnt{background:#22c55e;color:#04210f;border-radius:50%;min-width:26px;height:26px;display:grid;place-items:center;font-style:normal;font-weight:700}
+.chip{border:1px solid #7a2a2a;background:#2a0f10;color:#ff8a7a;border-radius:999px;padding:4px 12px;font-size:14px}
+#lr{flex:none;margin-left:auto;width:44px;padding:8px 0}
+.empty{border:1.5px dashed #6b2a2a;background:#2a1012;border-radius:14px;padding:16px;color:#e8d3b0}.empty em{color:#27e6ff;font-style:normal}
+.lp{margin-top:auto;border:2px solid #4b3bb5;border-radius:24px;padding:12px;background:linear-gradient(180deg,#1a1013,#0f080a);display:flex;flex-direction:column;gap:10px}
+.mc{display:flex;gap:10px}.mc button{height:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:17px;background:linear-gradient(180deg,#6a3fd6,#3a1f8a);color:#fff;border:2px solid #4b3bb5;border-radius:18px}.mc button span{font-size:36px;line-height:1}
+.mc button.on{background:linear-gradient(180deg,#2f7bff,#1a3fbf);border-color:#27e6ff;color:#fff;box-shadow:0 0 14px rgba(39,230,255,.5)}
+.chips{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.ch{padding:12px 0;font-size:15px}.ch:disabled{opacity:.35;box-shadow:none}
+#amt{grid-column:span 3;background:#0d0826;border:1.5px solid #3a2a7a;color:#eaf6ff;border-radius:12px;padding:0 12px;font:inherit;min-width:0}
+.jr{display:flex;gap:8px}.jr input{flex:1;min-width:0;background:#0d0826;border:1.5px solid #3a2a7a;border-radius:14px;color:#eaf6ff;padding:12px;font:inherit}.jr button{flex:none;width:96px}
+.cr{display:flex;gap:10px}.cr button{padding:14px 6px;font-size:16px;letter-spacing:.03em}
+.pv{background:linear-gradient(180deg,#ff6ad5,#c026d3)!important;color:#fff!important;border-color:#ffc2f0!important;box-shadow:0 3px 0 #7a0f8f!important}.pv small{display:block;font-weight:500;font-size:12px}
+.hl{display:flex;flex-direction:column;gap:6px}.hl div{background:#140d33;border:1px solid #3a2a7a;border-radius:10px;padding:8px 10px}
+h1{background:linear-gradient(90deg,#38f0ff,#ff6ad5);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+.av.turn{box-shadow:0 0 0 3px #27e6ff,0 0 20px #ff3dac}
+canvas{box-shadow:0 0 28px rgba(122,92,255,.45)}
+#bar i{background:linear-gradient(90deg,#27e6ff,#ff3dac)}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="game" class="hide">
+ <div id="hud">
+  <div class="pc"><div class="av" id="a1">●</div><div class="nm" id="n1">Opponent</div><div class="sc"><i class="dsc b"></i><b id="s1">0</b></div></div>
+  <div class="mid"><small>ZONE STRIKE</small><div id="tm">5:00</div><small id="md">Free match</small></div>
+  <div class="pc"><div class="av" id="a0">🧑‍🚀</div><div class="nm" id="n0">You</div><div class="sc"><b id="s0">0</b><i class="dsc r"></i></div></div>
+ </div>
+ <div id="bar"><i id="bi"></i></div>
+ <div id="wrap">
+  <canvas id="c" aria-label="Zone Strike arena"></canvas>
+  <div class="ov hide" id="end">
+   <h1 id="et"></h1>
+   <p id="ed"></p>
+   <button id="again">Back to lobby</button>
+  </div>
+ </div>
+ <div id="ctl"><button id="bh">? Help</button><button id="styleBtn">Style</button><button id="bs">♪ Sound on</button><button id="bf">⚑ Forfeit</button></div>
+ <div id="st"></div>
+ </div>
+</div>
+<div id="connection" role="status" style="position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:20;background:#21184c;border:1px solid #6a55e0;color:#eaf6ff;padding:8px 14px;border-radius:12px"><span id="connectionText">Connecting to match…</span></div>
+<div class="ov fx hide" id="help">
+   <h1>How to play</h1>
+   <ol><li>Drag back from one of your strikers, then release to flick it.</li><li>Each turn has a 1-minute clock. Miss it and you lose the turn.</li><li>Hit the gold puck into the far goal to score.</li><li>Stop a striker inside a lit zone to hold it. One zone doubles your goals; two give you a power shot.</li><li>The gold kicker in the middle bounces anything that touches it away at high speed.</li><li>First to the selected goal target wins, or the higher score at 5 minutes. A tie continues into sudden death.</li></ol>
+   <button class="go" id="hc">Got it</button>
+  </div>
+
+<div class="ov fx hide" id="sty"><h1>Style</h1><p class="lbl">Table</p>
+   <div class="row" id="tbl"><button data-t="ice" class="on">Neon</button><button data-t="night">Plasma</button><button data-t="felt">Aqua</button></div>
+   <p class="lbl">Strikers</p>
+   <div class="row" id="skn"><button data-k="classic" class="on">Classic</button><button data-k="neon">Neon</button><button data-k="metal">Metal</button></div><button class="go" data-x="sty">Done</button></div>
+<script src="/static/zone-art.js"></script>
+<script src="/static/zone-client.js"></script>
+<script src="/static/online-bridge.js"></script>
+</body>
+</html>
