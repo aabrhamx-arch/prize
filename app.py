@@ -185,7 +185,9 @@ async def expire_zone_turn(room: Room, now: float) -> None:
         if now < state.get('ready_at', 0):
             return
         result = zone_engine.rotate(state, now)
-        if now >= state['match_deadline'] and state['score'][0] != state['score'][1]:
+        if (now >= state['match_deadline'] and state['score'][0] != state['score'][1]
+                and not (now >= state['turn_deadline']
+                         and state['timeouts'][state['turn']] + 1 >= zone_engine.MAX_TIMEOUTS)):
             result = zone_engine.finish_if_needed(result, now)
             result['sequence'] = state['sequence'] + 1
             result['animation'] = None
@@ -197,6 +199,7 @@ async def expire_zone_turn(room: Room, now: float) -> None:
             result = dict(result, timeouts=counts, turn=other, turn_player_id=state['players'][other]['id'],
                           sequence=state['sequence']+1, status='done' if done else 'playing',
                           winner_id=state['players'][other]['id'] if done else None,
+                          finish_reason='timeouts' if done else None,
                           turn_deadline=None if done else now+zone_engine.TURN_SECONDS,
                           animation=None)
         elif result['zone_rotation'] == state['zone_rotation']:

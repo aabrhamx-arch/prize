@@ -3,6 +3,7 @@ let S=null, bd=[], animationId=0, pointer=null, pending=false, lastSequence=-1;
 const query=new URLSearchParams(location.search), pid=query.get('pid');
 let resultShown=false, connected=false, noticeUntil=0, noticeText='';
 let clockAnchor=null, selected=-1, selectedSide=-1, finishTimer=0, pendingTimer=0, toolsOpen=false;
+let playback=null;
 function syncClock(s){
  if(Number.isFinite(s.server_now))clockAnchor={server:s.server_now,local:performance.now()};
 }
@@ -35,6 +36,7 @@ function showResult(s,me){
  $('#et').textContent=s.winner_id===pid?'You win!':'Match lost';
  const score=s.score[me]+' – '+s.score[1-me],settlement=s.settlement;
  $('#ed').textContent='Final score '+score+(settlement?' · Prize Br '+Number(settlement.payout).toFixed(2)+' · Fee Br '+Number(settlement.fee).toFixed(2):' · Free match');
+ if(s.finish_reason==='timeouts')$('#ed').textContent+=' · '+s.players[s.turn].name+' won after 3 missed turns';
  try{
    const key='zone-history-'+pid,history=JSON.parse(localStorage.getItem(key)||'[]'),room=query.get('room');
    if(!history.some(h=>h.room===room)){
@@ -53,12 +55,15 @@ function pt(e){
 function updateHud(){
  if(!S)return;
  const put=(id,value)=>{const el=$(id);if(el.textContent!==String(value))el.textContent=value};
- put('#s0',S.sc[0]);put('#s1',S.sc[1]);
+ const score=playback&&!playback.goalShown&&playback.previousScore?playback.previousScore:S.sc;
+ put('#s0',score[0]);put('#s1',score[1]);
  $('#a0').classList.toggle('turn',S.turn===0&&!S.over);$('#a1').classList.toggle('turn',S.turn===1&&!S.over);
  const seconds=Math.max(0,Math.ceil(S.deadline-serverTime()));
- const clock=Math.max(0,Math.ceil(S.turnDeadline-serverTime()));
+ const clock=Math.min(60,Math.max(0,Math.ceil(S.turnDeadline-serverTime())));
  put('#tm',seconds?Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):'Overtime');
  $('#bi').style.transform='scaleX('+Math.min(1,clock/60)+')';
+ const missed=S.timeouts||[0,0];
+ put('#turnInfo','Turn '+Math.floor(clock/60)+':'+String(clock%60).padStart(2,'0')+' · Missed You '+missed[S.me]+'/3 · Opponent '+missed[1-S.me]+'/3');
  put('#st',Date.now()<noticeUntil?noticeText:S.over?'Match finished':S.phase==='roll'?'Discs moving…':
    (S.turn===S.me?'Your turn · Drag a striker or tap Aim / Shoot':'Opponent’s turn')+' · '+clock+'s · Zones '+S.own.filter(x=>x===0).length+' / '+S.own.filter(x=>x===1).length);
 }
@@ -74,13 +79,14 @@ function applyZoneState(s){
  }
  const changed=lastSequence>=0&&s.sequence>lastSequence;
  const old=bd.map(b=>({...b}));
- if(changed||lastSequence<0){animationId++;pending=false;pointer=null;clearTimeout(pendingTimer);clearTimeout(finishTimer);}
+ const previousScore=S?.sc;
+ if(changed||lastSequence<0){animationId++;pending=false;pointer=null;playback=null;$('#goalBanner').hidden=true;clearTimeout(pendingTimer);clearTimeout(finishTimer);}
  lastSequence=s.sequence;
  if(!S){
    $('#game').classList.remove('hide');
  }
  S={me,turn:s.turn,sc:s.score,own:s.owners,act:s.active_zones,over:s.status==='done',
-    phase:'aim',deadline:s.match_deadline,turnDeadline:s.turn_deadline||0,readyAt:s.ready_at||0,drag:null};
+    phase:'aim',deadline:s.match_deadline,turnDeadline:s.turn_deadline||0,readyAt:s.ready_at||0,timeouts:s.timeouts||[0,0],drag:null};
  $('#n0').textContent=s.players[0].name+(me===0?' · You':'');
  $('#n1').textContent=s.players[1].name+(me===1?' · You':'');
    $('#a0').textContent='●';$('#a1').textContent='●';$('#md').textContent='Online · First to '+s.target;
@@ -90,37 +96,45 @@ function applyZoneState(s){
    $('#aimAngle').value=me===0?'270':'90';
  }
  const anim=s.animation;
- if(changed&&old.length===final.length&&anim?.frames?.length){
-   const id=animationId;bd=old;S.phase='roll';let index=0, start=performance.now()-Math.max(0,(serverTime()-anim.started_at)*1000), soundIndex=0;
-   const finish=()=>{
-     if(id!==animationId||S.phase!=='roll')return;
-     bd=final;S.phase='aim';clearTimeout(finishTimer);
-     if(anim.goal>=0){sfx('goal');burst(W/2,anim.goal===0?0:H,COL[anim.goal],40,420)}
-     if(S.over)showResult(s,me);updateTools();
-   };
-   const animate=now=>{
-     if(id!==animationId||S.phase!=='roll')return;
-     const progress=Math.max(0,(now-start)/50);
-     index=Math.min(anim.frames.length-1,Math.floor(progress));
-     const positions=anim.frames[index],next=anim.frames[Math.min(index+1,anim.frames.length-1)],fraction=Math.min(1,progress-index);
-     positions.forEach((p,i)=>{bd[i].x=p[0]+(next[i][0]-p[0])*fraction;bd[i].y=p[1]+(next[i][1]-p[1])*fraction;
-       bd[i].vx=(next[i][0]-p[0])*20;bd[i].vy=(next[i][1]-p[1])*20});
-     const tick=(index+1)*3;
-     while(soundIndex<anim.sounds.length&&anim.sounds[soundIndex][0]<tick){
-       const v=anim.sounds[soundIndex++][1];sfx('hit',v);
-       if(v>500)burst(bd[bd.length-1].x,bd[bd.length-1].y,'#ffd23d',4,160);
-     }
-     if(index<anim.frames.length-1)requestAnimationFrame(animate);
-     else finish();
-   };
-   finishTimer=setTimeout(finish,Math.max(0,anim.ticks/60*1000-(performance.now()-start))+100);
-   requestAnimationFrame(animate);
+ if(anim?.frames?.length&&((changed&&old.length===final.length)||(!old.length&&serverTime()<S.readyAt))){
+   bd=old.length===final.length?old:final.map(b=>({...b}));S.phase='roll';
+   const ticks=anim.frame_ticks||anim.frames.map((_,i)=>Math.min(anim.ticks,(i+1)*3));
+   playback={anim,ticks,final,s,me,previousScore:anim.goal>=0?previousScore:null,index:0,soundIndex:0,goalShown:false};
+   advanceZonePlayback();
+   finishTimer=setTimeout(advanceZonePlayback,Math.max(0,(S.readyAt-serverTime())*1000)+30);
  } else bd=final;
  if(S.turn!==S.me||S.over)toolsOpen=false;
  if(S.over&&S.phase!=='roll')showResult(s,me);
  $('#connection').hidden=true;
  updateTools();
  updateHud();
+}
+function advanceZonePlayback(){
+ const p=playback;if(!p||!S)return;
+ const a=p.anim,tick=Math.max(0,(serverTime()-a.started_at)*60);
+ while(p.index+1<p.ticks.length&&p.ticks[p.index+1]<=tick)p.index++;
+ const i=p.index,j=Math.min(i+1,a.frames.length-1),from=a.frames[i],to=a.frames[j];
+ const span=Math.max(1,p.ticks[j]-p.ticks[i]),f=Math.max(0,Math.min(1,(tick-p.ticks[i])/span));
+ from.forEach((v,k)=>{
+   if(!bd[k]||!to[k])return;
+   bd[k].x=v[0]+(to[k][0]-v[0])*f;bd[k].y=v[1]+(to[k][1]-v[1])*f;
+   bd[k].vx=(to[k][0]-v[0])*60/span;bd[k].vy=(to[k][1]-v[1])*60/span;
+ });
+ while(p.soundIndex<(a.sounds||[]).length&&a.sounds[p.soundIndex][0]<=tick){
+   const v=a.sounds[p.soundIndex++][1];if(tick<a.ticks+10)sfx('hit',v);
+ }
+ if(a.goal>=0&&tick>=a.ticks&&!p.goalShown){
+   p.goalShown=true;
+   if(serverTime()<S.readyAt){
+     sfx('goal');burst(W/2,a.goal===0?0:H,COL[a.goal],40,420);
+     $('#goalBanner').textContent=a.goal===S.me?'Your goal!':'Opponent scores!';
+     $('#goalBanner').hidden=false;
+   }
+ }
+ if(serverTime()>=S.readyAt){
+   bd=p.final;S.phase='aim';playback=null;$('#goalBanner').hidden=true;clearTimeout(finishTimer);
+   if(S.over)showResult(p.s,p.me);updateTools();
+ }
 }
 window.addEventListener('tg-game-state',e=>applyZoneState(e.detail));
 cv.addEventListener('pointerdown',e=>{
@@ -153,7 +167,7 @@ function cancelDrag(e){if(e&&e.pointerId!==undefined&&e.pointerId!==pointer)retu
 window.addEventListener('pointercancel',cancelDrag);
 cv.addEventListener('lostpointercapture',cancelDrag);
 window.addEventListener('blur',()=>cancelDrag());
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S){updateHud();updateTools()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S){advanceZonePlayback();updateHud();updateTools()}});
 $('#bh').onclick=()=>$('#help').classList.remove('hide');
 $('#hc').onclick=()=>$('#help').classList.add('hide');
 $('#bs').onclick=()=>{muted=!muted;$('#bs').textContent=muted?'✕ Sound off':'♪ Sound on'};
@@ -193,5 +207,5 @@ window.addEventListener('tg-zone-error',e=>{
  pending=false;clearTimeout(pendingTimer);noticeText=e.detail||'Shot could not be sent. Please try again.';noticeUntil=Date.now()+3500;updateTools();
 });
 let lastHudSecond=-1;
-function loop(){if(S){draw();const sec=Math.floor(serverTime()*4);if(sec!==lastHudSecond){lastHudSecond=sec;updateHud();updateTools()}}requestAnimationFrame(loop)}
+function loop(){if(S){advanceZonePlayback();draw();const sec=Math.floor(serverTime()*4);if(sec!==lastHudSecond){lastHudSecond=sec;updateHud();updateTools()}}requestAnimationFrame(loop)}
 requestAnimationFrame(loop);

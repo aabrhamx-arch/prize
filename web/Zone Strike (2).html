@@ -108,6 +108,9 @@ canvas{width:100%;height:auto;aspect-ratio:9/16;touch-action:none;user-select:no
 #ctl{margin:8px 0 0;gap:5px}
 #ctl button,.ov button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;min-height:38px}
 #st{min-height:20px;margin:6px 0 0;font-size:12px}
+#turnInfo{font-size:12px;color:var(--mut);text-align:center;margin:4px 0}
+#goalBanner{position:absolute;left:8%;right:8%;top:38%;z-index:3;pointer-events:none;text-align:center;padding:12px 6px;border:1px solid #ffd23d;border-radius:14px;background:#160d32ed;color:#ffd23d;font-size:clamp(20px,5vw,34px);font-weight:800;box-shadow:0 0 24px #ffd23d66}
+#goalBanner[hidden]{display:none}
 .ov.fx{inset:0;width:min(100%,600px);height:100dvh;padding:20px;overflow:auto;justify-content:safe center}
 #connection[hidden]{display:none}
 #shotTools{position:fixed;z-index:60;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92%,420px);padding:16px;border:1px solid #6a55e0;border-radius:16px;background:#140d33;box-shadow:0 0 0 100vmax #07031ab8}
@@ -153,6 +156,7 @@ canvas{width:100%;height:auto;aspect-ratio:9/16;touch-action:none;user-select:no
  <div id="bar"><i id="bi"></i></div>
  <div id="wrap">
   <canvas id="c" aria-label="Zone Strike arena"></canvas>
+  <div id="goalBanner" role="status" hidden></div>
   <div class="ov hide" id="end">
    <h1 id="et"></h1>
    <p id="ed"></p>
@@ -161,6 +165,7 @@ canvas{width:100%;height:auto;aspect-ratio:9/16;touch-action:none;user-select:no
  </div>
  <div id="ctl"><button id="aimBtn">Aim / Shoot</button><button id="bh">? Help</button><button id="styleBtn">Style</button><button id="bs">♪ Sound on</button><button id="bf">⚑ Forfeit</button></div>
  <div id="st"></div>
+ <div id="turnInfo" aria-live="off"></div>
  <section id="shotTools" role="dialog" aria-modal="true" aria-label="Aim and shoot" hidden>
   <header>Aim and shoot <button type="button" id="closeShot">Close</button></header>
   <div class="row" id="strikerChoices" aria-label="Choose striker">
@@ -181,7 +186,7 @@ canvas{width:100%;height:auto;aspect-ratio:9/16;touch-action:none;user-select:no
 <div id="connection" role="status" style="position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:20;background:#21184c;border:1px solid #6a55e0;color:#eaf6ff;padding:8px 14px;border-radius:12px"><span id="connectionText">Connecting to match…</span></div>
 <div class="ov fx hide" id="help">
    <h1>How to play</h1>
-   <ol><li>Drag back from one of your strikers, then release to flick it.</li><li>Each turn has a 1-minute clock. Miss it and you lose the turn.</li><li>Hit the gold puck into the far goal to score.</li><li>Stop a striker inside a lit zone to hold it. One zone doubles your goals; two give you a power shot.</li><li>The gold kicker in the middle bounces anything that touches it away at high speed.</li><li>First to the selected goal target wins, or the higher score at 5 minutes. A tie continues into sudden death.</li></ol>
+   <ol><li>Drag back from one of your strikers, then release to flick it.</li><li>Each turn has a 1-minute clock. Miss it and you lose the turn. Three missed turns lose the match.</li><li>Hit the gold puck into the far goal to score. The other player takes the next turn.</li><li>Stop a striker inside a lit zone to hold it. One zone doubles your goals; two give you a power shot.</li><li>The gold kicker in the middle bounces anything that touches it away at high speed.</li><li>First to the selected goal target wins, or the higher score at 5 minutes. A tie continues into sudden death.</li></ol>
    <button class="go" id="hc">Got it</button>
   </div>
 
@@ -190,7 +195,7 @@ canvas{width:100%;height:auto;aspect-ratio:9/16;touch-action:none;user-select:no
    <p class="lbl">Strikers</p>
    <div class="row" id="skn"><button data-k="classic" class="on">Classic</button><button data-k="neon">Neon</button><button data-k="metal">Metal</button></div><button class="go" data-x="sty">Done</button></div>
 <script src="/static/zone-art.js?v=2"></script>
-<script src="/static/zone-client.js?v=3"></script>
+<script src="/static/zone-client.js?v=4"></script>
 <script src="/static/online-bridge.js?v=3"></script>
 </body>
 </html>

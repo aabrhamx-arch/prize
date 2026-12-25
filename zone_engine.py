@@ -5,6 +5,7 @@ import time
 
 W, H, GOAL_WIDTH = 540, 960, 140
 TURN_SECONDS, MATCH_SECONDS, MAX_TIMEOUTS = 60, 300, 3
+GOAL_PAUSE_SECONDS = 1.25
 ZONES = [(W / 2, H / 2, 72), (W * .2, H * .32, 62), (W * .8, H * .68, 62)]
 
 
@@ -99,7 +100,9 @@ def finish_if_needed(state, now):
     score = state['score']
     if max(score) >= state['target'] or (now >= state['match_deadline'] and score[0] != score[1]):
         side = 0 if score[0] > score[1] else 1
-        return dict(state, status='done', winner_id=state['players'][side]['id'], turn_deadline=None)
+        return dict(state, status='done', winner_id=state['players'][side]['id'],
+                    finish_reason='goals' if max(score) >= state['target'] else 'match_time',
+                    turn_deadline=None)
     return state
 
 
@@ -123,13 +126,17 @@ def shot(state, player_id, index, angle, power):
     if boosted:
         balls[index]['m'] = 5
     balls[index]['vx'] = math.cos(angle)*speed; balls[index]['vy'] = math.sin(angle)*speed
-    frames, sounds, goal = [], [], -1
+    # Include the starting positions and sample at 30 Hz. The client interpolates
+    # between samples at its display refresh rate.
+    frames = [[[round(b['x'], 2), round(b['y'], 2)] for b in balls]]
+    frame_times, sounds, goal = [0], [], -1
     for tick in range(540):
         goal, events = step(balls)
         if events: sounds.append([tick, min(900, max(e[1] for e in events))])
         moving = any(math.hypot(b['vx'], b['vy']) > 8 for b in balls)
-        if tick % 3 == 2 or goal >= 0 or not moving:
+        if tick % 2 == 1 or goal >= 0 or not moving:
             frames.append([[round(b['x'], 2), round(b['y'], 2)] for b in balls])
+            frame_times.append(tick+1)
         if goal >= 0 or not moving: break
     score = list(state['score'])
     if goal >= 0:
@@ -139,11 +146,14 @@ def shot(state, player_id, index, angle, power):
         b.update(vx=0, vy=0)
         if not b.get('puck'):
             b['m'] = 2
-    next_side = 1-goal if goal >= 0 else 1-side
-    ready_at = now + (tick+1)/60
+    next_side = 1-side
+    # Start playback after simulation so computation time does not consume the shot.
+    started_at = time.time()
+    ready_at = started_at + (tick+1)/60 + (GOAL_PAUSE_SECONDS if goal >= 0 else 0)
     result = dict(state, balls=balls, score=score, turn=next_side,
                   turn_player_id=state['players'][next_side]['id'], sequence=state['sequence']+1,
                   ready_at=ready_at, turn_deadline=ready_at+TURN_SECONDS,
-                  animation=dict(index=index, frames=frames, sounds=sounds, ticks=tick+1, goal=goal, started_at=now))
+                  animation=dict(index=index, frames=frames, frame_ticks=frame_times, sounds=sounds,
+                                 ticks=tick+1, goal=goal, started_at=started_at))
     result['owners'] = zones(balls, result['active_zones'])
     return finish_if_needed(result, now)
