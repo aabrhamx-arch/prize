@@ -158,6 +158,19 @@ body.lob{background:radial-gradient(ellipse 110% 55% at 50% -8%,#1d5299 0,#0a1c3
 #undoReply{font-size:14px;text-align:center}
 #promo{z-index:12}
 #st{font-size:14px}
+#winDialog{border:1px solid #4778a2;border-radius:22px;padding:0;width:min(90vw,390px);max-width:none;background:linear-gradient(155deg,#173b61,#09182b 75%);color:#e6f2ff;box-shadow:0 16px 60px #0009;text-align:center;overflow:hidden}
+#winDialog::backdrop{background:#020813bb;backdrop-filter:blur(3px)}
+.win-content{position:relative;padding:28px 20px 20px;isolation:isolate}
+.win-close{position:absolute;right:10px;top:10px;padding:4px 10px;font-size:19px;box-shadow:none}
+.win-cup{font-size:48px;line-height:1.2;filter:drop-shadow(0 0 12px #ffbc4588)}
+#winTitle{margin:8px 0 2px;font-size:28px;color:#ffcf67}
+#winReason,#winDetail{color:#b5cce2;font-size:14px;margin:5px 0}
+#winAmount{font-size:clamp(28px,8vw,42px);font-weight:800;color:#73edb7;margin:10px 0 0;font-variant-numeric:tabular-nums}
+.win-actions{display:flex;justify-content:center;gap:8px;margin-top:18px;flex-wrap:wrap}
+.win-spark{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:-1}
+.win-spark i{position:absolute;top:-12px;width:7px;height:12px;border-radius:2px;animation:winFall 2.3s ease-in both}
+@keyframes winFall{0%{transform:translateY(-15px) rotate(0);opacity:0}12%{opacity:1}100%{transform:translateY(400px) rotate(520deg);opacity:0}}
+@media(prefers-reduced-motion:reduce){.win-spark{display:none}}
 @media(max-height:500px) and (orientation:landscape){#bw{--bs:min(70vw,max(200px,calc(100dvh - 170px)))}.wrap{gap:5px;padding-top:5px}.pl{min-height:30px;padding:2px 8px}.av{width:24px;height:24px;font-size:16px}h1{font-size:1rem}.chess-tools button,.btns button{padding:3px 7px}}
 </style>
 </head>
@@ -181,6 +194,18 @@ body.lob{background:radial-gradient(ellipse 110% 55% at 50% -8%,#1d5299 0,#0a1c3
   <div id="mv" aria-label="Move history">Moves will appear here.</div>
 </main>
 <div id="md" hidden><div class="mb"><h3 id="mt"></h3><div id="mc"></div><button id="mx">Close</button></div></div>
+<dialog id="winDialog" aria-labelledby="winTitle" aria-describedby="winDetail">
+  <div class="win-content">
+    <div class="win-spark" id="winSpark" aria-hidden="true"></div>
+    <button class="win-close" id="winClose" aria-label="Close win popup">×</button>
+    <div class="win-cup" aria-hidden="true">🏆</div>
+    <h2 id="winTitle">You won!</h2>
+    <p id="winReason"></p>
+    <div id="winAmount"></div>
+    <p id="winDetail"></p>
+    <div class="win-actions"><button class="p" id="winAgain">Play again</button><button id="winLobby">Lobby</button></div>
+  </div>
+</dialog>
 <script src="/static/online-bridge.js?v=chess-1"></script>
-<script src="/static/chess-online.js?v=1"></script>
+<script src="/static/chess-online.js?v=2"></script>
 </body></html>

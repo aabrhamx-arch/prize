@@ -6,6 +6,49 @@
   const playerId = window.__TG_PLAYER_ID;
   let state = null, flip = false, selected = -1, theme = 0, sound = true, audioCtx;
   let offset = 0, pending = false, promotion = null, initialized = false;
+  const roomCode = new URLSearchParams(location.search).get('room') || '';
+  const winKey = 'chess-win-dismissed:' + roomCode + ':' + playerId;
+  let winDismissed = false;
+  try { winDismissed = sessionStorage.getItem(winKey) === '1'; } catch {}
+  function showWin() {
+    if (state?.status !== 'done' || state.winner_id !== playerId || winDismissed) return;
+    const dialog = $('winDialog');
+    if (dialog.open) return;
+    const payment = state.settlement;
+    const paid = payment?.winner_id === playerId && Number.isFinite(Number(payment.payout));
+    const free = state.stake === 'FREE' || Number(state.stake) === 0;
+    $('winReason').textContent = state.result || 'Match completed';
+    $('winAmount').textContent = paid
+      ? 'Br ' + Number(payment.payout).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})
+      : free ? 'Free match' : 'Prize pending';
+    $('winDetail').textContent = paid
+      ? 'Prize credited to your home wallet · Service fee Br ' + Number(payment.fee || 0).toFixed(2)
+      : free ? 'No wallet stake was used.' : 'The wallet payout has not been confirmed.';
+    const sparks = $('winSpark');
+    sparks.replaceChildren();
+    const colors = ['#ffcb54','#65eab3','#66aaff','#ff79bd'];
+    for (let i=0;i<30;i++) {
+      const bit = document.createElement('i');
+      bit.style.left = (i * 37 % 100) + '%';
+      bit.style.background = colors[i % colors.length];
+      bit.style.animationDelay = (i % 8 * .055) + 's';
+      sparks.append(bit);
+    }
+    dialog.showModal();
+  }
+  function dismissWin() {
+    winDismissed = true;
+    try { sessionStorage.setItem(winKey, '1'); } catch {}
+    $('winDialog').close();
+  }
+  $('winClose').onclick = dismissWin;
+  $('winDialog').addEventListener('cancel', e => { e.preventDefault(); dismissWin(); });
+  $('winDialog').addEventListener('click', e => { if (e.target === $('winDialog')) dismissWin(); });
+  $('winAgain').onclick = () => {
+    dismissWin();
+    location.href = '/lobby/chess?again=1&stake=' + encodeURIComponent(state?.stake || 'FREE');
+  };
+  $('winLobby').onclick = () => { dismissWin(); location.href = '/lobby/chess'; };
   const squares = Array.from({length:64}, (_, i) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -142,6 +185,7 @@
     if (Number.isFinite(next.server_now)) offset = next.server_now - Date.now()/1000;
     if (!initialized) { flip = mySide() === 1; initialized = true; }
     render();
+    showWin();
     if (changed && next.last_move.length === 2) {
       slide(...next.last_move); beep(/[x+#]/.test(next.san.at(-1) || ''));
     }
