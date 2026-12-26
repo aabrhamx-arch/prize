@@ -30,6 +30,7 @@ from telegram_bot import configure_bot, handle_update as handle_telegram_update,
 import pool_engine
 import flick_engine
 import zone_engine
+import chess_engine
 
 APP_DIR = Path(__file__).resolve().parent
 WEB_DIR = APP_DIR / "web"
@@ -56,7 +57,7 @@ GAME_CONFIG = {
     "bingo": {"name": "Lucky Brass Bingo", "theme": "bingo", "min": 2, "max": 20, "modes": ["Bingo Room"], "stakes": ["FREE", "10", "25", "50", "100"], "options": ["1 card", "2 cards"]},
     "xo": {"name": "Lucky Brass XO", "theme": "xo", "min": 2, "max": 2, "modes": ["Classic XO"], "stakes": ["FREE", "10", "20", "25", "50", "100"], "options": ["3 × 3 board", "Best of 3"]},
     "checkers": {"name": "Checkers", "theme": "checkers", "min": 2, "max": 2, "modes": ["Classic Checkers"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["5 min", "10 min", "No timer"]},
-    "chess": {"name": "Chess", "theme": "chess", "min": 2, "max": 2, "modes": ["Rapid", "Blitz", "No timer"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["3 min", "5 min", "10 min"]},
+    "chess": {"name": "Chess", "theme": "chess", "min": 2, "max": 2, "modes": ["Classic"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["45 seconds per turn"]},
     "pool": {"name": "8 Ball Pool", "theme": "pool", "min": 2, "max": 2, "modes": ["8 Ball"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["Standard", "Quick match"]},
     "carrom": {"name": "Carrom Pool", "theme": "carrom", "min": 2, "max": 4, "modes": ["Disc Pool", "Freestyle"], "stakes": ["FREE", "50", "100", "200", "500"], "options": ["2 players", "4 players"]},
     "ludo": {"name": "Ludo", "theme": "ludo", "min": 2, "max": 4, "modes": ["Classic", "Team"], "stakes": ["FREE", "50", "100", "200", "300", "400", "500", "700", "1000", "2000", "3000", "4000", "5000", "7000", "10000"], "options": ["2 players", "3 players", "4 players"], "seats": ["red", "green", "yellow", "blue"]},
@@ -65,7 +66,7 @@ GAME_COLORS = {"kangaroo":"#f5b83d","royal":"#e9a83c","skyline":"#55e8ff","zone"
 ONLINE_READY = set(GAME_CONFIG)
 # A game is eligible for wallet stakes only after every move and result is
 # checked by the server. The other games keep free rooms until that work lands.
-MONEY_READY = {"xo", "pool", "flick", "zone"}
+MONEY_READY = {"xo", "pool", "flick", "zone", "chess"}
 ROOM_FEE_RATE = Decimal("0.10")
 ROOM_WAIT_TTL_SECONDS = 2 * 60
 XO_WAIT_TTL_SECONDS = 120
@@ -75,7 +76,7 @@ GAME_FILES = {
     "skyline": "Skyline Crash – play-money crash game.html", "zone": "Zone Strike (2).html",
     "keno": "keno.html", "fruit": "Fruit Fever 27.html", "flick": "Flick Pitch (6).html",
     "bingo": "Lucky Brass Bingo Live (1).html", "xo": "Lucky Brass XO Live.html",
-    "checkers": "checkers (1).html", "chess": "chess (1).html", "pool": "8-ball-pool (3).html",
+    "checkers": "checkers (1).html", "chess": "Chess (4).html", "pool": "8-ball-pool (3).html",
     "carrom": "carrom-pool.html", "ludo": "ludo-classic (5).html",
 }
 
@@ -134,6 +135,9 @@ async def forfeit_flick(room: Room, loser_id: str, disconnected_only: bool = Fal
         state = dict(room.state or {}, status="done", winner_id=winner.player_id, turn_deadline=None)
         if room.game_id == "zone":
             state.update(sequence=state.get("sequence", 0) + 1, animation=None)
+        elif room.game_id == "chess":
+            state.update(sequence=state.get("sequence", 0) + 1, legal_moves=[],
+                         result="Opponent disconnected" if disconnected_only else "Opponent resigned")
         if room.escrowed:
             state["settlement"] = await require_store().settle_wagered_room(
                 room.code, winner.player_id, state, ROOM_FEE_RATE)
@@ -143,6 +147,37 @@ async def forfeit_flick(room: Room, loser_id: str, disconnected_only: bool = Fal
     await broadcast(room, {"type": "game_state", "state": state})
     await broadcast(room, {"type": "room", "room": room_view(room)})
     return True
+
+
+async def save_chess_state(room: Room, state: dict) -> None:
+    """Commit the result before broadcasting it to either player."""
+    before, status = room.state, room.status
+    try:
+        if state["status"] == "done":
+            if room.escrowed:
+                state["settlement"] = await require_store().settle_wagered_room(
+                    room.code, state["winner_id"], state, ROOM_FEE_RATE)
+            room.status = "finished"
+        room.state = state
+        if not (room.escrowed and room.status == "finished"):
+            await persist_room(room)
+    except Exception:
+        room.state, room.status = before, status
+        raise
+
+
+async def expire_chess_turn(room: Room, now: float) -> None:
+    async with room.input_lock:
+        before = room.state
+        if room.status != "started" or not isinstance(before, dict):
+            return
+        state = chess_engine.expire(before, now)
+        if state is before:
+            return
+        await save_chess_state(room, state)
+    await broadcast(room, {"type": "game_state", "state": state})
+    if room.status == "finished":
+        await broadcast(room, {"type": "room", "room": room_view(room)})
 
 
 async def expire_flick_turn(room: Room, now: float) -> None:
@@ -382,7 +417,7 @@ async def expire_waiting_rooms():
                         asyncio.create_task(run_pool_shot(room))
                 else:
                     await expire_pool_turn(room, now)
-            elif room.status == "started" and room.game_id == "flick":
+            elif room.status == "started" and room.game_id in {"flick", "chess"}:
                 for player in room.players:
                     if not room.connections.get(player.player_id):
                         since = room.disconnected_at.setdefault(player.player_id, now)
@@ -396,7 +431,10 @@ async def expire_waiting_rooms():
                 if room.status != "started":
                     continue
                 try:
-                    await expire_flick_turn(room, now)
+                    if room.game_id == "chess":
+                        await expire_chess_turn(room, now)
+                    else:
+                        await expire_flick_turn(room, now)
                 except Exception:
                     pass  # Retry on the next tick if persistence is unavailable.
             elif room.status == "started" and room.game_id == "zone":
@@ -983,7 +1021,7 @@ async def create_room(data: RoomCreate, request: Request):
     config = GAME_CONFIG[data.game_id]
     if data.game_id == "xo":
         data.stake = normalize_xo_stake(data.stake)
-    custom_stake = (data.game_id == "xo" and data.stake != "FREE") or (data.game_id in {"flick", "zone"} and bool(re.fullmatch(r"[0-9]{1,15}(?:\.[0-9]{1,2})?", data.stake)) and Decimal(data.stake) > 0)
+    custom_stake = (data.game_id == "xo" and data.stake != "FREE") or (data.game_id in {"flick", "zone", "chess"} and bool(re.fullmatch(r"[0-9]{1,15}(?:\.[0-9]{1,2})?", data.stake)) and Decimal(data.stake) > 0)
     if data.mode not in config["modes"] or (data.stake not in config["stakes"] and not custom_stake) or data.option not in config["options"]:
         raise HTTPException(status_code=400, detail="Choose one of the available game settings.")
     if custom_stake and data.game_id != "xo":
@@ -1063,6 +1101,12 @@ async def join_room(code: str, request: Request):
             if appended and player in room.players:
                 room.players.remove(player)
             raise
+    if room.game_id == "chess" and len(room.players) == room.max_players:
+        try:
+            await start_room_game(room, matched=True)
+        except HTTPException:
+            if room.status != "started":
+                raise
     return {**room_view(room), "player_token": token, "player_id": user["id"]}
 
 @app.post("/api/rooms/{code}/start")
@@ -1102,6 +1146,12 @@ async def start_room_game(room: Room, *, matched: bool = False):
             room.state = pool_engine.new_state(
                 [{"id": p.player_id, "name": p.name} for p in room.players[:2]], room.stake
             )
+        elif room.game_id == "chess":
+            room.state = chess_engine.new_state(
+                [{"id": p.player_id, "name": p.name} for p in room.players[:2]], room.stake)
+            for player in room.players:
+                if not room.connections.get(player.player_id):
+                    room.disconnected_at[player.player_id] = time.time()
         elif room.game_id == "flick":
             room.state = flick_engine.new_state(
                 [{"id": p.player_id, "name": p.name} for p in room.players[:2]], room.option
@@ -1123,7 +1173,7 @@ async def start_room_game(room: Room, *, matched: bool = False):
             room.state = None
             raise
     await broadcast(room, {"type": "room_started", "room": room_view(room)})
-    if room.game_id in {"xo", "pool", "flick", "zone"}:
+    if room.game_id in {"xo", "pool", "flick", "zone", "chess"}:
         await broadcast(room, {"type": "game_state", "state": room.state})
     return room_view(room)
 
@@ -1164,7 +1214,7 @@ async def leave_room(code: str, request: Request):
     if not room:
         raise HTTPException(status_code=404, detail="Room not found.")
     user = actor(request)
-    if room.game_id in {"flick", "zone"} and room.status == "started":
+    if room.game_id in {"flick", "zone", "chess"} and room.status == "started":
         if not await forfeit_flick(room, user["id"]):
             raise HTTPException(status_code=403, detail="You are not an active player.")
         return {"finished": room.code}
@@ -1203,7 +1253,7 @@ async def leave_room(code: str, request: Request):
     return {"cancelled": room.code, "refunded": room.escrowed, "left": user["id"]}
 
 async def broadcast(room: Room, message: dict):
-    if room.game_id == "zone" and message.get("type") == "game_state" and isinstance(message.get("state"), dict):
+    if room.game_id in {"zone", "chess"} and message.get("type") == "game_state" and isinstance(message.get("state"), dict):
         message = dict(message, state=dict(message["state"], server_now=time.time()))
     dead = []
     for ws in list(room.sockets):
@@ -1239,7 +1289,7 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
     room.disconnected_at.pop(player.player_id, None)
     await websocket.send_json({"type": "room", "room": room_view(room)})
     if room.state is not None:
-        state = dict(room.state, server_now=time.time()) if room.game_id == "zone" else room.state
+        state = dict(room.state, server_now=time.time()) if room.game_id in {"zone", "chess"} else room.state
         await websocket.send_json({"type": "game_state", "state": state})
     await broadcast(room, {"type": "room", "room": room_view(room)})
     try:
@@ -1258,7 +1308,23 @@ async def room_socket(websocket: WebSocket, code: str, token: str):
                 if room.status != "started":
                     continue
                 action = message.get("action")
-                if room.game_id == "zone" and isinstance(action, dict) and action.get("kind") == "zone_shot":
+                if room.game_id == "chess" and isinstance(action, dict) and action.get("kind") in {"chess_move", "chess_undo"}:
+                    async with room.input_lock:
+                        if room.status != "started" or not isinstance(room.state, dict):
+                            continue
+                        try:
+                            if action["kind"] == "chess_move":
+                                state = chess_engine.move(room.state, player.player_id, action.get("uci"))
+                            else:
+                                state = chess_engine.undo(room.state, player.player_id, action.get("decision"))
+                            await save_chess_state(room, state)
+                        except Exception as exc:
+                            await websocket.send_json({"type": "error", "message": str(exc)[:180]})
+                            continue
+                    await broadcast(room, {"type": "game_state", "state": state})
+                    if room.status == "finished":
+                        await broadcast(room, {"type": "room", "room": room_view(room)})
+                elif room.game_id == "zone" and isinstance(action, dict) and action.get("kind") == "zone_shot":
                     async with room.input_lock:
                         before = room.state
                         if not isinstance(before, dict) or room.status != "started":
@@ -1807,6 +1873,8 @@ async def lobby(game_id: str):
         return HTMLResponse(game_page_html(game_id))
     if game_id == "zone":
         page = (WEB_DIR / "zone-lobby.html").read_text(encoding="utf-8")
+    elif game_id == "chess":
+        page = (WEB_DIR / "chess-lobby.html").read_text(encoding="utf-8")
     elif game_id == "flick":
         page = (WEB_DIR / "flick-lobby.html").read_text(encoding="utf-8")
     elif game_id == "xo":

@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Chess Arena</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091525;color:#eef5ff;font:14px/1.35 system-ui,sans-serif}main{max-width:880px;margin:auto;padding:10px max(10px,env(safe-area-inset-right)) 24px max(10px,env(safe-area-inset-left))}header,.line{display:flex;align-items:center;justify-content:space-between;gap:8px}h1,h2,p{margin:0}h1{font-size:clamp(19px,4vw,30px);font-style:italic;text-transform:uppercase;font-weight:950}h1 span{color:#ffcc42}h2{font-size:11px;color:#a4b7d0;letter-spacing:.12em;text-transform:uppercase;margin:12px 0 5px}.wallet{font-weight:800;color:#ffce51;border:1px solid #705b29;border-radius:20px;padding:4px 10px;font-size:12px}canvas{display:block;width:100%;height:auto;margin-top:8px;border-radius:12px}button,input,select{font:inherit;color:inherit;border:1px solid #304563;border-radius:7px;background:#142437;padding:7px;min-width:0}button{cursor:pointer;font-weight:750}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ffd14c}button[aria-pressed=true]{border-color:#ffc83d;background:#25374b}.primary{width:100%;margin-top:8px;background:linear-gradient(#ffac45,#f36323);border:0;font-size:19px;font-style:italic;text-shadow:0 1px #87410b}.primary small{display:block;font-size:11px;font-style:normal}.wide{width:100%;margin-top:6px}#joinrow{display:flex;gap:5px;margin-top:6px}#joinrow input{flex:1}#net,#notice,#list,#waitText{font-size:12px;color:#a4b7d0}#net{margin-top:5px}#list{background:#102035;border:1px solid #263a54;border-radius:7px;padding:7px}.room{padding:5px 0;border-bottom:1px solid #304563}.room:last-child{border:0}.row{display:flex;gap:5px}.row button{flex:1;padding:6px 2px}#stakeIn{width:100%;margin-top:5px}#waiting,#joinCode,#create,#tables{margin-top:8px}#create select,#joinCode input{width:100%}#notice{color:#ffd18a;margin-top:8px}[hidden]{display:none!important}@media(max-width:360px){.clubs{grid-template-columns:repeat(5,minmax(0,1fr))}}
+#toast{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:100;max-width:calc(100% - 24px);padding:11px 20px;border-radius:10px;background:#a92332;color:#fff;border:1px solid #ff7480;box-shadow:0 5px 20px #0007;font-weight:750;text-align:center;opacity:0;pointer-events:none;transition:opacity .35s ease}#toast.visible{opacity:1}
+</style></head><body><div id="toast" role="alert" hidden></div><main>
+<a href="/" style="display:inline-block;color:#b9cce5;text-decoration:none;font-weight:750;font-size:13px;margin-bottom:8px;border:1px solid #304563;border-radius:8px;padding:6px 10px;background:#142437">← Back to Home</a>
+<header><h1>Chess <span>Arena</span></h1><span class="wallet" id="coins">Loading wallet…</span></header>
+
+<section id="create"><form id="form">
+<button class="primary" id="open" type="submit">CREATE TABLE<small>Wait for another player to join</small></button>
+<h2>Stake (Birr)</h2><div class="row" id="stakes"></div><select id="stake" hidden></select>
+<label for="customStake" style="display:block;margin-top:6px;color:#a4b7d0;font-size:12px">Custom amount (Birr)</label>
+<input id="customStake" type="number" inputmode="decimal" min="0.01" max="999999999999999.99" step="0.01" placeholder="Enter your amount" style="width:100%;margin-top:4px">
+<h2>Match format</h2><select id="option" aria-label="Match format"></select><select id="mode" hidden></select>
+</form>
+<label class="line" style="justify-content:flex-start;margin-top:6px"><input type="checkbox" id="private"> Private game with a friend</label>
+</section>
+<section id="joinCode"><form id="codeForm" class="line"><input id="codeInput" required maxlength="12" placeholder="Friend’s game code" autocomplete="off"><button>Join</button></form></section>
+<p id="net">Connecting…</p>
+<section id="tables"><h2>Open games</h2><div id="list">Loading…</div><button class="wide" id="refresh">Refresh games</button></section>
+<section id="waiting" hidden><h2>Waiting for opponent</h2><p id="waitText"></p><div class="line"><button id="start">Start match</button><button id="cancel">Leave table</button></div></section>
+<p id="notice" role="status"></p>
+</main><script>
+const game='chess';
+const $=s=>document.getElementById(s);
+const tg=window.Telegram?.WebApp; if(tg){tg.ready();tg.expand()}
+let config, seat=null, busy=false, pollBusy=false;
+function headers(){const h={'Content-Type':'application/json'};if(tg?.initData)h['X-Telegram-InitData']=tg.initData;else{let id=localStorage.getItem('tg-game-player');if(!id){id='guest-'+crypto.randomUUID();localStorage.setItem('tg-game-player',id)}h['X-Player-ID']=id;h['X-Player-Name']='Player'}return h}
+async function api(path,method='GET',body){const r=await fetch(path,{method,headers:headers(),cache:'no-store',body:body?JSON.stringify(body):undefined});let d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Request failed');return d}
+let toastTimer,hideTimer;
+function notice(t=''){
+  if(/not have enough money|not enough (?:available )?(?:wallet )?(?:balance|money)/i.test(t)){
+    const toast=$('toast');$('notice').textContent='';clearTimeout(toastTimer);clearTimeout(hideTimer);
+    toast.textContent='Not have enough money.';toast.hidden=false;
+    requestAnimationFrame(()=>toast.classList.add('visible'));
+    toastTimer=setTimeout(()=>{toast.classList.remove('visible');hideTimer=setTimeout(()=>toast.hidden=true,350)},3000);
+  }else $('notice').textContent=t;
+}
+async function wallet(){try{const p=await api('/api/me');$('coins').textContent=p.role==='owner'?'Owner account':'Home wallet · Br '+Number(p.balance||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}catch(e){$('coins').textContent='Wallet unavailable';notice(e.message)}}
+function options(id,values){$(id).replaceChildren(...values.map(v=>{const o=document.createElement('option');o.value=v;o.textContent=v==='FREE'?v:id==='stake'?'Br '+v:v;return o}))}
+function key(){return 'ab-wallet-seat-'+game}
+function remember(r){seat={code:r.code,token:r.player_token,pid:r.player_id};sessionStorage.setItem(key(),JSON.stringify(seat));showWaiting(r)}
+function showWaiting(r){$('waiting').hidden=false;$('create').hidden=$('tables').hidden=$('joinCode').hidden=true;$('waitText').textContent='Table '+r.code+' · '+r.player_count+'/'+r.max_players+' players · '+(r.stake==='FREE'?'Free':'Br '+r.stake)+' · '+Math.ceil(r.expires_in||0)+'s remaining';$('start').hidden=r.host_id!==seat.pid;$('start').disabled=r.player_count<r.max_players}
+function clearSeat(){seat=null;sessionStorage.removeItem(key());$('waiting').hidden=true;$('create').hidden=$('tables').hidden=$('joinCode').hidden=false}
+function play(){const current=seat;sessionStorage.removeItem(key());location.href='/play/'+encodeURIComponent(game)+'?room='+encodeURIComponent(current.code)+'&token='+encodeURIComponent(current.token)}
+async function act(fn){if(busy)return;busy=true;notice();try{await fn();await wallet()}catch(e){notice(e.message)}finally{busy=false}}
+async function refresh(){const rooms=await api('/api/rooms?game_id='+encodeURIComponent(game));const list=$('list');list.replaceChildren();if(!rooms.length){list.textContent='No tables waiting.';return}for(const r of rooms){const row=document.createElement('div');row.className='room line';const info=document.createElement('span');info.textContent=r.host_name+' · '+r.player_count+'/'+r.max_players+' · '+(r.stake==='FREE'?'Free':'Br '+r.stake);const b=document.createElement('button');b.textContent='Join';b.onclick=()=>act(async()=>remember(await api('/api/rooms/'+r.code+'/join','POST')));row.append(info,b);list.append(row)}}
+async function poll(){if(pollBusy||busy||!seat)return;pollBusy=true;try{const r=await api('/api/rooms/'+seat.code);if(r.status==='started'||r.status==='finished'){play();return}if(r.status!=='waiting'){clearSeat();notice('Table closed.');await wallet();await refresh();return}showWaiting(r);if(game==='chess'&&r.host_id===seat.pid&&r.player_count===r.max_players){await api('/api/rooms/'+seat.code+'/start','POST');play()}}catch(e){notice(e.message)}finally{pollBusy=false}}
+$('form').onsubmit=e=>{e.preventDefault();const amount=$('customStake').value.trim()||$('stake').value;if(!/^(FREE|[0-9]{1,15}(?:\.[0-9]{1,2})?)$/.test(amount)||(amount!=='FREE'&&Number(amount)<=0)){notice('Enter a positive amount with up to two decimal places.');return}act(async()=>remember(await api('/api/rooms','POST',{game_id:game,stake:amount,mode:$('mode').value,option:$('option').value,max_players:2,private: $('private').checked})))};
+$('start').onclick=()=>act(async()=>{await api('/api/rooms/'+seat.code+'/start','POST');play()});
+$('cancel').onclick=()=>act(async()=>{await api('/api/rooms/'+seat.code+'/leave','POST');clearSeat();await refresh()});
+$('refresh').onclick=()=>act(refresh);
+$('codeForm').onsubmit=e=>{e.preventDefault();const code=$('codeInput').value.trim().toUpperCase();act(async()=>{const info=await api('/api/rooms/'+encodeURIComponent(code));if(info.game_id!==game)throw Error('This code belongs to another game.');remember(await api('/api/rooms/'+encodeURIComponent(code)+'/join','POST'))})};
+(async()=>{try{const all=await api('/api/games');config=all.find(g=>g.id===game);if(!config||!config.enabled||!config.money_ready)throw Error(config?.maintenance_message||'Wallet tables unavailable');options('stake',config.stakes);options('mode',config.modes);options('option',config.options);initLobby(config);await wallet();try{seat=JSON.parse(sessionStorage.getItem(key()))}catch{}if(seat)await poll();else await refresh()}catch(e){notice(e.message);$('create').hidden=true}})();
+setInterval(poll,2000);
+
+function initLobby(c){
+ const s=$('stakes');s.replaceChildren();
+ for(const v of c.stakes){const b=document.createElement('button');b.type='button';b.textContent=v==='FREE'?'Free':v;b.dataset.value=v;b.onclick=()=>selectStake(v);s.append(b)}
+ const again=new URLSearchParams(location.search);
+ const previous=again.get('again')==='1'?again.get('stake'):null;
+ if(previous==='FREE'||(previous&&/^[0-9]{1,15}(?:\.[0-9]{1,2})?$/.test(previous)&&Number(previous)>0)){
+   if(c.stakes.includes(previous))selectStake(previous);
+   else {selectStake(c.stakes[0]);$('customStake').value=previous;for(const b of $('stakes').children)b.setAttribute('aria-pressed',false)}
+ }else selectStake(c.stakes.includes('100')?'100':c.stakes[0]);
+}
+function selectStake(v){$('customStake').value='';$('stake').value=v;for(const b of $('stakes').children)b.setAttribute('aria-pressed',b.dataset.value===v)}
+$('customStake').oninput=()=>{for(const b of $('stakes').children)b.setAttribute('aria-pressed',false);notice()};
+</script></body></html>
